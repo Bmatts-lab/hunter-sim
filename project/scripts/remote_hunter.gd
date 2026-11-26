@@ -44,10 +44,12 @@ var _head := -1
 var _head_parent := -1
 
 const ORANGE := Color(1.0, 0.33, 0.03)
-const KHAKI := Color(0.55, 0.5, 0.36)
-const PANTS := Color(0.42, 0.38, 0.28)
-const BOOT := Color(0.3, 0.2, 0.12)
+const HAIR := [preload("res://assets/characters/hunter/hair/Hair_Buzzed.gltf"), preload("res://assets/characters/hunter/hair/Hair_Beard.gltf")]
+const HAIR_TINT := Color(0.42, 0.3, 0.2)   # brown (the hair texture is grey)
 const CAP_Y := 1.745       # scalp above this (rest pose, metres) is under the cap
+# clothing layers painted on the body, and how far each stands off the skin (m): loose layers hide the base body's muscles
+enum { SKIN, JACKET, VEST, PANTS, BOOT, CAP }
+const THICK := [0.0, 0.03, 0.045, 0.024, 0.026, 0.004]
 # rough ground speed each clip was animated for (m/s), so feet don't skate
 const CLIP_SPEED := {"Walk": 1.45, "Jog_Fwd": 3.3, "Sprint": 5.6, "Crouch_Fwd": 1.15}
 
@@ -55,46 +57,116 @@ static var _lib: AnimationLibrary
 static var _dressed: ArrayMesh
 static var _cloth: ShaderMaterial
 
-## The clothing colour for a vertex of the base body, from the bone that moves it most and its rest position.
-## Alpha 0 = bare skin (face, ears, neck, hands), 1 = clothing.
-static func _outfit(bone: String, p: Vector3) -> Color:
-	var none := Color(0, 0, 0, 0)
+## Which clothing layer covers a vertex of the base body, from the bone that moves it most and its rest position
+## (metres, Y up, the model facing +Z). SKIN = bare (face, ears, neck, hands).
+static func _layer(bone: String, p: Vector3) -> int:
 	if bone == "Head" or bone == "neck_01":
-		if p.y > CAP_Y: return ORANGE
-		if p.y < 1.535: return KHAKI          # jacket collar
-		return none
+		if p.y > CAP_Y: return CAP
+		if p.y < 1.535: return JACKET         # jacket collar
+		return SKIN
 	for f in ["hand", "index", "middle", "pinky", "ring", "thumb"]:
-		if bone.begins_with(f): return none
-	if bone.begins_with("upperarm") or bone.begins_with("lowerarm"): return KHAKI
-	if bone.begins_with("spine") or bone.begins_with("clavicle"):
-		return ORANGE if p.y > 1.07 and absf(p.x) < 0.21 else KHAKI     # vest over the jacket
-	if bone == "pelvis": return KHAKI if p.y > 1.0 else PANTS
+		if bone.begins_with(f): return SKIN
+	if bone.begins_with("upperarm") or bone.begins_with("lowerarm"): return JACKET
+	if bone.begins_with("clavicle"): return VEST if absf(p.x) < 0.15 else JACKET
+	if bone.begins_with("spine"): return VEST if absf(p.x) < 0.17 or p.y < 1.25 else JACKET     # arm holes
+	if bone == "pelvis": return VEST if p.y > 0.97 else (JACKET if p.y > 0.91 else PANTS)
 	if bone.begins_with("thigh"): return PANTS
 	if bone.begins_with("calf"): return BOOT if p.y < 0.3 else PANTS
 	if bone.begins_with("foot") or bone.begins_with("ball"): return BOOT
-	return none
+	return SKIN
 
 ## Builds (once, shared by every remote hunter) the clothed body mesh, its material and the animation library.
+## The base body is a muscular superhero, so clothing isn't just paint: the clothed parts are smoothed (muscle detail
+## melts away) and pushed out by each layer's thickness into loose sleeves, trouser legs and a padded vest, with a
+## fuller waist. Vertices stay skinned to the same bones, so the clothes move with every animation.
 static func _prepare(body_mi: MeshInstance3D) -> void:
 	if _dressed: return
 	var src := body_mi.mesh
 	var arrays := src.surface_get_arrays(0)
 	var verts: PackedVector3Array = arrays[Mesh.ARRAY_VERTEX]
+	var norms: PackedVector3Array = arrays[Mesh.ARRAY_NORMAL]
+	var idx: PackedInt32Array = arrays[Mesh.ARRAY_INDEX]
 	var bones: PackedInt32Array = arrays[Mesh.ARRAY_BONES]
 	var weights: PackedFloat32Array = arrays[Mesh.ARRAY_WEIGHTS]
-	var per := bones.size() / maxi(verts.size(), 1)
+	var n := verts.size()
+	var per := bones.size() / maxi(n, 1)
 	var names := []
 	for i in body_mi.skin.get_bind_count(): names.append(String(body_mi.skin.get_bind_name(i)))
-	var cols := PackedColorArray(); cols.resize(verts.size())
-	for v in verts.size():
+	var layer := PackedInt32Array(); layer.resize(n)
+	for v in n:
 		var best := 0; var bw := -1.0
 		for k in per:
 			if weights[v * per + k] > bw: bw = weights[v * per + k]; best = bones[v * per + k]
-		var c := _outfit(names[best] if best < names.size() else "", verts[v])
-		var lin := c.srgb_to_linear()          # shader colours are linear; the constants are picked in sRGB
-		cols[v] = Color(lin.r, lin.g, lin.b, c.a)
+		layer[v] = _layer(names[best] if best < names.size() else "", verts[v])
+	# weld the copies of a vertex that the UV seams split, so the cloth moves as one closed surface
+	var gid := PackedInt32Array(); gid.resize(n)
+	var key := {}; var gpos := PackedVector3Array(); var glay := PackedInt32Array()
+	for v in n:
+		var k := Vector3i((verts[v] * 10000.0).round())
+		if not key.has(k): key[k] = gpos.size(); gpos.append(verts[v]); glay.append(layer[v])
+		gid[v] = key[k]
+	var g := gpos.size()
+	var nb: Array[PackedInt32Array] = []; nb.resize(g)
+	for t in range(0, idx.size(), 3):
+		for e in 3:
+			var a := gid[idx[t + e]]; var b := gid[idx[t + (e + 1) % 3]]
+			if a != b and not nb[a].has(b): nb[a].append(b); nb[b].append(a)
+	# cloth bordering skin (cuffs, collar, cap edge) stays put, so the hems meet the skin cleanly
+	var free := PackedByteArray(); free.resize(g)
+	for i in g:
+		free[i] = 1 if glay[i] != SKIN else 0
+		for j in nb[i]:
+			if glay[j] == SKIN: free[i] = 0
+	# smooth away the muscle definition (Taubin: alternate shrink and grow steps, so the volume doesn't collapse)
+	for it in 24:
+		var lam := 0.5 if it % 2 == 0 else -0.53
+		var np := gpos.duplicate()
+		for i in g:
+			if free[i] == 0 or nb[i].is_empty(): continue
+			var s := Vector3.ZERO
+			for j in nb[i]: s += gpos[j]
+			np[i] = gpos[i] + (s / nb[i].size() - gpos[i]) * lam
+		gpos = np
+	# push each layer out from the smoothed surface; the waist fills out so the superhero V-taper goes
+	var gn := _group_normals(gpos, gid, idx, g)
+	var agree := 0.0
+	for v in n: agree += gn[gid[v]].dot(norms[v])
+	var flip := -1.0 if agree < 0.0 else 1.0       # match the winding the model's own normals use
+	for i in g: gn[i] *= flip
+	var th := PackedFloat32Array(); th.resize(g)
+	for i in g:
+		var t: float = THICK[glay[i]]
+		if glay[i] == VEST or glay[i] == JACKET:
+			t += 0.03 * clampf(1.0 - absf(gpos[i].y - 1.06) / 0.2, 0.0, 1.0)
+		th[i] = t
+	for it in 2:     # soften the steps between layers a little
+		var nt := th.duplicate()
+		for i in g:
+			if glay[i] == SKIN or nb[i].is_empty(): continue
+			var s := th[i]; var c := 1
+			for j in nb[i]:
+				if glay[j] != SKIN: s += th[j]; c += 1
+			nt[i] = s / c
+		th = nt
+	for i in g: gpos[i] += gn[i] * th[i]
+	gn = _group_normals(gpos, gid, idx, g)
+	for i in g: gn[i] *= flip
+	# per vertex: the new shape, layer weights in COLOR (r vest, g pants, b boot, a clothed) and the rest position
+	# plus cap weight in CUSTOM0 for the fabric patterns (from the rest pose, so camo doesn't swim as he moves)
+	var cols := PackedColorArray(); cols.resize(n)
+	var cust := PackedFloat32Array(); cust.resize(n * 4)
+	var orig := verts.duplicate()
+	for v in n:
+		var L := layer[v]
+		if L != SKIN: verts[v] = gpos[gid[v]]; norms[v] = gn[gid[v]]
+		cols[v] = Color(1.0 if L == VEST else 0.0, 1.0 if L == PANTS else 0.0, 1.0 if L == BOOT else 0.0, 0.0 if L == SKIN else 1.0)
+		cust[v * 4] = orig[v].x; cust[v * 4 + 1] = orig[v].y; cust[v * 4 + 2] = orig[v].z; cust[v * 4 + 3] = 1.0 if L == CAP else 0.0
+	arrays[Mesh.ARRAY_VERTEX] = verts
+	arrays[Mesh.ARRAY_NORMAL] = norms
 	arrays[Mesh.ARRAY_COLOR] = cols
-	var flags := Mesh.ARRAY_FLAG_USE_8_BONE_WEIGHTS if per == 8 else 0
+	arrays[Mesh.ARRAY_CUSTOM0] = cust
+	var flags := Mesh.ARRAY_CUSTOM_RGBA_FLOAT << Mesh.ARRAY_FORMAT_CUSTOM0_SHIFT
+	if per == 8: flags |= Mesh.ARRAY_FLAG_USE_8_BONE_WEIGHTS
 	_dressed = ArrayMesh.new()
 	_dressed.add_surface_from_arrays(Mesh.PRIMITIVE_TRIANGLES, arrays, [], {}, flags)
 	var old := src.surface_get_material(0) as BaseMaterial3D
@@ -103,16 +175,56 @@ static func _prepare(body_mi: MeshInstance3D) -> void:
 shader_type spatial;
 uniform sampler2D skin_tex : source_color, filter_linear_mipmap, repeat_enable;
 uniform sampler2D normal_tex : hint_normal, filter_linear_mipmap, repeat_enable;
-varying vec4 outfit;
-void vertex() { outfit = COLOR; }
+varying vec4 wt;
+varying vec4 rest;
+void vertex() { wt = COLOR; rest = CUSTOM0; }
+
+float hash(vec3 p) { p = fract(p * 0.3183099 + 0.1); p *= 17.0; return fract(p.x * p.y * p.z * (p.x + p.y + p.z)); }
+float vnoise(vec3 x) {
+	vec3 i = floor(x); vec3 f = fract(x); f = f * f * (3.0 - 2.0 * f);
+	return mix(mix(mix(hash(i), hash(i + vec3(1, 0, 0)), f.x), mix(hash(i + vec3(0, 1, 0)), hash(i + vec3(1, 1, 0)), f.x), f.y),
+	           mix(mix(hash(i + vec3(0, 0, 1)), hash(i + vec3(1, 0, 1)), f.x), mix(hash(i + vec3(0, 1, 1)), hash(i + vec3(1, 1, 1)), f.x), f.y), f.z);
+}
+float fbm(vec3 p) { return vnoise(p) * 0.55 + vnoise(p * 2.1) * 0.3 + vnoise(p * 4.3) * 0.15; }
+// woodland camouflage: olive, bark-brown and near-black blotches over dry-grass tan (sRGB)
+vec3 camo(vec3 p) {
+	vec3 c = vec3(0.5, 0.44, 0.33);
+	c = mix(c, vec3(0.37, 0.37, 0.24), smoothstep(0.48, 0.51, fbm(p * vec3(16.0, 8.0, 16.0))));
+	c = mix(c, vec3(0.31, 0.24, 0.16), smoothstep(0.55, 0.58, fbm(p * vec3(20.0, 10.0, 20.0) + 13.7)));
+	c = mix(c, vec3(0.16, 0.14, 0.11), smoothstep(0.64, 0.67, fbm(p * 30.0 + 41.0)));
+	return c;
+}
 void fragment() {
-	float c = smoothstep(0.35, 0.65, outfit.a);
-	vec3 skin = texture(skin_tex, UV).rgb;
-	// colours fade across the triangles at a border, so un-premultiply to keep the cloth colour solid
-	ALBEDO = mix(skin, outfit.rgb / max(outfit.a, 0.001), c);
-	ROUGHNESS = mix(0.55, 0.93, c);
-	NORMAL_MAP = texture(normal_tex, UV).rgb;
-	NORMAL_MAP_DEPTH = mix(1.0, 0.3, c);
+	vec3 p = rest.xyz;
+	float cloth = wt.a;
+	float jacket = cloth - wt.r - wt.g - wt.b - rest.w;
+	// the layer with the most weight wins, so borders are crisp seams
+	int m = 0; float best = jacket;
+	if (wt.r > best) { best = wt.r; m = 1; }
+	if (wt.g > best) { best = wt.g; m = 2; }
+	if (wt.b > best) { best = wt.b; m = 3; }
+	if (rest.w > best) { m = 4; }
+	float weave = vnoise(p * 300.0);
+	vec3 col; float rough = 0.93;
+	if (m == 0) col = camo(p);
+	else if (m == 1) {
+		col = vec3(1.0, 0.33, 0.03) * (0.9 + 0.1 * weave);
+		if (p.z > 0.0 && abs(p.x) < 0.008) col = vec3(0.1);                 // front zip
+		rough = 0.85;
+	} else if (m == 2) col = camo(p + vec3(3.1, 0.0, 1.7)) * 0.82;
+	else if (m == 3) {
+		col = vec3(0.3, 0.19, 0.11) * (0.8 + 0.2 * vnoise(p * 40.0));       // leather
+		if (p.y < 0.035) col = vec3(0.07, 0.06, 0.05);                        // sole
+		rough = 0.6;
+	} else col = vec3(1.0, 0.33, 0.03);
+	float c = smoothstep(0.35, 0.65, cloth);
+	ALBEDO = mix(texture(skin_tex, UV).rgb, pow(col, vec3(2.2)), c);
+	ROUGHNESS = mix(0.55, rough, c);
+	// cloth gets a fine weave and soft folds instead of the body's muscle normal map
+	float fx = vnoise(p * vec3(50.0, 18.0, 50.0)) - 0.5;
+	float fy = vnoise(p * vec3(18.0, 50.0, 18.0) + 7.0) - 0.5;
+	vec3 cn = vec3(0.5 + fx * 0.4 + (weave - 0.5) * 0.12, 0.5 + fy * 0.4, 1.0);
+	NORMAL_MAP = mix(texture(normal_tex, UV).rgb, cn, c);
 }
 """
 	_cloth = ShaderMaterial.new(); _cloth.shader = sh
@@ -123,6 +235,16 @@ void fragment() {
 	var ap: AnimationPlayer = src_scene.find_children("*", "AnimationPlayer", true, false)[0]
 	_lib = ap.get_animation_library("")
 	src_scene.free()
+
+## Area-weighted normals of the welded surface (one per welded vertex, so there are no seams in the shading).
+static func _group_normals(gpos: PackedVector3Array, gid: PackedInt32Array, idx: PackedInt32Array, g: int) -> PackedVector3Array:
+	var gn := PackedVector3Array(); gn.resize(g)
+	for t in range(0, idx.size(), 3):
+		var a := gid[idx[t]]; var b := gid[idx[t + 1]]; var c := gid[idx[t + 2]]
+		var fn := (gpos[c] - gpos[a]).cross(gpos[b] - gpos[a])
+		gn[a] += fn; gn[b] += fn; gn[c] += fn
+	for i in g: gn[i] = gn[i].normalized()
+	return gn
 
 ## Builds the shared mesh, material and animations ahead of time (while a multiplayer hunt loads),
 ## so a friend appearing mid-hunt doesn't make the game stutter.
@@ -167,6 +289,18 @@ func _ready() -> void:
 	anim.callback_mode_process = AnimationMixer.ANIMATION_CALLBACK_MODE_PROCESS_MANUAL
 	_head = skel.find_bone("Head"); _head_parent = skel.get_bone_parent(_head)
 	_play("Idle", 0.0)
+	# short hair and a beard, skinned to this skeleton
+	for h: PackedScene in HAIR:
+		var hs: Node = h.instantiate()
+		for hm: MeshInstance3D in hs.find_children("*", "MeshInstance3D", true, false):
+			var mi := MeshInstance3D.new(); mi.mesh = hm.mesh; mi.skin = hm.skin
+			skel.add_child(mi); mi.skeleton = NodePath("..")
+			mi.visibility_range_end = 150.0
+			var hmat := hm.mesh.surface_get_material(0)
+			if hmat is BaseMaterial3D:
+				hmat = hmat.duplicate(); hmat.albedo_color = HAIR_TINT
+				mi.material_override = hmat
+		hs.free()
 	# cap brim (the crown is painted on the head) and the rifle slung across the back
 	var orange := _mat(ORANGE, 0.75); var dark := _mat(Color(0.08, 0.08, 0.09), 0.4); var wood := _mat(Color(0.36, 0.22, 0.12), 0.55)
 	var cap := _on_bone("Head", Transform3D(Basis(), Vector3(0, 1.75, 0.0)))

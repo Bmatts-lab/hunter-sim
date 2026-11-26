@@ -15,7 +15,7 @@
 Models were resized, re-oriented and re-coloured for the game; mule deer, white-tailed deer, Rocky Mountain elk and grizzly are size and coat variants of the WildMesh doe, elk and bear.
 
 ## Quaternius (CC0 — public domain)
-- "Universal Base Characters" (Superhero Male) and "Universal Animation Library" by Quaternius — CC0 — https://quaternius.com
+- "Universal Base Characters" (Superhero Male body, Buzzed hair and Beard) and "Universal Animation Library" by Quaternius — CC0 — https://quaternius.com
 The multiplayer hunter: the base character re-dressed in hunting clothes for the game, animated with the library's clips.
 
 ## Poly Haven (CC0 — public domain)
