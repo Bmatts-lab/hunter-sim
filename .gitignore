@@ -28,3 +28,6 @@ removed_assets_noncommercial/
 Thumbs.db
 desktop.ini
 .DS_Store
+
+# Godot's temporary copies of locked add-on libraries
+~*.dll
