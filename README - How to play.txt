@@ -1,0 +1,107 @@
+HUNTER SIM v0.9.0 - early access
+================================
+(Version shown bottom-right of the main menu. Changes per version: CHANGELOG.md)
+
+Install
+  1. Unzip this folder anywhere (Desktop is fine).
+  2. Double-click HunterSim.exe.
+  3. If Windows shows "Windows protected your PC", click "More info" then "Run anyway".
+     (The game isn't code-signed; that's normal for small indie builds.)
+
+IMPORTANT: unzip the whole folder first. Do not run the game from inside the zip.
+
+If the game crashes when you press Start Hunt (an "Application Error" box):
+  1. Update your graphics driver (NVIDIA / AMD / Intel) and try again.
+  2. If it still crashes, double-click "If it crashes - try Mode 2". Then Mode 3, then Mode 4.
+     These use simpler graphics that work on more PCs. Mode 3 = "Older PCs (OpenGL)".
+     The game remembers the mode that worked, so after that just start HunterSim.exe as normal.
+     You can also change it any time in Settings > Graphics mode (it applies on the next start).
+  3. Set Graphics quality to Low in Settings.
+  If the game won't start after changing the graphics mode, double-click
+  "If it won't start - reset graphics mode" (your progress is not touched).
+  A log is saved at  %APPDATA%\Godot\app_userdata\Hunter Sim\logs\godot.log  - send that file if nothing works.
+
+Needs: Windows 10/11, a GTX 1060 / 1660 class graphics card or better.
+Lower "Graphics quality" in Settings if it runs slowly.
+V-Sync (Settings): "Smooth" is best for most screens. If you see tearing, try "Classic" (steady, but it
+drops to 30 fps whenever the game can't keep 60).
+
+Reserves (pick one on the main menu, or travel from any lodge)
+  Cascade Valley       Pacific Northwest coast: black-tailed deer, Roosevelt elk, black bear, wild turkey
+  Granite Peaks        Rocky Mountain high country: mule deer, Rocky Mountain elk, grizzly and black bear
+  Loon Lake Lowlands   Northwoods lake country: white-tailed deer, black bear, elk, wild turkey
+
+Controls
+  W A S D      move                 Shift   run (or hold breath when aiming)
+  C / Z        crouch / prone       Mouse   look
+  Right mouse  aim (scope, sights, binoculars) - with a bow: hold to draw
+  Left mouse   fire - release the arrow - blow a call - use an item
+  Mouse wheel  scope / binocular zoom       R   reload       X   shotgun: buckshot <-> slugs
+  1 to 8       pick an item from the belt at the bottom of the screen
+  E            harvest an animal, read tracks, enter the lodge or a camp, climb a tower
+  M or Tab     map (zoom with wheel, drag to pan, click = waypoint)
+  F            flashlight           Esc     pause / settings
+  T            chat (multiplayer)
+
+Lodge, camps and towers
+  - You start at the lodge. Walk to the door and press E: Outfitter (store), Loadout, Trophy Room, Rest & Travel.
+  - The Outfitter is also on the main menu. You earn money for every harvest.
+  - Two outpost camps per reserve (triangles on the map) offer the same services; you can fast travel between them.
+  - Hunting towers (squares on the map): press E at the ladder. Animals see and smell you less up there.
+
+Gear that matters
+  - .243 rifle is right for deer and turkey. Elk and bear want the .300 Magnum.
+  - Shotgun, revolver and bows are close-range. Bows are nearly silent and pay a bonus.
+  - Camo, quiet boots, shooting sticks, a longer scope and rangefinder binoculars work as soon as you own them.
+  - Calls: select one, left click, then stay still. Scent spray hides your scent for five minutes.
+
+Finding animals
+  - Dawn and dusk they feed in the open. Mid-morning and mid-afternoon they go to water. At midday they bed in timber.
+  - Glass meadows, shores and timber edges with the binoculars (they name the animal and give the range).
+  - Listen: elk bugle, toms gobble, and the game tells you which direction a call came from.
+  - Keep the wind in your face. If an animal bolts, a message tells you whether it smelled, saw or heard you.
+  - When "[E] Read tracks" appears, press E. The trail ahead lights up orange - follow it.
+  - The Scout device has a live map, a track scanner, wind and weather, and your stats.
+
+Multiplayer (co-op, up to 8 hunters)
+  Host:  main menu > Multiplayer > type your name > "Host a hunt". The hunt starts and the screen shows the
+         addresses to give your friends. Everyone needs the same version of the game.
+  Join:  main menu > Multiplayer > type your name and the host's address > Join.
+  Same house / same network: use the host's 192.168... address. That always works.
+  Over the internet: hosting asks the host's router to open UDP port 24565 by itself (UPnP) and the
+         Multiplayer screen shows the internet address to share, with a "Copy my address" button.
+         If the screen says the router didn't open the port, or that your provider shares addresses
+         (carrier-grade NAT - common on mobile, satellite and some fibre internet), use Tailscale:
+
+  Tailscale (free, works through any router, about 5 minutes, once):
+    1. BOTH players: download Tailscale for Windows from https://tailscale.com/download and install it.
+    2. The HOST signs in (Google, Microsoft or GitHub account) - this makes their private "tailnet".
+    3. The host invites the friend: in the Tailscale admin page (https://login.tailscale.com/admin)
+       > Users > Invite users, and sends the invite link. The friend opens it and signs in with their own account.
+       (Or simply share the host's PC with the friend: Machines > the host PC > Share.)
+    4. Both PCs now show Tailscale as "Connected" in the tray. The host's Tailscale address starts with 100.
+    5. Host: Multiplayer > Host a hunt. The screen lists the Tailscale address (100.x.y.z).
+       Friend: type that address and press Join.
+    Windows Firewall: the first time you host, Windows may ask whether Hunter Sim can use the network -
+    tick both Private and Public and click Allow.
+  In a multiplayer hunt: T = chat, friends are orange dots on the map, the game does not pause, only the host
+  can rest or skip time, and only the hunter who hit an animal first can harvest it. Your cash and trophies
+  stay in your own save.
+
+Head tracking (optional, needs a webcam)
+  1. Install OpenTrack (free). Input: "neuralnet tracker". Output: "UDP over network", address 127.0.0.1, port 4242.
+  2. Press Start in OpenTrack, then turn on Head tracking in the game's Settings.
+  3. Turning your head looks around; the weapon stays where your body aims. It switches off while you aim.
+  If left and right are swapped, tick the reverse boxes in Settings.
+
+Settings also let you pick the time of day and how long a full day lasts.
+
+Updates
+  The game checks for a new version each time the main menu opens. When there is one, a bar under the title
+  says "Update available" - click "Update now". It downloads, closes the game, installs and starts again.
+  Your hunter, money, gear, trophies, settings and graphics mode are kept.
+  (If the game folder is somewhere Windows won't let it write, e.g. Program Files, it tells you; move the folder
+  to Desktop or Documents instead.) Every version is also on the Releases page of the game's GitHub.
+
+Saves are kept in %APPDATA%\Godot\app_userdata\Hunter Sim\ - they survive updates and reinstalls.
+Credits for the 3D models, textures and sounds are in CREDITS.md; engine licenses in THIRD_PARTY_LICENSES.txt.

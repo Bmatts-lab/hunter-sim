@@ -1,0 +1,1050 @@
+extends Node
+## Automated play-through used for testing (never touches the real save):
+##   Godot --path . -- autotest [reserve=<id>] [scenery] [gear] [hunt] out=<dir>
+## With no mode it runs all three. Saves numbered screenshots and prints checks to the log.
+
+var m                     # the main scene
+var fails := 0
+
+func _shot(shot_name: String) -> void:
+	# "nohud": clean store screenshots of the world (no HUD, no weapon) except for menu/lodge screens
+	var clean := OS.get_cmdline_user_args().has("nohud") and not (shot_name.begins_with("00") or shot_name.substr(0, 2) in ["25", "26", "27", "28"])
+	if clean:
+		m.hud.visible = false; m.weapons.visible = false
+		await get_tree().process_frame
+	await RenderingServer.frame_post_draw
+	var dir := OS.get_user_data_dir()
+	for a in OS.get_cmdline_user_args():
+		if a.begins_with("out="): dir = a.substr(4)
+	get_viewport().get_texture().get_image().save_png(dir.path_join(shot_name + ".png"))
+	if clean:
+		m.hud.visible = true; m.weapons.visible = true
+	print("shot ", shot_name)
+
+## Where a frame's time goes: game scripts (process), the CPU side of drawing, and how much is drawn.
+func _perf(label: String) -> void:
+	var proc := 0.0; var phys := 0.0
+	RenderingServer.viewport_set_measure_render_time(get_viewport().get_viewport_rid(), true)
+	m.animals.prof.clear(); m.world.prof.clear(); m.prof.clear(); m.world.grass.prof_us = 0; m.hud.prof_us = 0
+	var f0 := Engine.get_process_frames(); var tw0 := Time.get_ticks_usec()
+	for i in 30:
+		await get_tree().process_frame
+		proc += Performance.get_monitor(Performance.TIME_PROCESS); phys += Performance.get_monitor(Performance.TIME_PHYSICS_PROCESS)
+	var vp := get_viewport().get_viewport_rid()
+	var draws := RenderingServer.viewport_get_render_info(vp, RenderingServer.VIEWPORT_RENDER_INFO_TYPE_VISIBLE, RenderingServer.VIEWPORT_RENDER_INFO_DRAW_CALLS_IN_FRAME)
+	var prims := RenderingServer.viewport_get_render_info(vp, RenderingServer.VIEWPORT_RENDER_INFO_TYPE_VISIBLE, RenderingServer.VIEWPORT_RENDER_INFO_PRIMITIVES_IN_FRAME)
+	var objs := RenderingServer.viewport_get_render_info(vp, RenderingServer.VIEWPORT_RENDER_INFO_TYPE_VISIBLE, RenderingServer.VIEWPORT_RENDER_INFO_OBJECTS_IN_FRAME)
+	var sdraws := RenderingServer.viewport_get_render_info(vp, RenderingServer.VIEWPORT_RENDER_INFO_TYPE_SHADOW, RenderingServer.VIEWPORT_RENDER_INFO_DRAW_CALLS_IN_FRAME)
+	var sprims := RenderingServer.viewport_get_render_info(vp, RenderingServer.VIEWPORT_RENDER_INFO_TYPE_SHADOW, RenderingServer.VIEWPORT_RENDER_INFO_PRIMITIVES_IN_FRAME)
+	var gpu := RenderingServer.viewport_get_measured_render_time_gpu(vp); var cpu := RenderingServer.viewport_get_measured_render_time_cpu(vp)
+	var ap: Dictionary = m.animals.prof; var wp: Dictionary = m.world.prof; var fr: float = maxf(1.0, ap.get("frames", 1))
+	var nf := float(Engine.get_process_frames() - f0)
+	var parts := []
+	for k in m.prof: parts.append("%s %.1f" % [k, m.prof[k] / nf / 1000.0])
+	parts.append("grass %.1f" % (m.world.grass.prof_us / nf / 1000.0)); parts.append("hud %.1f" % (m.hud.prof_us / nf / 1000.0))
+	print("perf %s frame %.1f ms; script ms per frame: %s" % [label, (Time.get_ticks_usec() - tw0) / nf / 1000.0, ", ".join(parts)])
+	print("perf %s animals per frame: near(<150 m) %d using %.2f ms, mid %d using %.2f ms, far(>700 m) %d using %.2f ms" % [label, ap.get("n_near", 0) / fr, ap.get("near", 0) / fr / 1000.0, ap.get("n_mid", 0) / fr, ap.get("mid", 0) / fr / 1000.0, ap.get("n_far", 0) / fr, ap.get("far", 0) / fr / 1000.0])
+	print("perf %s per frame: animal senses %.1f ms, animal movement+animation %.1f ms (of which collision push %.1f ms, sight lines %.1f ms)" % [label, ap.get("sense", 0) / fr / 1000.0, ap.get("tick", 0) / fr / 1000.0, wp.get("push", 0) / fr / 1000.0, wp.get("sight", 0) / fr / 1000.0])
+	print("perf %s: scripts %.1f ms  physics %.1f ms  render cpu %.1f ms  gpu %.1f ms  | draws %d (+%d shadow)  tris %.1fM (+%.1fM shadow)  objects %d  animals near %d" % [label, proc / 30.0 * 1000.0, phys / 30.0 * 1000.0, cpu, gpu, draws, sdraws, prims / 1e6, sprims / 1e6, objs, _animals_near(200.0)])
+
+## Frame cost in three typical views: deep forest, the lodge meadow, a long view from high ground.
+func _perf_views() -> void:
+	var w = m.world
+	var forest := Vector3.ZERO; var fd := -1.0; var high := Vector3.ZERO; var hh := -1e9
+	var rr := RandomNumberGenerator.new(); rr.seed = 11
+	for i in 600:
+		var x := rr.randf_range(-700, 700); var z := rr.randf_range(-700, 700)
+		var d: float = w.density_at(x, z); var h: float = w.height_at(x, z)
+		if h < 1.0 or w.slope_at(x, z) > 0.3: continue
+		if d > fd and not w.tree_near(x, z, 1.0): fd = d; forest = Vector3(x, h, z)
+		if d < 0.15 and h > hh and h < float(Reserve.cfg.treeline) + 30.0: hh = h; high = Vector3(x, h, z)
+	for v in [["forest", forest, forest + Vector3(60, 0, 20)], ["lodge", w.structures.spawn_pos, w.structures.points[0].pos], ["overlook", high, Vector3(0, hh - 40.0, 0)]]:
+		_stand(v[1], v[2] + Vector3(0, 1.5, 0))
+		await _wait(90)
+		var t0 := Time.get_ticks_usec(); await _frames(120)
+		print("fps %s: %.0f" % [v[0], 120.0 / ((Time.get_ticks_usec() - t0) / 1e6)])
+		await _perf(v[0])
+		await _shot("perf_" + v[0])
+
+## A/B: frame time at the lodge view with one subsystem switched off at a time.
+func _frame_ms(frames := 150) -> float:
+	await _wait(30)
+	var t0 := Time.get_ticks_usec(); await _wait(frames)
+	return (Time.get_ticks_usec() - t0) / float(frames) / 1000.0
+
+func _perf_ab() -> void:
+	var w = m.world
+	DisplayServer.window_set_vsync_mode(DisplayServer.VSYNC_DISABLED)
+	_stand(w.structures.spawn_pos, w.structures.points[0].pos + Vector3(0, 1.5, 0))
+	await _wait(60)
+	print("ab baseline (vsync off): %.1f ms" % await _frame_ms())
+	m.animals.process_mode = Node.PROCESS_MODE_DISABLED; m.animals.visible = false
+	print("ab animals frozen+hidden: %.1f ms" % await _frame_ms())
+	m.animals.visible = true
+	print("ab animals frozen (visible): %.1f ms" % await _frame_ms())
+	m.animals.process_mode = Node.PROCESS_MODE_INHERIT
+	m.set_process(false)
+	print("ab main loop off (no sim at all): %.1f ms" % await _frame_ms())
+	m.set_process(true)
+	w.grass.visible = false
+	print("ab grass hidden: %.1f ms" % await _frame_ms())
+	w.grass.visible = true
+	w.sun.shadow_enabled = false
+	print("ab sun shadows off: %.1f ms" % await _frame_ms())
+	w.sun.shadow_enabled = true
+	var inst_nodes := []
+	for c in w.terrain.get_children(true): inst_nodes.append(c)
+	print("terrain children: ", inst_nodes.map(func(n): return n.get_class() + ":" + n.name))
+	w.terrain.instancer.mode = 0
+	print("ab trees+rocks hidden (instancer off): %.1f ms" % await _frame_ms())
+	w.terrain.instancer.mode = 1
+	w.terrain.visible = false
+	print("ab terrain hidden: %.1f ms" % await _frame_ms())
+	w.terrain.visible = true
+	w.structures.visible = false
+	print("ab structures hidden: %.1f ms" % await _frame_ms())
+	w.structures.visible = true
+	for i in w.TEXTURES.size():
+		var ta = w.terrain.assets.get_texture_asset(i)
+		if ta: ta.detiling_rotation = 0.0; ta.detiling_shift = 0.0
+	print("ab terrain detiling off: %.1f ms" % await _frame_ms())
+	for mode in [[DisplayServer.VSYNC_ENABLED, "vsync on"], [DisplayServer.VSYNC_ADAPTIVE, "vsync adaptive"], [DisplayServer.VSYNC_MAILBOX, "vsync mailbox"]]:
+		DisplayServer.window_set_vsync_mode(mode[0])
+		print("ab %s (asked) -> %d: %.1f ms" % [mode[1], DisplayServer.window_get_vsync_mode(), await _frame_ms()])
+
+func _animals_near(r: float) -> int:
+	var n := 0
+	for a in m.animals.deer: if a.global_position.distance_to(m.player.global_position) < r: n += 1
+	return n
+
+## Waits as long as `frames` would take at 60 fps (and at least that many frames), so timed steps - drawing a bow,
+## a deer running out of blood - get the same time on a fast PC as on a slow one.
+func _wait(frames: int) -> void:
+	var t0 := Time.get_ticks_msec()
+	var n := 0
+	while n < frames or Time.get_ticks_msec() - t0 < frames * 1000.0 / 60.0:
+		await get_tree().process_frame; n += 1
+
+## Exactly `frames` frames (for measuring the frame rate).
+func _frames(frames: int) -> void:
+	for i in frames: await get_tree().process_frame
+
+## Real seconds rather than frames: walking tests must cover the same ground on a fast PC as on a slow one.
+func _wait_secs(secs: float) -> void:
+	var t0 := Time.get_ticks_msec()
+	while Time.get_ticks_msec() - t0 < secs * 1000.0: await get_tree().process_frame
+
+func _check(ok: bool, what: String) -> void:
+	if not ok: fails += 1
+	print("CHECK ", "ok  " if ok else "FAIL", " ", what)
+
+func _look(target: Vector3) -> void:
+	var p: Hunter = m.player
+	var d: Vector3 = target - (p.global_position + Vector3(0, p.eye, 0))
+	p.yaw = atan2(-d.x, -d.z); p.pitch = atan2(d.y, Vector2(d.x, d.z).length())
+
+func _stand(pos: Vector3, target: Vector3) -> void:
+	m.player.spawn(pos); m.player.set_stance("stand"); m.player.eye = 1.68
+	_look(target)
+
+func _hotbar() -> void:
+	m.hud.set_hotbar(m.weapons.items, m.weapons.index)
+
+func _select(kind_or_id: String) -> void:
+	for i in m.weapons.items.size():
+		var it: Dictionary = m.weapons.items[i]
+		if it.kind == kind_or_id or it.get("id", "") == kind_or_id: m.weapons.select(i); _hotbar(); return
+	print("no item ", kind_or_id)
+
+func run() -> void:
+	var args := OS.get_cmdline_user_args()
+	if not (args.has("mp_host") or args.has("mp_client")): get_tree().create_timer(540.0).timeout.connect(func(): print("TIMEOUT"); get_tree().quit())
+	await _wait(5)
+	if args.has("mp_host") or args.has("mp_client"):
+		get_tree().create_timer(900.0).timeout.connect(func(): print("TIMEOUT"); get_tree().quit())
+		if args.has("mp_host"): await _mp_host()
+		else: await _mp_client()
+		print("FAILS=", fails); get_tree().quit(); return
+	await _shot("00_menu")
+	m.hud.menu_main.visible = false; m.hud.menu_settings.visible = true
+	await _wait(3); await _shot("00b_settings")
+	m.hud.menu_settings.visible = false; m.hud.menu_main.visible = true
+	await m._on_start()
+	m.world.time_of_day = 8.5
+	if args.has("avatar"):
+		await _avatar_poses(); print("FAILS=", fails); get_tree().quit(); return
+	if args.has("stuck"):
+		await _stuck(); print("FAILS=", fails); get_tree().quit(); return
+	if args.has("lake"):
+		await _lake(); print("FAILS=", fails); get_tree().quit(); return
+	await _wait(60)
+	await _shot("01_spawn")
+	var t0 := Time.get_ticks_usec(); await _frames(120)
+	print("fps at spawn: %.0f" % (120.0 / ((Time.get_ticks_usec() - t0) / 1e6)))
+	await _perf("spawn")
+	if args.has("perf"):
+		await _perf_views()
+		if args.has("ab"): await _perf_ab()
+		get_tree().quit(); return
+	var all: bool = not (args.has("scenery") or args.has("gear") or args.has("hunt"))
+	for a in m.animals.deer: a.sense_t = 1e9            # nothing reacts while we pose for pictures
+	if all or args.has("scenery"): await _scenery()
+	if all or args.has("gear"): await _gear()
+	for a in m.animals.deer: a.sense_t = 0.0
+	if all or args.has("hunt"): await _hunt()
+	t0 = Time.get_ticks_usec(); await _frames(120)
+	print("fps at end: %.0f" % (120.0 / ((Time.get_ticks_usec() - t0) / 1e6)))
+	await _perf("end")
+	var counts := {}
+	for a in m.animals.deer: counts[a.sp.key] = counts.get(a.sp.key, 0) + 1
+	# nothing alive may end up standing inside something solid
+	var stuck := []
+	for a in m.animals.deer:
+		if a.dead: continue
+		var p: Vector3 = a.global_position
+		if m.world.collide_trees(p, 0.3).distance_to(p) > 0.15:
+			stuck.append("%s at %s" % [a.sp.key, p.snapped(Vector3.ONE * 0.1)])
+			var det := []
+			for e in m.world.obs.shapes_near(p, 3.0):
+				var c: float = Obstacles.clearance(e, p)
+				if c < 0.3: det.append("%s kind%d clear %.2f top %.2f" % [m.world.obs.tags[int(e[13])], int(e[0]), c, Obstacles.top_of(e) - p.y])
+			print("  stuck animal: state=%s speed=%.1f far=%s dead=%s ground=%.2f feet=%.2f slope=%.2f spawned_at=%s  shapes: %s" % [a.state, a.speed, not a.visible, a.dead, m.world.height_at(p.x, p.z), p.y, m.world.slope_at(p.x, p.z), a.get_meta("spawn", "?"), det])
+	_check(stuck.is_empty(), "no animal is inside a tree, rock, log or building (%d of %d): %s" % [stuck.size(), m.animals.deer.size(), str(stuck.slice(0, 4))])
+	print("animals: ", counts, "  cash=", Game.profile.cash, "  FAILS=", fails)
+	get_tree().quit()
+
+# ------------------------------------------------------------ solid things: walk into them, shoot them, look at their shapes
+var _ghost_mat: StandardMaterial3D
+func _ghosts(w, center: Vector3, radius: float) -> Node3D:
+	if _ghost_mat == null:
+		_ghost_mat = StandardMaterial3D.new(); _ghost_mat.albedo_color = Color(1.0, 0.25, 0.1, 0.38)
+		_ghost_mat.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA; _ghost_mat.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
+		_ghost_mat.cull_mode = BaseMaterial3D.CULL_DISABLED
+	var holder := Node3D.new(); w.add_child(holder)
+	for e in w.obs.shapes_near(center, radius):
+		if int(e[4]) & (Obstacles.WALK | Obstacles.SHOT): holder.add_child(Obstacles.ghost(e, _ghost_mat))
+	return holder
+
+## A spot from which to look at `c`: about `dist` away, eye level near `eye_y`, open ground, clear view.
+func _viewpoint(w, c: Vector3, dist: float, look_y: float) -> Vector3:
+	var best := Vector3.INF; var best_s := INF
+	for k in 24:
+		var dir := Vector3(sin(k * TAU / 24.0), 0.0, cos(k * TAU / 24.0))
+		var sp: Vector3 = c + dir * dist; sp.y = w.height_at(sp.x, sp.z)
+		var eye := sp + Vector3(0, 1.68, 0)
+		if w.height_at(sp.x, sp.z) < w.WATER_LEVEL or w.terrain_blocks_sight(eye, Vector3(c.x, look_y, c.z)): continue
+		if w.collide_trees(sp, 0.35).distance_to(sp) > 0.01: continue
+		var t: float = w.obs.ray(eye, Vector3(c.x, look_y, c.z), Obstacles.SIGHT | Obstacles.COVER)
+		var s := absf(eye.y - look_y) + (0.0 if t < 0.0 or t > 0.85 else 50.0)
+		if s < best_s: best_s = s; best = sp
+	return best
+
+func _shape_center(e: PackedFloat32Array) -> Vector3:
+	match int(e[0]):
+		Obstacles.CYL: return Vector3(e[1], (e[5] + e[6]) * 0.5, e[2])
+		Obstacles.CAP: return Vector3((e[5] + e[8]) * 0.5, (e[6] + e[9]) * 0.5, (e[7] + e[10]) * 0.5)
+		_: return Vector3(e[1], e[5], e[2])
+
+## Walk the real player straight at a shape for 2.5 s, frame by frame.
+## Returns [closest the body's edge got to the shape, how far the player walked] or [] if no clean approach was found.
+var _walk_budget := 0
+func _walk_into(w, e: PackedFloat32Array) -> Array:
+	var c := _shape_center(e)
+	var dirs := []
+	if int(e[0]) == Obstacles.CAP:          # across a log's length
+		var ax := Vector3(e[8] - e[5], 0, e[10] - e[7]).normalized()
+		dirs = [Vector3(-ax.z, 0, ax.x), Vector3(ax.z, 0, -ax.x)]
+	else:
+		for k in 8: dirs.append(Vector3(sin(k * TAU / 8.0), 0, cos(k * TAU / 8.0)))
+	for d: Vector3 in dirs:
+		var start: Vector3 = c - d * (e[3] + 2.2); start.y = w.height_at(start.x, start.z)
+		if start.y < w.WATER_LEVEL or absf(w.height_at(c.x, c.z) - start.y) > 1.2 or w.collide_trees(start, 0.35).distance_to(start) > 0.01: continue
+		if Obstacles.clearance(e, start) < 0.5: continue
+		if _walk_budget <= 0: return []
+		_walk_budget -= 1
+		m.player.spawn(start); m.player.set_stance("stand")
+		m.player.yaw = atan2(-d.x, -d.z); m.player.pitch = 0.0
+		await _wait(2)
+		var closest := INF
+		Input.action_press("move_forward")
+		for f in 150:
+			await get_tree().process_frame
+			closest = minf(closest, Obstacles.clearance(e, m.player.global_position))
+		Input.action_release("move_forward"); await _wait(3)
+		var walked := Vector2(m.player.global_position.x - start.x, m.player.global_position.z - start.z).length()
+		if closest > 0.6:                   # stopped by something else (another rock, a cliff): try another side
+			print("    approach failed: closest %.2f m, walked %.2f m, slope %.2f" % [closest, walked, w.slope_at(start.x, start.z)])
+			continue
+		return [closest, walked]
+	return []
+
+func _solids(w) -> void:
+	var obs: Obstacles = w.obs
+	print("solid shapes: %d  %s" % [obs.count, obs.counts])
+	var rr := RandomNumberGenerator.new(); rr.seed = 3
+	var tc := Time.get_ticks_usec()
+	for i in 5000:
+		var q := Vector3(rr.randf_range(-900.0, 900.0), 0.0, rr.randf_range(-900.0, 900.0)); q.y = w.height_at(q.x, q.z)
+		w.collide_trees(q, 0.4)
+	var c_us := (Time.get_ticks_usec() - tc) / 5000.0
+	tc = Time.get_ticks_usec()
+	for i in 1000:
+		var q := Vector3(rr.randf_range(-900.0, 900.0), 0.0, rr.randf_range(-900.0, 900.0)); q.y = w.height_at(q.x, q.z) + 1.0
+		w.sight_blockers(q, q + Vector3(rr.randf_range(-120, 120), 0.0, rr.randf_range(-120, 120)))
+	var s_us := (Time.get_ticks_usec() - tc) / 1000.0
+	tc = Time.get_ticks_usec()
+	for i in 5000:
+		var q := Vector3(rr.randf_range(-900.0, 900.0), 0.0, rr.randf_range(-900.0, 900.0)); q.y = w.height_at(q.x, q.z) + 1.5
+		w.segment_tree_hit(q, q + Vector3(rr.randf_range(-2.5, 2.5), -0.05, rr.randf_range(-2.5, 2.5)))
+	print("cost: walk push %.1f us, animal sight line (120 m) %.1f us, bullet step %.1f us" % [c_us, s_us, (Time.get_ticks_usec() - tc) / 5000.0])
+	_check(c_us < 40.0 and s_us < 150.0, "collision queries are cheap")
+	for tag in ["trunk", "sapling", "building", "tower", "prop", "tent"]:
+		_check(obs.counts.get(tag, 0) > 0, "%s shapes exist (%d)" % [tag, obs.counts.get(tag, 0)])
+	# --- walk into one of each kind (tall enough to block), then shoot it
+	var expect_kind := {"rock": "rock", "trunk": "tree", "sapling": "tree", "stump": "wood", "log": "wood", "driftwood": "wood",
+		"building": "wood|rock", "prop": "wood", "tower": "wood", "tent": ""}
+	for tag in expect_kind:
+		var cands := []
+		for e in obs.shapes(tag):
+			var g: float = w.height_at(e[1], e[2])
+			if (int(e[4]) & Obstacles.WALK) and Obstacles.top_of(e) - g > Obstacles.STEP_UP + 0.15 and w.slope_at(e[1], e[2]) < 0.4 and g > w.WATER_LEVEL and w.in_bounds(e[1], e[2], 150.0):
+				if tag != "tower" or int(e[0]) == Obstacles.CAP and absf(e[6] - e[9]) > 3.0: cands.append(e)     # tower: a leg
+		if cands.is_empty():
+			print("  (no %s tall enough to test here)" % tag); continue
+		var tested := false
+		_walk_budget = 5
+		for e in cands.slice(0, 30):
+			var res: Array = await _walk_into(w, e)
+			if res.is_empty(): continue
+			tested = true
+			_check(res[0] > 0.35 - 0.03, "walking into a %s: your body never enters it (closest %.2f m from it, body radius 0.35; walked %.1f m)" % [tag, res[0], res[1]])
+			# a shot at its middle from 3 m away
+			var c := _shape_center(e); var g: float = w.height_at(c.x, c.z)
+			var hy := (maxf(g + 0.1, Obstacles.bottom_of(e)) + Obstacles.top_of(e)) * 0.5      # middle of the part above ground
+			var from := Vector3(m.player.global_position.x, hy, m.player.global_position.z)
+			var t: float = w.segment_tree_hit(from, Vector3(c.x, hy, c.z))
+			if expect_kind[tag] == "":
+				# across the tent (its local X), at chest height: only canvas in the way
+				var xa := Vector3(e[9], 0.0, -e[10])
+				var tent_c := Vector3(e[1], g + 1.0, e[2])
+				t = w.segment_tree_hit(tent_c + xa * 3.0, tent_c - xa * 3.0)
+				_check(t < 0.0, "a bullet goes through %s canvas" % tag)
+			else: _check(t >= 0.0 and w.last_hit_kind in expect_kind[tag].split("|"), "a bullet hits the %s as %s (got %s, t=%.2f)" % [tag, expect_kind[tag], w.last_hit_kind if t >= 0.0 else "nothing", t])
+			break
+		if not tested: print("  (no clear approach to a %s)" % tag)
+	# --- low things are stepped over: a short stump or low log in the way does not stop you
+	var low_ok := 0
+	for e in obs.shapes("stump") + obs.shapes("log"):
+		var g: float = w.height_at(e[1], e[2])
+		if Obstacles.top_of(e) - g < Obstacles.STEP_UP - 0.1 and w.slope_at(e[1], e[2]) < 0.3:
+			var p: Vector3 = w.collide_trees(Vector3(e[1], g, e[2]), 0.35)
+			if Vector2(p.x - e[1], p.z - e[2]).length() < 0.01: low_ok += 1
+	print("low stumps/logs you can step over: %d" % low_ok)
+	# --- up the porch steps to the lodge door: feet end on the deck, stopped by the wall
+	var st = w.structures; var lodge: Dictionary = st.points[0]
+	var out: Vector3 = (st.spawn_pos - lodge.pos); out.y = 0; out = out.normalized()
+	var s0: Vector3 = lodge.pos + out * 4.0; s0.y = w.height_at(s0.x, s0.z)
+	m.player.spawn(s0); m.player.set_stance("stand"); m.player.yaw = atan2(out.x, out.z); m.player.pitch = 0.0
+	await _wait(2)
+	Input.action_press("move_forward"); await _wait_secs(4.0); Input.action_release("move_forward"); await _wait(20)
+	var pp: Vector3 = m.player.global_position
+	var deck_y: float = lodge.pos.y               # the lodge point sits on the deck
+	_check(absf(pp.y - deck_y) < 0.06, "walked up the steps onto the porch (feet %.2f m, deck %.2f m)" % [pp.y, deck_y])
+	_check((pp - lodge.pos).dot(-out) > 1.9 and (pp - lodge.pos).dot(-out) < 2.4, "the cabin wall stops you at the door (%.2f m in from the steps; wall at 2.17)" % (pp - lodge.pos).dot(-out))
+	await _shot("18a_on_porch")
+	# --- a real rifle shot at the cabin wall from the yard
+	Game.profile.loadout = ["rifle243", ""]; m._apply_gear(); _select("rifle243")
+	var s1: Vector3 = lodge.pos + out * 9.0 + Vector3(-out.z, 0, out.x) * 2.5; s1.y = w.height_at(s1.x, s1.z)
+	m.player.spawn(s1); m.player.set_stance("stand"); await _wait(5)
+	_look(lodge.pos - out * 2.0 + Vector3(0, 1.0, 0))
+	var hits := []
+	var cb := func(h): hits.append(h.kind)
+	m.weapons.hit.connect(cb)
+	await _wait(20); Input.action_press("fire"); await _wait(2); Input.action_release("fire"); await _wait(20)
+	m.weapons.hit.disconnect(cb)
+	_check(hits.size() > 0 and hits[0] == "wood", "a rifle shot at the cabin hits its wall: %s" % str(hits))
+	await _shot("18b_wall_hit")
+	# --- pictures: every solid shape drawn over the models
+	w.time_of_day = 11.0; w._sky_t = 0.0
+	var places := [["18c_lodge", lodge.pos - out * 2.0, 15.0, 12.0, 2.0]]
+	for pt in st.points:
+		if pt.kind == "camp": places.append(["18d_camp", pt.pos, 9.0, 8.0, 1.0]); break
+	for pt in st.points:
+		if pt.kind == "tower": places.append(["18e_tower", (pt.base + pt.top) * 0.5, 12.0, 6.0, 3.0]); break
+	for tag in ["log", "rock", "stump", "driftwood"]:
+		var list: Array = obs.shapes(tag)
+		var pick = null
+		for e in list:
+			if w.slope_at(e[1], e[2]) < 0.35 and Obstacles.top_of(e) - w.height_at(e[1], e[2]) > 0.3: pick = e; break
+		if pick != null:
+			var c := _shape_center(pick)
+			places.append(["18f_" + tag, c, maxf(pick[3], 0.8) + 3.5, 10.0, 0.0])
+	for pl in places:
+		var c: Vector3 = pl[1]
+		var sp := _viewpoint(w, c, pl[2], c.y + pl[4])
+		if sp == Vector3.INF: print("  no view of ", pl[0]); continue
+		_stand(sp, c + Vector3(0, pl[4] * 0.3, 0))
+		await _wait(45); await _shot(pl[0] + "_plain")
+		var gh := _ghosts(w, c, pl[3])
+		await _wait(3); await _shot(pl[0] + "_shapes")
+		gh.queue_free()
+
+# ------------------------------------------------------------ multiplayer: two copies on one PC (mp_host / mp_client)
+func _wait_until(cond: Callable, secs: float) -> bool:
+	var t0 := Time.get_ticks_msec()
+	while not cond.call():
+		if Time.get_ticks_msec() - t0 > secs * 1000.0: return false
+		await get_tree().process_frame
+	return true
+
+# ------------------------------------------------------------ animals vs rocks: nothing may end up inside or penned in
+## Is any part of this animal's body (nose, middle, rump circles) overlapping something solid where it stands?
+func _body_in_solid(a) -> bool:
+	var p: Vector3 = a.global_position
+	return a.body_blocked(p, a.heading, p.y, p.y)
+
+## 1) Elk herds are put right against big boulders and sent to the far side: they must get round without ever
+##    overlapping rock. 2) Every animal on the reserve is run fast through morning, midday and evening: none may
+##    spawn inside, wander inside, or get penned in (watchdog firing again and again).
+func _stuck() -> void:
+	var w = m.world
+	for a in m.animals.deer: a.sense_t = 1e9                 # no senses: nothing spooks while we drive them
+	var spawned_in := []
+	for a in m.animals.deer:
+		if not a.dead and _body_in_solid(a): spawned_in.append("%s at %s" % [a.sp.key, a.global_position.snapped(Vector3.ONE * 0.1)])
+	_check(spawned_in.is_empty(), "no animal starts inside a rock, tree or log (%d of %d): %s" % [spawned_in.size(), m.animals.deer.size(), str(spawned_in.slice(0, 4))])
+	# --- boulders: the big rocks' widest spheres, sites at least 40 m apart
+	var sites := []
+	for e in w.obs.shapes("rock"):
+		if e[3] < 1.1: continue
+		var c := Vector3(e[1], e[5], e[2])
+		var ok := true
+		for s in sites: if Vector2(s.x - c.x, s.z - c.z).length() < 40.0: ok = false; break
+		if ok and w.in_bounds(c.x, c.z, 120.0) and w.height_at(c.x, c.z) > 2.0: sites.append(c)
+		if sites.size() >= 24: break
+	var elk := []
+	for a in m.animals.deer: if not a.dead and a.sp.base == "elk": elk.append(a)
+	if elk.size() < 3:
+		for a in m.animals.deer: if not a.dead and a.sp.base != "turkey": elk.append(a)
+	var tried := 0; var arrived := 0; var touched := 0; var failed := []
+	var fields := 0; var fields_ok := 0      # rock fields (several boulders, 8 m+ across) may truly have no way through
+	for c in sites:
+		# the boulder's footprint radius from all its spheres
+		var rad := 0.0
+		for e in w.obs.shapes_near(c, 8.0):
+			if w.obs.tags[int(e[13])] == "rock": rad = maxf(rad, Vector2(e[1] - c.x, e[2] - c.z).length() + e[3])
+		var herd := elk.slice(0, 3)
+		var placed := false
+		for attempt in 12:
+			var ang := attempt * TAU / 12.0
+			var dir := Vector3(sin(ang), 0, cos(ang))
+			var start: Vector3 = c + dir * (rad + 3.0); var goal: Vector3 = c - dir * (rad + 7.0)
+			if w.slope_at(start.x, start.z) > 0.4 or w.slope_at(goal.x, goal.z) > 0.4 or w.height_at(goal.x, goal.z) < 1.5 or w.height_at(start.x, start.z) < 1.5: continue
+			if w.tree_near(goal.x, goal.z, 2.5): continue
+			var ok := true
+			for i in herd.size():
+				var side := Vector3(dir.z, 0, -dir.x) * (i - 1) * 3.2
+				var sp: Vector3 = start + side + dir * (i % 2) * 1.5
+				sp.y = w.ground_y(sp.x, sp.z)
+				herd[i].global_position = sp; herd[i].heading = atan2(-dir.x, -dir.z)
+				if _body_in_solid(herd[i]): ok = false
+			if not ok: continue
+			placed = true
+			for i in herd.size():
+				var a = herd[i]
+				var side := Vector3(dir.z, 0, -dir.x) * (i - 1) * 2.5
+				a.state = "graze"; a.state_t = 1e9; a.lure = null; a.resting = false; a.need_t = 1e9; a.speed = 0.0
+				a.goal = goal + side; a.detour_t = 0.0; a.stuck_n = 0; a.watch_t = 0.0; a.watch_p = a.global_position
+			break
+		if not placed: continue
+		tried += 1
+		var hit_rock := false
+		for step in 900:                                     # 90 s of walking
+			for a in herd: a.tick(0.1, true)
+			if step % 3 == 0:
+				for a in herd: if _body_in_solid(a): hit_rock = true
+			var done := true
+			for a in herd: if a.goal != null: done = false
+			if done: break
+		var here := 0
+		for a in herd:
+			if a.goal == null and a.stuck_n == 0: here += 1
+		var field := rad >= 8.0
+		if field: fields += 1
+		if here == herd.size():
+			if field: fields_ok += 1
+			else: arrived += 1
+		else: failed.append("boulder at %s r=%.1f: %d/%d arrived" % [c.snapped(Vector3.ONE * 0.1), rad, here, herd.size()])
+		if hit_rock: touched += 1
+		await get_tree().process_frame
+	print("boulders: %d tried (%d single, %d rock fields), single: %d got round, rock fields: %d got through, %d touched rock  %s" % [tried, tried - fields, fields, arrived, fields_ok, touched, str(failed.slice(0, 6))])
+	_check(tried >= mini(6, sites.size()), "found big boulders to test (%d of %d sites)" % [tried, sites.size()])
+	_check(touched == 0, "no animal body ever overlapped a boulder while going round it (%d of %d)" % [touched, tried])
+	_check(arrived >= (tried - fields) * 0.9, "herds get round single boulders to the far side (%d of %d)" % [arrived, tried - fields])
+	# --- free roaming through the day
+	var inside := {}; var penned := {}; var moved := 0.0; var live := 0
+	for a in m.animals.deer:
+		a.need_t = 0.0; a.state_t = 0.0
+	for hour in [6.5, 12.5, 19.0]:
+		w.time_of_day = hour
+		for step in 1500:                                    # 150 s per phase
+			for a in m.animals.deer:
+				if a.dead: continue
+				a.tick(0.1, true)
+				if a.stuck_n >= 3: penned[a.get_instance_id()] = "%s at %s" % [a.sp.key, a.global_position.snapped(Vector3.ONE)]
+			if step % 10 == 0:
+				for a in m.animals.deer:
+					if not a.dead and _body_in_solid(a): inside[a.get_instance_id()] = "%s at %s (%s)" % [a.sp.key, a.global_position.snapped(Vector3.ONE * 0.1), a.state]
+			if step % 100 == 0: await get_tree().process_frame
+	for a in m.animals.deer: if not a.dead: live += 1
+	print("roaming: %d animals, %d ever inside something, %d penned in" % [live, inside.size(), penned.size()])
+	_check(inside.is_empty(), "no roaming animal ever ends up inside a rock, tree or log (%d): %s" % [inside.size(), str(inside.values().slice(0, 5))])
+	_check(penned.size() <= maxi(1, live / 50), "almost no animal gets penned in (%d of %d): %s" % [penned.size(), live, str(penned.values().slice(0, 5))])
+
+# ------------------------------------------------------------ an animal killed in deep water floats and drifts ashore
+func _lake() -> void:
+	var w = m.world
+	for a in m.animals.deer: a.sense_t = 1e9
+	# deep water (well past wading depth) no more than ~60 m from a shore
+	var spot = null
+	for i in 4000:
+		var x: float = w.rng.randf_range(-1500.0, 1500.0); var z: float = w.rng.randf_range(-1500.0, 1500.0)
+		if not w.in_bounds(x, z, 200.0) or w.height_at(x, z) > w.WATER_LEVEL - 3.0: continue
+		for r in [20.0, 35.0, 50.0]:
+			var dry := false
+			for k in 12:
+				if w.height_at(x + sin(k * TAU / 12) * r, z + cos(k * TAU / 12) * r) > 0.5: dry = true
+			if dry: spot = Vector3(x, 0, z); break
+		if spot != null: break
+	_check(spot != null, "found deep water near a shore")
+	if spot == null: return
+	var a = null
+	for d in m.animals.deer:
+		if not d.dead and d.sp.base == "deer": a = d; break
+	var got := [false]
+	m.animals.floated.connect(func(_d): got[0] = true)
+	a.global_position = Vector3(spot.x, w.ground_y(spot.x, spot.z), spot.z)
+	a.shooter = 1
+	a.die(true)
+	_check(got[0], "dying in deep water announces a floating carcass")
+	_check(a.floating, "the carcass floats")
+	await _wait(90)
+	var y: float = a.global_position.y
+	_check(y > w.WATER_LEVEL - 0.4 and y < w.WATER_LEVEL, "it rides at the surface, flank showing (y %.2f)" % y)
+	# look at it from the nearest dry ground
+	var view: Vector3 = w.find_spawn(spot.x, spot.z, 60.0)
+	_stand(view, a.global_position)
+	await _wait(10); await _shot("80a_lake_floating")
+	var t0 := Time.get_ticks_msec()
+	await _wait_until(func(): return not a.floating, 150.0)
+	var secs := (Time.get_ticks_msec() - t0) / 1000.0
+	var cp: Vector3 = a.global_position
+	_check(not a.floating, "it drifted ashore (%.0f s, %.1f m from where it died)" % [secs, Vector2(cp.x - spot.x, cp.z - spot.z).length()])
+	_check(w.height_at(cp.x, cp.z) > w.WATER_LEVEL - 0.6 and not w.deep_water(cp.x, cp.z), "it grounded in wadeable shallows (bottom %.2f)" % w.height_at(cp.x, cp.z))
+	# walk up to it like a player would: from the shore, step by step towards it
+	var dry: Vector3 = w.find_spawn(cp.x, cp.z, 25.0)
+	m.player.spawn(dry); m.player.set_stance("stand")
+	for i in 2400:
+		var pp: Vector3 = m.player.global_position
+		var to := Vector3(cp.x - pp.x, 0, cp.z - pp.z)
+		if to.length() < 1.6: break
+		_look(cp + Vector3(0, 0.3, 0))
+		Input.action_press("move_forward"); await get_tree().process_frame
+	Input.action_release("move_forward")
+	await _wait(10)
+	var reach := Vector2(m.player.global_position.x - cp.x, m.player.global_position.z - cp.z).length()
+	_look(cp)
+	await _wait(5); await _shot("80b_lake_ashore")
+	_check(m.animals.nearest_carcass(m.player.global_position, 3.2) == a, "the hunter can reach it to harvest (%.1f m)" % reach)
+
+## Another hunter's figure in each stance, seen from the front quarter (no network needed).
+## A bullet's-eye check of a line of fire: terrain every 0.5 m (sight checks sample coarser and can miss a narrow ridge) and solids.
+func _lane_clear(w, a: Vector3, b: Vector3) -> bool:
+	var n := maxi(int(a.distance_to(b) / 0.5), 2)
+	for i in range(1, n):
+		var p := a.lerp(b, float(i) / n)
+		if w.height_at(p.x, p.z) > p.y - 0.2: return false
+	return w.segment_tree_hit(a, b) < 0.0
+
+func _avatar_poses() -> void:
+	var w = m.world
+	var p0: Vector3 = w.structures.spawn_pos + Vector3(3, 0, 3); p0.y = w.height_at(p0.x, p0.z)
+	var rh := RemoteHunter.new(); rh.pname = "Sam"; rh.world = w; m.add_child(rh)
+	var yaw := 0.6
+	for pose in [["stand", 0, "74a_avatar_stand"], ["stand", 1, "74b_avatar_walk"], ["crouch", 0, "74c_avatar_crouch"], ["prone", 0, "74d_avatar_prone"]]:
+		var st: int = ["stand", "crouch", "prone"].find(pose[0])
+		for f in 50:
+			var p := p0
+			if pose[1] == 1: p += Vector3(-sin(yaw), 0, -cos(yaw)) * f * 0.025; p.y = w.height_at(p.x, p.z)
+			rh.receive(PackedFloat32Array([p.x, p.y, p.z, yaw, 0.0, st, pose[1], 0.2, 0.5, 1.0, 1, 1.6]))
+			await get_tree().process_frame
+		var fwd := Vector3(-sin(yaw), 0, -cos(yaw)); var rgt := Vector3(cos(yaw), 0, -sin(yaw))
+		_stand(rh.global_position + (fwd * 0.8 + rgt * 0.6).normalized() * 3.6, rh.global_position + Vector3(0, 0.3 if pose[0] == "prone" else 0.9, 0))
+		m.player.set_stance("crouch" if pose[0] == "prone" else "stand")
+		await _wait(8); await _shot(pose[2])
+	rh.queue_free()
+
+func _mp_host() -> void:
+	Game.settings.player_name = "Hosty"
+	m.hud.picked_reserve = Reserve.id
+	m.request_host()
+	var ok := await _wait_until(func(): return m.started and m.net.active, 240.0)
+	_check(ok and m.net.is_host, "host: world built and hosting on port %d" % Net.PORT)
+	m.world.time_of_day = 9.0
+	for a in m.animals.deer: a.sense_t = 1e9        # calm animals so the guest's test shot is not spoiled by scent
+	ok = await _wait_until(func(): return m.net.remote_hunters().size() > 0, 300.0)
+	_check(ok, "host: the guest's hunter appeared")
+	if not ok: return
+	var g: RemoteHunter = m.net.remote_hunters()[0]
+	await _wait_until(func(): return g.pname == "Guesty", 10.0)     # check soon: the guest soon walks off to hunt
+	_check(g.pname == "Guesty", "host: guest is named (%s)" % g.pname)
+	_check(g.global_position.distance_to(m.player.global_position) < 20.0, "host: guest stands near the lodge with me (%.1f m)" % g.global_position.distance_to(m.player.global_position))
+	var side := Vector3(cos(m.world.structures.spawn_yaw + 0.6), 0, -sin(m.world.structures.spawn_yaw + 0.6))
+	_stand(g.global_position + side * 5.0, g.global_position + Vector3(0, 1.0, 0))
+	await _wait(30); await _shot("70_host_sees_guest")
+	var cam: Camera3D = m.player.camera
+	print("host view: guest at %s visible=%s in_tree=%s body=%s tag=%s | camera at %s looking %s, guest on screen at %s (behind=%s)" % [g.global_position, g.is_visible_in_tree(), g.is_inside_tree(), g.body.get_child_count() if g.body else -1, g.tag.visible if g.tag else null, cam.global_position, -cam.global_transform.basis.z, cam.unproject_position(g.global_position + Vector3(0, 1, 0)), cam.is_position_behind(g.global_position)])
+	await _wait(120)
+	_stand(g.global_position + side * 5.0, g.global_position + Vector3(0, 1.0, 0))
+	await _wait(30); await _shot("70b_host_sees_guest")
+	# stay in the game while the guest hunts; watch for its kill and harvest
+	var gid: int = g.get_meta("peer", -1)      # g is freed if the guest leaves early, so don't touch it in the wait
+	var killed := await _wait_until(func():
+		for a in m.animals.deer:
+			if a.dead and a.shooter == gid: return true
+		for id in m.net.peers:
+			for a in m.animals.deer:
+				if a.dead and a.shooter == id: return true
+		return false, 300.0)
+	_check(killed, "host: the guest's shot killed an animal here (host decides)")
+	var gone := await _wait_until(func(): return m.net.peers.is_empty(), 200.0)
+	_check(gone, "host: the guest left cleanly")
+	var harvested := true
+	for a in m.animals.deer:
+		if a.dead and a.shooter != 0 and a.shooter != 1: harvested = false
+	_check(harvested, "host: the guest's harvested carcass was removed")
+
+func _mp_client() -> void:
+	Game.settings.player_name = "Guesty"
+	var addr := "127.0.0.1"
+	for a in OS.get_cmdline_user_args(): if a.begins_with("mp_addr="): addr = a.substr(8)
+	# the host needs a while to build its world: keep trying
+	var connected := false
+	for attempt in 40:
+		m.net.join(addr)
+		connected = await _wait_until(func(): return not m.net.active or m.net.peers.size() > 0, 20.0) and m.net.active
+		if connected or m.started: break
+		await _wait(120)
+	var ok := await _wait_until(func(): return m.joined, 240.0)
+	_check(ok, "guest: joined, world built, animals arrived (%d)" % (m.animals.deer.size() if m.animals else 0))
+	if not ok: return
+	_check(m.animals.puppets and m.animals.deer.size() > 50, "guest: animals are the host's puppets (%d)" % m.animals.deer.size())
+	_check(m.day_minutes_override > 0.0, "guest: time and weather follow the host")
+	await _wait(60)
+	var host_h = m.net.peers.get(1, {}).get("hunter")
+	_check(host_h != null, "guest: the host's hunter is visible")
+	if host_h:
+		_check(host_h.pname == "Hosty", "guest: host is named (%s)" % host_h.pname)
+		var side := Vector3(cos(m.world.structures.spawn_yaw - 0.7), 0, -sin(m.world.structures.spawn_yaw - 0.7))
+		_stand(host_h.global_position + side * 4.5, host_h.global_position + Vector3(0, 1.1, 0))
+		await _wait(30); await _shot("71_guest_sees_host")
+	m.net.send_chat("hello from the guest")
+	# animals move on the guest's screen
+	var before := {}
+	for a in m.animals.deer: before[a.nid] = a.global_position
+	await _wait(300)
+	var moved := 0
+	for a in m.animals.deer:
+		if before.has(a.nid) and a.global_position.distance_to(before[a.nid]) > 0.5: moved += 1
+	_check(moved > 3, "guest: animals move (%d moved in 5 s)" % moved)
+	# hunt one: open ground, 55 m, a clear lane
+	var w = m.world
+	var target = null; var spot := Vector3.ZERO
+	Game.profile.loadout = ["rifle243", ""]; m._apply_gear(); _select("rifle243")
+	var tried := []
+	var aim_at := func(t):      # takes the deer: a lambda captures locals when it is made (target is still null here)
+		var heart: Vector3 = t.zones()[3].a
+		var d: Vector3 = heart - m.player.camera.global_position
+		m.player.yaw = atan2(-d.x, -d.z); m.player.pitch = atan2(d.y, Vector2(d.x, d.z).length())
+	# the deer keeps moving (or bolts when it notices us), so check the real line of fire from the scope before shooting,
+	# and if the shot still misses, try another deer: this test is about the shared kill, not marksmanship (up to 6 tries)
+	var hits := []
+	m.weapons.hit.connect(func(h): hits.append(h.kind))
+	var found := false
+	for attempt in 6:
+		target = null
+		for d in m.animals.deer:
+			if d.dead or d.sp.base != "deer" or d in tried or w.density_at(d.global_position.x, d.global_position.z) > 0.15: continue
+			for k in 16:
+				var ang := k * TAU / 16.0
+				var x: float = d.global_position.x + sin(ang) * 55.0; var z: float = d.global_position.z + cos(ang) * 55.0
+				var eye := Vector3(x, w.height_at(x, z) + 1.6, z)
+				var tgt: Vector3 = d.global_position + Vector3(0, 0.45, 0)
+				if w.height_at(x, z) > 1.0 and w.density_at(x, z) < 0.2 and _lane_clear(w, eye, tgt):
+					target = d; spot = Vector3(x, 0, z); break
+			if target: break
+		if target == null: break
+		tried.append(target)
+		m.player.spawn(spot); m.player.set_stance("stand")
+		await _wait(20)
+		Input.action_press("aim"); m.weapons.scope_zoom = 6.0
+		aim_at.call(target); await _wait(30)
+		var cam_p: Vector3 = m.player.camera.global_position; var heart_p: Vector3 = target.zones()[3].a
+		if target.dead or not _lane_clear(w, cam_p, heart_p):
+			print("guest: lane to deer %d blocked after it moved, trying another" % target.nid)
+			Input.action_release("aim"); target = null; continue
+		found = true
+		hits.clear()
+		Input.action_press("run"); await _wait(25)
+		aim_at.call(target); await _wait(2)
+		Input.action_press("fire"); await _wait(2); Input.action_release("fire")
+		await _wait(15)
+		await _shot("72_guest_shot")
+		Input.action_release("aim"); Input.action_release("run")
+		if hits.size() > 0 and hits[0] == "animal": break
+		print("guest: shot at deer %d hit %s (it moved), trying another" % [target.nid, str(hits)])
+		await _wait(60)
+	_check(found, "guest: found a deer to hunt")
+	if not found: return
+	_check(hits.size() > 0 and hits[0] == "animal", "guest: my shot hit the deer: %s" % str(hits))
+	if hits.is_empty() or hits[0] != "animal": return
+	# a moving deer can be hit off the heart and only wounded: follow up like a hunter would (up to 3 more shots)
+	var died := await _wait_until(func(): return target.dead, 15.0)
+	for follow in 3:
+		if died: break
+		print("guest: deer %d only wounded, following up" % target.nid)
+		var tp: Vector3 = target.global_position
+		for k in 16:
+			var ang := k * TAU / 16.0
+			var x: float = tp.x + sin(ang) * 30.0; var z: float = tp.z + cos(ang) * 30.0
+			if w.height_at(x, z) > 1.0 and _lane_clear(w, Vector3(x, w.height_at(x, z) + 1.6, z), tp + Vector3(0, 0.45, 0)):
+				m.player.spawn(Vector3(x, 0, z)); break
+		await _wait(20)
+		Input.action_press("aim"); Input.action_press("run")
+		aim_at.call(target); await _wait(30); aim_at.call(target); await _wait(2)
+		Input.action_press("fire"); await _wait(2); Input.action_release("fire")
+		Input.action_release("aim"); Input.action_release("run")
+		died = await _wait_until(func(): return target.dead, 15.0)
+	if not died: died = await _wait_until(func(): return target.dead, 45.0)
+	_check(died, "guest: the host reported the deer dead")
+	if not died: return
+	await _wait(60)
+	m.player.spawn(target.global_position + Vector3(1.6, 0, 0.6)); await _wait(20)
+	var cash0: int = Game.profile.cash
+	var nid: int = target.nid
+	m._try_harvest(); await _wait(10)
+	await _shot("73_guest_harvest")
+	m.hud.harvest_panel.visible = false; m._on_harvest_closed()
+	_check(int(Game.profile.cash) > cash0, "guest: harvest paid me $%d" % (int(Game.profile.cash) - cash0))
+	await _wait(60)
+	_check(not m.animals.by_id.has(nid), "guest: carcass gone after harvest")
+	m.net.leave()
+	await _wait(30)
+
+# ------------------------------------------------------------ scenery: lodge, camp, tower, water, sky through the day
+func _scenery() -> void:
+	var w = m.world; var st = w.structures
+	# the game's height lookup must agree with the rendered terrain, or props float / sink
+	var worst := 0.0; var worst_at := Vector3.ZERO; var steep_worst := 0.0
+	var rr := RandomNumberGenerator.new(); rr.seed = 7
+	var t_h := Time.get_ticks_usec()
+	for i in 10000: w.height_at(rr.randf_range(-900.0, 900.0), rr.randf_range(-900.0, 900.0))
+	print("height_at cost: %.2f us per call" % ((Time.get_ticks_usec() - t_h) / 10000.0))
+	for i in 4000:
+		var x := rr.randf_range(-900.0, 900.0); var z := rr.randf_range(-900.0, 900.0)
+		var dh: float = absf(w.height_at(x, z) - w.terrain.data.get_height(Vector3(x, 0, z)))
+		if is_nan(dh): continue
+		if dh > worst: worst = dh; worst_at = Vector3(x, w.height_at(x, z), z)
+		if w.slope_at(x, z) > 0.3: steep_worst = maxf(steep_worst, dh)
+	print("height_at vs terrain: worst %.2f m at %s, worst on steep ground %.2f m" % [worst, worst_at, steep_worst])
+	_check(worst < 0.6, "height_at matches rendered terrain")
+	await _solids(w)
+	var lodge: Dictionary = st.points[0]
+	var out: Vector3 = (st.spawn_pos - lodge.pos).normalized()
+	var side := Vector3(-out.z, 0, out.x)
+	w.time_of_day = 9.5
+	_stand(lodge.pos + out * 17.0 + side * 9.0, lodge.pos + Vector3(0, 1.6, 0) - out * 3.0)
+	await _wait(60); await _shot("20_lodge")
+	_stand(lodge.pos + out * 9.0 - side * 13.0, lodge.pos + Vector3(0, 1.4, 0) - out * 3.0)
+	await _wait(40); await _shot("21_lodge_side")
+	for hr in [[5.6, "22_lodge_dawn"], [18.3, "23_lodge_dusk"], [22.5, "24_lodge_night"]]:
+		w.time_of_day = hr[0]; w._sky_t = 0.0
+		_stand(lodge.pos + out * 17.0 + side * 9.0, lodge.pos + Vector3(0, 2.2, 0) - out * 3.0)
+		await _wait(70); await _shot(hr[1])
+	w.time_of_day = 10.0; w._sky_t = 0.0
+	# the lodge screens
+	m.player.spawn(lodge.pos + out * 0.5)
+	await _wait(10)
+	_check(m._point_near() != null and m._point_near().kind == "lodge", "lodge door is in reach")
+	m._interact(); await _wait(15); await _shot("25_outfitter")
+	m.hud.shop_cat = 2; m.hud._render_shop(); await _wait(8); await _shot("26_outfitter_bows")
+	_check(Game.buy("rifle300") == "" and Game.owns("rifle300"), "buy .300 rifle")
+	_check(Game.buy("bow_compound") == "" and Game.buy("shotgun12") == "" and Game.buy("revolver44") == "" and Game.buy("bow_recurve") == "", "buy shotgun, revolver, bows")
+	for id in ["scope_lr", "binos_rf", "call_deer", "call_elk", "call_turkey", "scent_spray", "ghillie", "boots_soft", "sticks", "a12slug"]: Game.buy(id)
+	_check(Game.buy("ghillie") == "Already owned", "cannot buy gear twice")
+	m.hud.lodge_changed.emit()
+	m.hud.lodge_tabs.current_tab = 1; await _wait(8); await _shot("27_loadout")
+	m.hud.lodge_tabs.current_tab = 3; await _wait(8); await _shot("28_rest_travel")
+	m.hud.close_lodge(); await _wait(5)
+	_check(m.playing, "leaving the lodge resumes play")
+	_check(m.weapons.items.size() >= 6, "belt has weapons, binoculars, Scout, calls, spray: %d" % m.weapons.items.size())
+	# camp
+	var camp: Dictionary = st.points[1]
+	var cout: Vector3 = (camp.spawn - camp.pos).normalized(); var cside := Vector3(-cout.z, 0, cout.x)
+	_stand(camp.pos + cout * 10.0 + cside * 5.0, camp.pos + Vector3(0, 0.9, 0))
+	await _wait(50); await _shot("29_camp")
+	w.time_of_day = 21.3; w._sky_t = 0.0; await _wait(60); await _shot("30_camp_night"); w.time_of_day = 10.0; w._sky_t = 0.0
+	# tower
+	var tower = null
+	for pt in st.points:
+		if pt.kind == "tower": tower = pt; break
+	var tout: Vector3 = (tower.base - tower.top); tout.y = 0; tout = tout.normalized()
+	_stand(tower.base + tout * 11.0 + Vector3(-tout.z, 0, tout.x) * 5.0, tower.top - Vector3(0, 1.5, 0))
+	await _wait(50); await _shot("31_tower")
+	m.player.spawn(tower.pos); await _wait(5)
+	m._interact(); await _wait(10)
+	_check(m.player.perch != null and m.player.global_position.y > tower.base.y + 4.0, "climbed the tower")
+	m.player.yaw += PI; m.player.pitch = -0.12
+	await _wait(40); await _shot("32_tower_view")
+	m._interact(); await _wait(5)
+	_check(m.player.perch == null, "climbed down")
+	# water and long views
+	var lk: Dictionary = Reserve.lakes()[0]; var lc := Reserve.lake_center(lk)
+	var shore := Vector3(lc.x + lk.rx + 22.0, 0, lc.y + 10.0)
+	for i in 40:
+		if w.height_at(shore.x, shore.z) > 0.6: break
+		shore.x += 3.0
+	_stand(Vector3(shore.x, 0, shore.z), Vector3(lc.x, 4.0, lc.y))
+	await _wait(60); await _shot("33_lake")
+	if Reserve.cfg.sea:
+		var cx := Reserve.coast_x(-200.0)
+		_stand(Vector3(cx + 40.0, 0, -200.0), Vector3(cx - 200.0, 3.0, -120.0)); await _wait(60); await _shot("34_coast")
+	var tp: Vector2 = Reserve.trails()[0].pts[int(Reserve.trails()[0].pts.size() * 0.72)]
+	var tp2: Vector2 = Reserve.trails()[0].pts[int(Reserve.trails()[0].pts.size() * 0.72) + 30]
+	_stand(Vector3(tp.x, 0, tp.y), Vector3(tp2.x, w.height_at(tp2.x, tp2.y) + 1.2, tp2.y)); await _wait(60); await _shot("35_trail")
+	# a high open spot looking across the reserve
+	var best := Vector3.ZERO; var bh := -1e9
+	for i in 300:
+		var x := randf_range(-600, 600); var z := randf_range(-600, 600)
+		var h: float = w.height_at(x, z)
+		if w.density_at(x, z) < 0.15 and w.slope_at(x, z) < 0.3 and h > bh and h < float(Reserve.cfg.treeline) + 30.0: bh = h; best = Vector3(x, h, z)
+	_stand(best, Vector3(0, bh - 40.0, 0)); await _wait(60); await _shot("36_overlook")
+	for hr in [[6.1, "37_sunrise"], [19.0, "38_sunset"]]:
+		w.time_of_day = hr[0]; w._sky_t = 0.0
+		var sv: Vector3 = w.sun_vector()
+		_look(m.player.global_position + Vector3(sv.x, 0.12, sv.z) * 100.0 + Vector3(0, 1.7, 0))
+		await _wait(60); await _shot(hr[1])
+	w.time_of_day = 10.0; w._sky_t = 0.0
+	# species close-ups
+	for key in Reserve.cfg.species:
+		for d in m.animals.deer:
+			if d.sp.key != key or d.dead: continue
+			var dist := 4.5 if d.sp.base == "bear" else (8.0 if d.sp.base == "elk" else (2.6 if d.sp.base == "turkey" else 6.0))
+			var sidep: Vector3 = d.global_position + Vector3(cos(d.heading), 0, -sin(d.heading)) * dist
+			sidep.y = w.height_at(sidep.x, sidep.z)
+			if w.tree_near(sidep.x, sidep.z, 1.0) or w.segment_tree_hit(sidep + Vector3(0, 1.6, 0), d.global_position + Vector3(0, 1, 0)) >= 0.0 or w.height_at(sidep.x, sidep.z) < 0.5: continue
+			# a clear, level view: not on a steep face, the hill not in the way, eye roughly level with the animal
+			if w.slope_at(d.global_position.x, d.global_position.z) > 0.3 or absf(sidep.y - d.global_position.y) > 1.2 or w.terrain_blocks_sight(sidep + Vector3(0, 1.68, 0), d.global_position + Vector3(0, 0.8, 0)): continue
+			d.resting = false; d.set_state("graze", 60.0); d.goal = null; d.speed = 0.0; d.awareness = 0.0
+			_stand(sidep, d.global_position + Vector3(0, 0.9 * d.scale_f * d.sp.zone, 0))
+			await _wait(40); await _shot("39_" + key)
+			print(key, " ", d.sex_name, " kg=", int(d.weight_kg), " anim=", d.cur_anim, " vis=", d.is_visible_in_tree())
+			break
+	# antler close-ups: a few bucks of different ages, from the front quarter
+	var seen := {}
+	for d in m.animals.deer:
+		if d.dead or not d.male or d.sp.base != "deer" or seen.has(d.points) or seen.size() >= 4: continue
+		var h: float = d.heading
+		var fwd := Vector3(sin(h), 0, cos(h)); var rgt := Vector3(cos(h), 0, -sin(h))
+		var sidep: Vector3 = d.global_position + (fwd * 0.75 + rgt * 0.66).normalized() * 3.4
+		sidep.y = w.height_at(sidep.x, sidep.z)
+		if w.tree_near(sidep.x, sidep.z, 1.0) or w.segment_tree_hit(sidep + Vector3(0, 1.6, 0), d.global_position + Vector3(0, 1, 0)) >= 0.0 or w.height_at(sidep.x, sidep.z) < 0.5: continue
+		if w.slope_at(d.global_position.x, d.global_position.z) > 0.3 or absf(sidep.y - d.global_position.y) > 1.0 or w.terrain_blocks_sight(sidep + Vector3(0, 1.68, 0), d.global_position + Vector3(0, 1.0, 0)): continue
+		seen[d.points] = true
+		d.resting = false; d.set_state("alert", 60.0); d.goal = null; d.speed = 0.0; d.awareness = 0.0
+		_stand(sidep, d.global_position + Vector3(0, 1.25 * d.scale_f, 0))
+		await _wait(40); await _shot("39b_buck_%d" % d.points)
+		print("buck ", d.sp.key, " points=", d.points, " kg=", int(d.weight_kg), " score=", d.trophy_score)
+
+# ------------------------------------------------------------ gear: every weapon, calls, spray, head tracking
+func _gear() -> void:
+	var w = m.world
+	for id in ["rifle300", "shotgun12", "revolver44", "bow_compound", "bow_recurve", "scope_lr", "binos_rf", "call_deer", "call_elk", "call_turkey", "scent_spray", "ghillie", "boots_soft", "sticks", "a12slug"]:
+		if not Game.owns(id) and Catalog.kind(id) != "ammo" and Catalog.kind(id) != "uses": Game.buy(id)
+	if Game.ammo("a12slug") == 0: Game.buy("a12slug")
+	if Game.uses("scent_spray") == 0: Game.buy("scent_spray")
+	w.time_of_day = 10.5; w._sky_t = 0.0
+	# an open spot with a long flat view
+	var spot: Vector3 = w.find_spawn(m.start_pos.x, m.start_pos.z, 260.0, true)
+	_stand(spot, spot + Vector3(40, 1.2, 10))
+	var hits := []
+	m.weapons.hit.connect(func(h): hits.append(h.kind))
+	var n := 0
+	for wid in ["rifle300", "shotgun12", "revolver44", "bow_compound", "bow_recurve"]:
+		Game.profile.loadout = [wid, "rifle243"]; m._apply_gear(); _select(wid)
+		var it: Dictionary = m.weapons.current
+		_check(it.kind == "weapon" and it.id == wid and it.mag > 0, "%s equipped with ammunition (%d)" % [wid, it.mag])
+		m.player.pitch = -0.03
+		await _wait(25); await _shot("4%d_%s_hip" % [n, wid])
+		Input.action_press("aim"); await _wait(70 if it.def.kind == "bow" else 30)
+		await _shot("4%d_%s_aim" % [n, wid])
+		var before: int = Game.ammo(it.def.ammo[0]); hits.clear()
+		await _wait(1); Input.action_press("fire"); await _wait(2); Input.action_release("fire")
+		await _wait(20)
+		Input.action_release("aim")
+		await _wait(120 if it.def.kind == "bow" else 40)
+		_check(Game.ammo(it.def.ammo[0]) == before - 1, "%s fired one round" % wid)
+		_check(hits.size() >= 1, "%s projectile landed (%s)" % [wid, str(hits)])
+		if wid == "shotgun12":
+			m.weapons.cycle_ammo(); await _wait(10)
+			_check(m.weapons.current.def.ammo[m.weapons.current.ammo_i] == "a12slug", "shotgun switched to slugs")
+			await _wait(200)
+			_check(m.weapons.current.mag > 0, "shotgun reloaded with slugs: %d" % m.weapons.current.mag)
+		n += 1
+	Game.profile.loadout = ["rifle243", "rifle300"]; m._apply_gear()
+	_check(m.weapons.scope_range()[1] == 16.0, "long-range scope fitted")
+	_select("call_elk"); await _wait(20)
+	await _wait(1); Input.action_press("fire"); await _wait(2); Input.action_release("fire"); await _wait(30)
+	await _shot("46_elk_call")
+	_check(m.weapons.cooldown > 0.0, "elk call blown")
+	_select("scent_spray")
+	for i in 400:
+		await _wait(1)
+		if m.weapons.cooldown <= 0.0: break
+	var u: int = Game.uses("scent_spray")
+	await _wait(1); Input.action_press("fire"); await _wait(2); Input.action_release("fire"); await _wait(10)
+	_check(Game.uses("scent_spray") == u - 1 and m.player.scent_t > 0.0, "scent spray used")
+	await _shot("47_spray")
+	_check(is_equal_approx(m.player.vis_mul, 0.6) and is_equal_approx(m.player.noise_mul, 0.72), "ghillie and boots take effect")
+	# call response: put a calm elk or deer 120 m away and blow the matching call
+	for a in m.animals.deer:
+		if a.dead or a.sp.base == "bear": continue
+		var id := "call_elk" if a.sp.base == "elk" else "call_deer"
+		var got := 0
+		for k in 30:
+			a.global_position = spot + Vector3(120, 0, 0); a.set_state("graze", 60.0); a.lure = null; a.called_n = 0
+			got = m.animals.on_call(id, spot)
+			if a.lure != null: break
+		_check(a.lure != null, "%s comes to the call (%d responded)" % [a.sp.name, got])
+		a.lure = null
+		break
+	# head tracking: feed OpenTrack-style packets and check the eyes turn while the rifle stays on the body's aim
+	Game.settings.head_tracking = true; m._on_settings()
+	_select("rifle243")
+	var udp := PacketPeerUDP.new(); udp.set_dest_address("127.0.0.1", int(Game.settings.ht_port))
+	var pk := PackedByteArray(); pk.resize(48)
+	pk.encode_double(24, 35.0); pk.encode_double(32, -8.0)       # yaw 35 deg right, pitch 8 deg down
+	var aim0: Vector3 = -m.weapons.global_transform.basis.z
+	for i in 40:
+		udp.put_packet(pk); await _wait(1)
+	var view: Vector3 = -m.player.camera.global_transform.basis.z
+	var aim1: Vector3 = -m.weapons.global_transform.basis.z
+	_check(m.ht.receiving(), "head tracking receives packets (%d)" % m.ht.packets)
+	_check(rad_to_deg(view.angle_to(aim1)) > 25.0, "eyes turned %.0f deg away from the rifle" % rad_to_deg(view.angle_to(aim1)))
+	_check(rad_to_deg(aim0.angle_to(aim1)) < 2.0, "rifle stayed on aim (moved %.1f deg)" % rad_to_deg(aim0.angle_to(aim1)))
+	await _shot("48_head_tracking")
+	Input.action_press("aim")
+	for i in 40:
+		udp.put_packet(pk); await _wait(1)
+	view = -m.player.camera.global_transform.basis.z
+	_check(rad_to_deg(view.angle_to(-m.weapons.global_transform.basis.z)) < 3.0, "eyes return to the scope when aiming")
+	Input.action_release("aim")
+	Game.settings.head_tracking = false; m._on_settings(); await _wait(10)
+
+# ------------------------------------------------------------ hunt: stalk, shoot, track, harvest
+func _hunt() -> void:
+	var w = m.world; var animals = m.animals; var player: Hunter = m.player; var weapons = m.weapons
+	Game.profile.loadout = ["rifle243", ""]; m._apply_gear()
+	w.time_of_day = 8.5; w._sky_t = 0.0
+	var deer_key := ""
+	for k in Reserve.cfg.species:
+		if AnimalManager.SPECIES[k].base == "deer": deer_key = k
+	# find a calm deer with an open line of sight and set up 55 m away, crosswind
+	var target = null; var spot := Vector3.ZERO
+	for d in animals.deer:
+		if d.dead or d.sp.key != deer_key or w.density_at(d.global_position.x, d.global_position.z) > 0.15: continue
+		for k in 16:
+			var ang := k * TAU / 16.0
+			var x: float = d.global_position.x + sin(ang) * 55.0; var z: float = d.global_position.z + cos(ang) * 55.0
+			var eye := Vector3(x, w.height_at(x, z) + 1.05, z)
+			var tgt: Vector3 = d.global_position + Vector3(0, 0.45, 0)    # low chest: the whole vital area must be in view
+			# segment_tree_hit covers trunks, saplings and rocks, so a clear result means a clear lane
+			if w.height_at(x, z) > 1.0 and w.density_at(x, z) < 0.2 and not w.terrain_blocks_sight(eye, tgt) and w.segment_tree_hit(eye, tgt) < 0.0:
+				target = d; spot = Vector3(x, 0, z); break
+		if target: break
+	if target == null:
+		_check(false, "found an open-ground deer"); return
+	for o in animals.deer: o.sense_t = 1e9
+	target.resting = false; target.set_state("graze", 60.0); target.goal = null; target.speed = 0.0; target.awareness = 0.0
+	m.wind.angle = atan2(target.global_position.x - spot.x, -(target.global_position.z - spot.z)) + PI  # wind blowing from deer to hunter
+	m.wind.target_angle = m.wind.angle
+	player.spawn(spot); player.set_stance("stand")
+	await _wait(10)
+	var aim_at := func():
+		var heart: Vector3 = target.zones()[3].a
+		var d: Vector3 = heart - player.camera.global_position
+		player.yaw = atan2(-d.x, -d.z); player.pitch = atan2(d.y, Vector2(d.x, d.z).length())
+	aim_at.call()
+	await _wait(20)
+	await _shot("50_deer_view")
+	_select("binoculars")
+	Input.action_press("aim"); await _wait(30)
+	await _shot("51_binoculars")
+	_check(m.bino_id != "", "binoculars identify the animal: " + m.bino_id)
+	Input.action_release("aim"); _select("rifle243")
+	await _wait(10)
+	Input.action_press("aim"); weapons.scope_zoom = 6.0
+	aim_at.call(); await _wait(30); aim_at.call(); await _wait(2)
+	await _shot("52_scope")
+	var hits := []
+	weapons.hit.connect(func(h): hits.append(h.kind + (":" + ",".join(h.zones.map(func(z): return z.name)) if h.kind == "animal" else "")))
+	Input.action_press("run"); await _wait(25)        # hold breath to steady the crosshair
+	aim_at.call(); await _wait(1)
+	await _wait(1); Input.action_press("fire"); await _wait(2); Input.action_release("fire")
+	await _wait(15)
+	Input.action_release("aim"); Input.action_release("run")
+	_check(hits.size() > 0 and hits[0].begins_with("animal"), "rifle shot hit the deer: " + str(hits))
+	for i in 60:
+		await _wait(30)
+		if target.dead: break
+	_check(target.dead, "deer died (ran %.0f m)" % (target.hit_pos.distance_to(target.global_position) if target.hit_pos != null else -1.0))
+	await _wait(90)
+	player.spawn(target.global_position + Vector3(1.8, 0, 0.8))
+	_look(target.global_position + Vector3(0, 0.3, 0))
+	await _wait(20)
+	await _shot("53_carcass")
+	var cash0: int = Game.profile.cash
+	m._try_harvest()
+	await _wait(10)
+	await _shot("54_harvest")
+	m.hud.harvest_panel.visible = false; m._on_harvest_closed()
+	_check(int(Game.profile.cash) > cash0, "harvest paid $%d" % (int(Game.profile.cash) - cash0))
+	m._toggle_device(); await _wait(10)
+	await _shot("55_map")
+	m._toggle_device()
+	# tracker: read a print from an animal with a good trail and look along it
+	var tr = animals.tracks
+	var counts := {}
+	for i in tr.count: counts[tr.owner_id[i]] = counts.get(tr.owner_id[i], 0) + 1
+	var pick := -1
+	for i in tr.count:
+		if counts[tr.owner_id[i]] >= 20 and tr.stamp[i] < tr.clock - 0.3: pick = i; break
+	_check(pick >= 0, "found a trail to read (%d prints laid)" % tr.count)
+	if pick >= 0:
+		var tp: Vector3 = tr.pos[pick]; var th: float = tr.head[pick]
+		player.spawn(tp - Vector3(sin(th), 0, cos(th)) * 2.5); player.set_stance("stand")
+		_look(tp + Vector3(sin(th), 0, cos(th)) * 6.0)
+		await _wait(5)
+		m._interact(); await _wait(20)
+		await _shot("56_tracks")
+		_check(tr.highlighted.size() > 0, "track read: " + (tr.read_log[-1].line if tr.read_log.size() else "none"))
+	_select("scout")
+	player.pitch = -0.2
+	await _wait(30)
+	await _shot("57_scout_held")
+	Input.action_press("aim"); weapons.device.page = 2; await _wait(30)
+	await _shot("58_scout_weather")
+	Input.action_release("aim")
+	_select("binoculars"); await _wait(20)
+	await _shot("59_binoculars_held")
+	_select("rifle243")

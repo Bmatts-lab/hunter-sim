@@ -1,0 +1,27 @@
+# Hunter Sim
+
+An open-world hunting simulator: three reserves (Pacific Northwest coast, Rocky Mountain high country,
+Northwoods lakes), deer, elk, bear and turkey with sight, hearing and smell, tracking, calls, a lodge and
+outfitter, and co-op multiplayer for up to 8 hunters. Made with Godot 4.7 and Terrain3D.
+
+## Play
+
+Download the latest `HunterSim-v…-windows.zip` from **[Releases](../../releases/latest)**, unzip it anywhere,
+and run `HunterSim.exe`. The game updates itself from the main menu after that, and your progress is kept.
+See `README - How to play.txt` (in the zip) for controls, multiplayer and the Tailscale setup.
+
+## Build from source
+
+1. Install Godot **4.7.2** (standard, not .NET) and put the console exe at
+   `tools/godot/Godot_v4.7.2-stable_win64_console.exe` (the export template goes in `tools/godot/templates`).
+2. Import once: `tools\godot\Godot_v4.7.2-stable_win64_console.exe --headless --path project --editor --quit`
+3. Run: `Play Hunter Sim.bat`, or open `project/` in the editor.
+4. Share build: bump `config/version` in `project/project.godot` (and the export preset), then run
+   `Build Share Zip.bat`.
+
+Automated tests: `Godot --path project -- autotest [reserve=cascade|granite|northwoods] [scenery|gear|hunt|stuck|lake|avatar|perf] out=<dir>`.
+
+## Credits and licences
+
+Every asset allows commercial use. Models, textures and sounds are listed in `project/CREDITS.md`;
+engine and add-on licences in `THIRD_PARTY_LICENSES.txt`. Changes per version: `CHANGELOG.md`.

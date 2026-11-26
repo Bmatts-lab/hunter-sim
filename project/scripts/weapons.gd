@@ -1,0 +1,367 @@
+extends Node3D
+class_name WeaponSystem
+## The hunter's hands: rifles, shotgun, revolver, bows (ballistics, sway, recoil, reloads),
+## binoculars, the Scout device, game calls and scent spray. Definitions live in Catalog.
+
+const G := 9.81
+const VIEW := {   # model kind -> [hip position, hip rotation, aimed position, aimed rotation]
+	"rifle": [Vector3(0.16, -0.17, -0.38), Vector3(0, 0.05, 0), Vector3(0, 0, -0.05), Vector3.ZERO],
+	"shotgun": [Vector3(0.15, -0.12, -0.26), Vector3(0, 0.06, 0), Vector3(0, -0.004, -0.2), Vector3.ZERO],
+	"revolver": [Vector3(0.17, -0.15, -0.42), Vector3(0.05, 0.08, 0), Vector3(0, -0.002, -0.42), Vector3.ZERO],
+	"compound": [Vector3(-0.2, -0.12, -0.55), Vector3(0, 0.12, 0.3), Vector3(-0.06, -0.06, -0.62), Vector3(0, 0, 0.05)],
+	"recurve": [Vector3(-0.2, -0.12, -0.55), Vector3(0, 0.12, 0.4), Vector3(-0.05, -0.05, -0.62), Vector3(0, 0, 0.25)],
+}
+
+signal fired(origin: Vector3, loud: float)
+signal hit(info: Dictionary)
+signal used(id: String)          # a call was blown or scent spray applied
+signal changed                   # the item list changed (hotbar needs a refresh)
+
+var player: Hunter
+var world
+var animals
+var audio
+var items := []
+var index := 0
+var aiming := false
+var aim_blend := 0.0
+var scope_zoom := 4.0
+var cooldown := 0.0
+var reloading := 0.0
+var breath := 1.0
+var holding := false
+var exertion := 0.0
+var sway_t := randf() * 100.0
+var sway := Vector2.ZERO
+var recoil := 0.0
+var projectiles := []
+var zoom_factor := 1.0
+var base_fov := 70.0
+var shots_fired := 0
+var draw := 0.0                  # bow draw 0..1
+var hold_t := 0.0                # seconds at full draw
+var use_t := 0.0                 # call / spray raise animation
+var steady := 1.0                # shooting sticks etc.
+var _zero := {}
+var models := []                 # view model per item (or null)
+var flash: OmniLight3D
+var device
+
+func _ready() -> void:
+	base_fov = Game.settings.fov
+	device = preload("res://scripts/device.gd").new(); add_child(device)
+	flash = OmniLight3D.new(); flash.light_color = Color(1, 0.7, 0.4); flash.omni_range = 14; flash.light_energy = 0
+	add_child(flash); flash.position = Vector3(0.1, -0.05, -1.2)
+	rebuild()
+
+var current: Dictionary:
+	get: return items[index]
+
+## Rebuilds the carried items from the saved loadout (called at start and after shopping).
+func rebuild() -> void:
+	var keep: String = items[index].get("id", "") if items.size() else ""
+	for m in models:
+		if m: m.queue_free()
+	items.clear(); models.clear()
+	for wid in Game.profile.loadout:
+		if str(wid) != "" and Catalog.WEAPONS.has(wid) and Game.owns(wid):
+			var def: Dictionary = Catalog.WEAPONS[wid]
+			var it := {"kind": "weapon", "id": wid, "def": def, "name": def.slot, "ammo_i": 0, "mag": 0}
+			it.mag = mini(def.magazine, Game.ammo(def.ammo[0]))
+			items.append(it)
+	items.append({"kind": "binoculars", "id": "binoculars", "name": "Binoculars", "zoom": 8.0})
+	items.append({"kind": "device", "id": "scout", "name": "Scout"})
+	for cid in ["call_deer", "call_elk", "call_turkey"]:
+		if Game.owns(cid): items.append({"kind": "call", "id": cid, "name": {"call_deer": "Deer Call", "call_elk": "Elk Call", "call_turkey": "Turkey Call"}[cid]})
+	if Game.uses("scent_spray") > 0: items.append({"kind": "spray", "id": "scent_spray", "name": "Scent Spray"})
+	for it in items:
+		var m: Node3D = null
+		match it.kind:
+			"weapon": m = _rifle_model(it.def) if it.def.model == "rifle" else ViewModels.build(it.def.model)
+			"binoculars": m = ViewModels.build_binoculars()
+			"call", "spray": m = ViewModels.build(it.id)
+		if m: add_child(m); m.visible = false
+		models.append(m)
+	index = 0
+	for i in items.size():
+		if items[i].get("id", "") == keep: index = i
+	scope_zoom = clampf(scope_zoom, scope_range()[0], scope_range()[1])
+	changed.emit()
+
+func scope_range() -> Array:
+	return [4.0, 16.0] if Game.owns("scope_lr") else [3.0, 9.0]
+
+func bino_range() -> Array:
+	return [6.0, 12.0] if Game.owns("binos_rf") else [8.0, 8.0]
+
+func _rifle_model(def: Dictionary) -> Node3D:
+	var root := Node3D.new()
+	var r: Node3D = load("res://assets/polyhaven/models/bolt_action_rifle_7_62/bolt_action_rifle_7_62_2k.gltf").instantiate()
+	# model: barrel along +X, scope on top. Turn it so the barrel points down -Z (camera forward)
+	r.rotation_degrees = Vector3(0, 90, 0)
+	r.position = Vector3(0, -0.066, -0.25)     # scope axis on the camera axis, eyepiece just ahead of the eye
+	root.add_child(r)
+	var bolts := []; var rest := []
+	for n in ["bolt_action_rifle_7_62_bolt_a", "bolt_action_rifle_7_62_bolt_b"]:
+		var b: Node3D = r.find_child(n, true, false)
+		if b: bolts.append(b); rest.append(b.position)
+	root.set_meta("bolts", bolts); root.set_meta("bolt_rest", rest)
+	var bullet := r.find_child("bolt_action_rifle_7_62_bullet_54mm", true, false)
+	if bullet: bullet.visible = false
+	for mi in r.find_children("*", "MeshInstance3D", true, false):
+		mi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+		mi.layers = 2   # viewmodel layer
+		if def.has("tint"):     # the magnum wears a darker stock and blued steel
+			for si in mi.mesh.get_surface_count():
+				var m = mi.get_active_material(si)
+				if m is BaseMaterial3D:
+					m = m.duplicate(); m.albedo_color = def.tint; mi.set_surface_override_material(si, m)
+	return root
+
+# ------------------------------------------------------------ ballistics
+func ammo_of(it: Dictionary) -> Dictionary:
+	return Catalog.AMMO[it.def.ammo[it.ammo_i]]
+
+func muzzle_vel(it: Dictionary) -> float:
+	return it.def.get("vel", ammo_of(it).vel)
+
+## Launch angle that puts the shot on the line of sight at `dist` metres.
+func zero_angle(it: Dictionary, dist: float) -> float:
+	var key := "%s|%s|%d" % [it.id, it.def.ammo[it.ammo_i], int(dist)]
+	if _zero.has(key): return _zero[key]
+	var drag: float = ammo_of(it).drag
+	var lo := 0.0; var hi := 0.6
+	for iter in 22:
+		var a := (lo + hi) * 0.5
+		var v0 := muzzle_vel(it)
+		var vx := v0 * cos(a); var vy := v0 * sin(a); var x := 0.0; var y := 0.0
+		var h := 0.001 if v0 > 200.0 else 0.004
+		while x < dist and y > -50.0:
+			var v := sqrt(vx * vx + vy * vy)
+			vx -= drag * v * vx * h; vy -= (G + drag * v * vy) * h
+			x += vx * h; y += vy * h
+		if y < 0.0: lo = a
+		else: hi = a
+	_zero[key] = (lo + hi) * 0.5
+	return _zero[key]
+
+## Sight pins for bows: [[distance, angle below the top pin], ...]
+func pins() -> Array:
+	var it: Dictionary = current
+	if it.kind != "weapon" or not it.def.has("pins"): return []
+	var out := []
+	var a0 := zero_angle(it, it.def.pins[0])
+	for d in it.def.pins: out.append([d, zero_angle(it, d) - a0])
+	return out
+
+func select(i: int) -> void:
+	if i < 0 or i >= items.size() or i == index: return
+	index = i; aiming = false; reloading = 0.0; draw = 0.0; hold_t = 0.0; use_t = 0.0
+	if audio: audio.ui_click()
+
+func reload() -> void:
+	var it: Dictionary = current
+	if it.kind != "weapon" or it.def.kind == "bow" or reloading > 0.0 or it.mag >= it.def.magazine: return
+	if Game.ammo(it.def.ammo[it.ammo_i]) - it.mag <= 0: return
+	reloading = it.def.reload_time; aiming = false
+	if audio and not it.def.get("per_round", false): audio.reload()
+
+## Shotgun: switch between buckshot and slugs (empties the tube).
+func cycle_ammo() -> void:
+	var it: Dictionary = current
+	if it.kind != "weapon" or it.def.ammo.size() < 2: return
+	it.ammo_i = (it.ammo_i + 1) % it.def.ammo.size()
+	it.mag = 0; reloading = 0.0
+	reload()
+	changed.emit()
+
+func stance_sway() -> float:
+	return 0.22 if player.stance == "prone" else (0.55 if player.stance == "crouch" else 1.0)
+
+func update(dt: float, active: bool) -> void:
+	var it: Dictionary = current
+	var def: Dictionary = it.get("def", {})
+	var is_bow: bool = it.kind == "weapon" and def.kind == "bow"
+	# the weapon follows the body's aim; head tracking only moves the eyes
+	transform = Transform3D(player.camera.transform.basis.inverse() * player.aim_basis(), Vector3.ZERO)
+	aiming = active and Input.is_action_pressed("aim") and reloading <= 0.0 and not it.kind in ["device", "call", "spray"]
+	if is_bow: aiming = aiming and it.mag > 0 and cooldown <= 0.0
+	player.aiming = aiming
+	aim_blend = lerpf(aim_blend, 1.0 if aiming else 0.0, 1.0 - exp(-dt * 14.0))
+	if is_bow:
+		draw = move_toward(draw, 1.0 if aiming else 0.0, dt / def.draw_time * (1.0 if aiming else 2.0))
+		hold_t = hold_t + dt if draw > 0.98 else 0.0
+	else:
+		draw = 0.0; hold_t = 0.0
+	var zoom: float = 1.0
+	if aiming:
+		if it.kind == "binoculars": zoom = it.zoom
+		elif def.has("zoom"): zoom = scope_zoom
+		else: zoom = lerpf(1.0, def.ads_zoom, draw if is_bow else 1.0)
+	var cam := player.camera
+	var target_fov := base_fov / zoom
+	var scoped: bool = it.kind == "binoculars" or def.has("zoom")
+	cam.fov = target_fov if aiming and aim_blend > 0.9 and scoped else lerpf(cam.fov, base_fov if not aiming else target_fov, 1.0 - exp(-dt * 16.0))
+	zoom_factor = base_fov / cam.fov
+
+	exertion = clampf(exertion + (dt * 0.12 if player.running else -dt * 0.05), 0.0, 1.0)
+	holding = aiming and Input.is_action_pressed("run") and breath > 0.05
+	breath = clampf(breath + (-dt / 6.0 if holding else dt / 4.0), 0.0, 1.0)
+	sway_t += dt * (1.0 + exertion * 1.5)
+	var rest := steady if not player.moving and player.stance != "prone" else 1.0
+	var fatigue := 1.0 + clampf((hold_t - float(def.get("hold", 99.0))) / 3.0, 0.0, 1.0) * 3.5 if is_bow else 1.0
+	var amp: float = (def.sway if it.kind == "weapon" else 0.5) * stance_sway() * rest * fatigue * (1.0 + exertion * 2.5) * (0.15 if holding else 1.0) * 0.0018
+	if not scoped: amp *= 2.2       # open sights and bows wander more in the hand (no magnification hides it)
+	sway = Vector2(sin(sway_t * 0.9) * 0.7 + sin(sway_t * 2.3) * 0.3, sin(sway_t * 1.3 + 1.0) * 0.6 + sin(sway_t * 0.5) * 0.4) * amp * aim_blend
+	recoil = lerpf(recoil, 0.0, 1.0 - exp(-dt * 7.0))
+	cam.rotation.x += sway.y + recoil
+	cam.rotation.y += sway.x
+
+	if cooldown > 0.0:
+		cooldown -= dt
+		if cooldown <= 0.0 and is_bow: it.mag = mini(1, Game.ammo("arrow"))       # nock the next arrow
+	if use_t > 0.0: use_t -= dt
+	if reloading > 0.0:
+		reloading -= dt
+		if reloading <= 0.0:
+			var have: int = Game.ammo(def.ammo[it.ammo_i]) - it.mag
+			if def.get("per_round", false):
+				if have > 0: it.mag += 1; audio.play("reload", -8.0, 0.8)
+				if it.mag < def.magazine and have > 1 and not Input.is_action_pressed("fire"): reloading = def.reload_time
+			else:
+				it.mag += mini(def.magazine - it.mag, have)
+	if active and Input.is_action_just_pressed("reload"): reload()
+	if active and Input.is_action_just_pressed("ammo_type"): cycle_ammo()
+	if active and Input.is_action_just_pressed("fire"):
+		if it.kind == "weapon":
+			if is_bow:
+				if draw > 0.95: _fire(it)
+			elif reloading > 0.0 and def.get("per_round", false): reloading = 0.0      # stop topping up the tube
+			elif reloading <= 0.0 and cooldown <= 0.0:
+				if it.mag <= 0:
+					if audio: audio.dry_fire()
+				else: _fire(it)
+		elif it.kind in ["call", "spray"] and cooldown <= 0.0:
+			if it.kind == "spray" and Game.uses("scent_spray") <= 0:
+				if audio: audio.dry_fire()
+			else:
+				cooldown = 4.0 if it.kind == "call" else 2.0; use_t = 1.6
+				used.emit(it.id)
+
+	_place_viewmodel(it)
+	flash.light_energy = maxf(0.0, flash.light_energy - dt * 80.0)
+	_update_projectiles(dt)
+
+func _place_viewmodel(it: Dictionary) -> void:
+	for i in models.size():
+		if models[i]: models[i].visible = i == index
+	var m: Node3D = models[index]
+	if m == null: return
+	var bob := sin(player.head_bob) * 0.012 if player.moving and not aiming else 0.0
+	match it.kind:
+		"binoculars":
+			m.visible = aim_blend < 0.92
+			m.position = Vector3(lerpf(0.07, 0.0, aim_blend), lerpf(-0.12, -0.03, aim_blend) + bob, lerpf(-0.3, -0.12, aim_blend))
+			m.rotation = Vector3(lerpf(-0.5, 0.0, aim_blend), lerpf(0.12, 0.0, aim_blend), lerpf(-0.06, 0.0, aim_blend))
+		"call", "spray":
+			var up := clampf(sin(clampf(use_t / 1.6, 0.0, 1.0) * PI), 0.0, 1.0)
+			m.position = Vector3(lerpf(0.15, 0.05, up), lerpf(-0.17, -0.07, up) + bob, lerpf(-0.34, -0.24, up))
+			m.rotation = Vector3(lerpf(0.3, 1.1 if it.id == "call_elk" else 0.5, up), lerpf(-0.3, 0.0, up), 0.0) if it.kind == "call" else Vector3(0, 0.4, 0)
+			if it.id == "call_elk": m.rotation.x = lerpf(0.5, -0.3, up)
+		"weapon":
+			var def: Dictionary = it.def
+			var v: Array = VIEW[def.model]
+			var scoped: bool = def.has("zoom")
+			m.visible = not scoped or aim_blend < 0.92
+			var dip := 0.12 if reloading > 0.0 else 0.0
+			var cyc := 0.0
+			if cooldown > 0.0 and def.kind != "bow": cyc = clampf(1.0 - cooldown / def.cycle_time, 0.0, 1.0)
+			var kick := sin(cyc * PI) * 0.03 if cyc > 0.0 and scoped else 0.0
+			var t := aim_blend if def.kind != "bow" else maxf(draw, aim_blend)
+			var p: Vector3 = (v[0] as Vector3).lerp(v[2], t); var r: Vector3 = (v[1] as Vector3).lerp(v[3], t)
+			m.position = p + Vector3(0, bob - dip - kick + recoil * 0.25, recoil * 0.6)
+			m.rotation = r + Vector3(dip * 2.0 + kick + recoil * 1.2, 0, kick * 3.0)
+			if m.has_meta("bolts"):     # bolt: lift handle, pull back, push forward, lock
+				var bolts: Array = m.get_meta("bolts"); var rest: Array = m.get_meta("bolt_rest")
+				var back := sin((cyc - 0.15) / 0.7 * PI) * 0.085 if cyc > 0.15 and cyc < 0.85 else 0.0
+				for k in bolts.size(): bolts[k].position = rest[k] - Vector3(back, 0, 0)
+			var pump := m.get_node_or_null("pump")
+			if pump: pump.position.z = sin(clampf((cyc - 0.2) / 0.6, 0.0, 1.0) * PI) * 0.085 if cyc > 0.0 else 0.0
+			if def.kind == "bow": ViewModels.set_draw(m, draw, it.mag > 0)
+
+func _fire(it: Dictionary) -> void:
+	var def: Dictionary = it.def
+	var am := ammo_of(it)
+	it.mag -= 1; Game.add_ammo(def.ammo[it.ammo_i], -1)
+	cooldown = def.cycle_time; shots_fired += 1
+	var cam := player.camera
+	var origin := cam.global_position
+	var dir := -global_transform.basis.z
+	if aim_blend < 0.8 and def.kind != "bow":   # hip fire is inaccurate
+		var slop := 0.03 if def.has("zoom") else 0.018
+		dir = (dir + Vector3(randf_range(-slop, slop), randf_range(-slop, slop), randf_range(-slop, slop))).normalized()
+	var right := dir.cross(Vector3.UP).normalized()
+	dir = dir.rotated(right, zero_angle(it, def.zero))
+	var v0 := muzzle_vel(it)
+	var spread: float = am.get("spread", 0.0)
+	for k in int(am.get("pellets", 1)):
+		var d := dir
+		if spread > 0.0: d = (d + Vector3(randfn(0.0, spread), randfn(0.0, spread), randfn(0.0, spread))).normalized()
+		projectiles.append({"pos": origin, "start": origin, "vel": d * v0, "v0": v0, "drag": am.drag, "life": 3.0 if def.kind != "bow" else 7.0,
+			"power": am.power * def.get("power_mul", 1.0), "cut": am.get("cut", 1.0), "weapon": it.id, "arrow": def.kind == "bow"})
+	recoil += def.recoil * (0.5 if player.stance == "prone" else 1.0)
+	if def.kind == "bow":
+		draw = 0.0; hold_t = 0.0
+		if audio: audio.bow_shot()
+	else:
+		flash.light_energy = 6.0
+		if audio:
+			audio.gunshot(def.pitch, def.db)
+			if def.kind in ["rifle", "shotgun"]: audio.bolt_cycle(0.8 if def.kind == "shotgun" else 1.0)
+	fired.emit(origin, def.loud)
+
+func _update_projectiles(dt: float) -> void:
+	var h := 1.0 / 400.0
+	for i in range(projectiles.size() - 1, -1, -1):
+		var p: Dictionary = projectiles[i]
+		var remaining := dt
+		var done := false
+		while remaining > 0.0 and not done:
+			var step := minf(h, remaining); remaining -= step
+			var v: Vector3 = p.vel
+			var spd := v.length()
+			v.x -= p.drag * spd * v.x * step
+			v.y -= (G + p.drag * spd * v.y) * step
+			v.z -= p.drag * spd * v.z * step
+			p.vel = v
+			var a: Vector3 = p.pos
+			var b: Vector3 = a + v * step
+			var cands := []
+			var ah = animals.raycast(a, b)
+			if ah: cands.append(["animal", ah.t])
+			var tt: float = world.segment_tree_hit(a, b)
+			if tt >= 0.0: cands.append([world.last_hit_kind, tt])
+			if b.y < world.height_at(b.x, b.z):
+				var lo := 0.0; var hi := 1.0
+				for k in 10:
+					var m := (lo + hi) * 0.5; var q := a.lerp(b, m)
+					if q.y < world.height_at(q.x, q.z): hi = m
+					else: lo = m
+				cands.append(["ground", hi])
+			if cands.size():
+				cands.sort_custom(func(x, y): return x[1] < y[1])
+				var kind: String = cands[0][0]
+				var at := a.lerp(b, cands[0][1])
+				var dist := at.distance_to(p.start)
+				var energy: float = clampf(pow(v.length() / p.v0, 2.0) * 1.15, 0.45, 1.2) * p.power
+				if kind == "animal":
+					hit.emit({"kind": kind, "animal": ah.animal, "zones": ah.zones, "point": at, "dist": dist, "energy": energy, "cut": p.cut, "weapon": p.weapon, "arrow": p.arrow})
+				else:
+					hit.emit({"kind": kind, "point": at, "dist": dist, "arrow": p.arrow})
+				if audio: audio.impact(kind, dist, p.arrow)
+				projectiles.remove_at(i); done = true
+				break
+			p.pos = b
+			p.life -= step
+			if p.life <= 0.0:
+				projectiles.remove_at(i); done = true

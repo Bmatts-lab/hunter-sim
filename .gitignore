@@ -1,0 +1,30 @@
+# Hunter Sim - what stays out of the repository
+
+# Godot's import cache (rebuilt on first open) and editor state
+project/.godot/
+*.import.tmp
+
+# The engine and export templates (download Godot 4.7.2 separately; see README.md)
+tools/
+
+# Builds and release zips (published as GitHub Releases instead)
+build/
+build_logs/
+*.zip
+
+# Downloads, work files and screenshots
+downloads/
+screenshots/
+src_textures/
+sounds_search/*
+!sounds_search/pack_tex.py
+!sounds_search/cut.py
+!sounds_search/patchlib.py
+
+# NEVER publish: assets with non-commercial licences, kept only for reference
+removed_assets_noncommercial/
+
+# OS clutter
+Thumbs.db
+desktop.ini
+.DS_Store

@@ -1,0 +1,1026 @@
+extends CanvasLayer
+class_name HUD
+## All 2D UI: in-game HUD, scope/binocular overlays, handheld map device, harvest screen and menus.
+
+signal start_pressed
+signal settings_changed
+signal harvest_closed
+signal waypoint_set(pos)
+signal time_pick(hour)
+signal travel(reserve_id)        # start or switch to another reserve
+signal lodge_changed             # bought something or changed the loadout
+signal lodge_closed
+signal rest_until(hour)
+signal fast_travel(point)
+signal mp_host
+signal mp_join(address)
+signal mp_leave
+signal chat_sent(text)
+
+const ACCENT := Color(0.91, 0.64, 0.24)
+const PANEL := Color(0.06, 0.08, 0.07, 0.72)
+const MUTED := Color(0.66, 0.7, 0.67)
+
+var state := {}          # filled every frame by main: heading, wind, time, player, weapons, cash, prompt, waypoint, bino_range
+var root: Control
+var hud: Control
+var compass: Compass
+var wind_rose: WindRose
+var stance_icon: StanceIcon
+var clock: Label
+var cash_lbl: Label
+var noise_bar: ProgressBar
+var vis_bar: ProgressBar
+var hotbar: HBoxContainer
+var weapon_name: Label
+var ammo: Label
+var crosshair: ColorRect
+var scope: ScopeOverlay
+var binos: ScopeOverlay
+var zoom_lbl: Label
+var range_lbl: Label
+var prompt: Label
+var toast: Label
+var toast_t := 0.0
+var hitmark: Label
+var hit_t := 0.0
+var device: PanelContainer
+var map_view: MapView
+var log_box: RichTextLabel
+var harvest_panel: PanelContainer
+var harvest_body: RichTextLabel
+var menu: Control
+var menu_main: VBoxContainer
+var menu_settings: VBoxContainer
+var start_btn: Button
+var loading: Label
+var bank_lbl: Label
+var bow_sight: BowSight
+var status_lbl: Label
+var lodge: PanelContainer
+var lodge_tabs: TabContainer
+var lodge_title: Label
+var lodge_cash: Label
+var shop_list: VBoxContainer
+var shop_cat := 0
+var loadout_box: VBoxContainer
+var trophy_box: RichTextLabel
+var travel_box: VBoxContainer
+var lodge_in_world := false
+var lodge_points := []
+var reserve_cards := {}
+var picked_reserve := ""
+var ht_status: Label
+var sub_lbl: Label
+var net                    # Net (multiplayer)
+var menu_mp: VBoxContainer
+var mp_status: Label
+var mp_buttons := {}
+var chat_box: VBoxContainer
+var chat_edit: LineEdit
+var chat_open := false
+
+func _ready() -> void:
+	layer = 10
+	root = Control.new(); root.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT); root.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	add_child(root)
+	root.theme = _theme()
+	_build_hud()
+	_build_device()
+	_build_harvest()
+	_build_menu()
+	_build_lodge()
+	_build_chat()
+
+# ------------------------------------------------------------------ theme
+func _theme() -> Theme:
+	var t := Theme.new()
+	t.default_font_size = 16
+	var sb := StyleBoxFlat.new(); sb.bg_color = PANEL; sb.border_color = Color(1, 1, 1, 0.12)
+	sb.set_border_width_all(1); sb.set_content_margin_all(10)
+	t.set_stylebox("panel", "PanelContainer", sb)
+	var bn := StyleBoxFlat.new(); bn.bg_color = Color(1, 1, 1, 0.06); bn.border_color = Color(1, 1, 1, 0.15); bn.set_border_width_all(1); bn.set_content_margin_all(12)
+	var bh := bn.duplicate(); bh.border_color = ACCENT
+	t.set_stylebox("normal", "Button", bn); t.set_stylebox("hover", "Button", bh); t.set_stylebox("pressed", "Button", bh); t.set_stylebox("focus", "Button", StyleBoxEmpty.new())
+	t.set_font_size("font_size", "Button", 18)
+	var pb := StyleBoxFlat.new(); pb.bg_color = Color(1, 1, 1, 0.12)
+	var pf := StyleBoxFlat.new(); pf.bg_color = ACCENT
+	t.set_stylebox("background", "ProgressBar", pb); t.set_stylebox("fill", "ProgressBar", pf)
+	return t
+
+func _label(text: String, size := 16, color := Color.WHITE) -> Label:
+	var l := Label.new(); l.text = text; l.add_theme_font_size_override("font_size", size); l.add_theme_color_override("font_color", color)
+	l.add_theme_color_override("font_shadow_color", Color(0, 0, 0, 0.7)); l.add_theme_constant_override("shadow_offset_y", 1)
+	return l
+
+func _panel(at: Control.LayoutPreset) -> PanelContainer:
+	var p := PanelContainer.new(); p.set_anchors_and_offsets_preset(at, Control.PRESET_MODE_MINSIZE, 16)
+	p.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	_grow(p, at)
+	return p
+
+## Make controls anchored to the right/bottom grow inwards as their content is added.
+func _grow(c: Control, at: Control.LayoutPreset) -> void:
+	if at in [Control.PRESET_TOP_RIGHT, Control.PRESET_BOTTOM_RIGHT, Control.PRESET_CENTER_RIGHT]: c.grow_horizontal = Control.GROW_DIRECTION_BEGIN
+	if at in [Control.PRESET_BOTTOM_LEFT, Control.PRESET_BOTTOM_RIGHT, Control.PRESET_CENTER_BOTTOM]: c.grow_vertical = Control.GROW_DIRECTION_BEGIN
+	if at in [Control.PRESET_CENTER_TOP, Control.PRESET_CENTER_BOTTOM, Control.PRESET_CENTER]: c.grow_horizontal = Control.GROW_DIRECTION_BOTH
+
+# ------------------------------------------------------------------ HUD
+func _build_hud() -> void:
+	hud = Control.new(); hud.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT); hud.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	hud.visible = false
+	root.add_child(hud)
+	scope = ScopeOverlay.new(); scope.mode = 0; hud.add_child(scope)
+	bow_sight = BowSight.new(); bow_sight.hud = self; hud.add_child(bow_sight)
+	binos = ScopeOverlay.new(); binos.mode = 1; hud.add_child(binos)
+	zoom_lbl = _label("", 15, MUTED); zoom_lbl.set_anchors_and_offsets_preset(Control.PRESET_BOTTOM_RIGHT, Control.PRESET_MODE_MINSIZE, 110); _grow(zoom_lbl, Control.PRESET_BOTTOM_RIGHT); hud.add_child(zoom_lbl)
+	range_lbl = _label("", 19, Color(0.85, 0.93, 1)); range_lbl.set_anchors_and_offsets_preset(Control.PRESET_CENTER_BOTTOM); range_lbl.position.y -= 150
+	range_lbl.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER; range_lbl.grow_horizontal = Control.GROW_DIRECTION_BOTH; hud.add_child(range_lbl)
+
+	compass = Compass.new(); compass.hud = self
+	compass.set_anchors_and_offsets_preset(Control.PRESET_CENTER_TOP); compass.custom_minimum_size = Vector2(560, 36)
+	compass.size = Vector2(560, 36); compass.position = Vector2(-280, 14); hud.add_child(compass)
+
+	var tl := _panel(Control.PRESET_TOP_LEFT); var tlv := VBoxContainer.new(); tl.add_child(tlv); hud.add_child(tl)
+	clock = _label("06:00", 20); cash_lbl = _label("$0", 15, Color(0.5, 0.85, 0.42)); tlv.add_child(clock); tlv.add_child(cash_lbl)
+
+	var tr := _panel(Control.PRESET_TOP_RIGHT); hud.add_child(tr)
+	wind_rose = WindRose.new(); wind_rose.hud = self; wind_rose.custom_minimum_size = Vector2(100, 122); tr.add_child(wind_rose)
+
+	var bl := _panel(Control.PRESET_BOTTOM_LEFT); hud.add_child(bl)
+	var blh := HBoxContainer.new(); blh.add_theme_constant_override("separation", 14); bl.add_child(blh)
+	stance_icon = StanceIcon.new(); stance_icon.hud = self; stance_icon.custom_minimum_size = Vector2(40, 52); blh.add_child(stance_icon)
+	var meters := VBoxContainer.new(); blh.add_child(meters)
+	for pair in [["NOISE", "noise"], ["VISIBILITY", "vis"]]:
+		meters.add_child(_label(pair[0], 11, MUTED))
+		var b := ProgressBar.new(); b.custom_minimum_size = Vector2(130, 7); b.show_percentage = false; b.max_value = 1.0
+		meters.add_child(b)
+		if pair[1] == "noise": noise_bar = b
+		else:
+			vis_bar = b
+			var f := StyleBoxFlat.new(); f.bg_color = Color(0.62, 0.83, 1.0); b.add_theme_stylebox_override("fill", f)
+
+	hotbar = HBoxContainer.new(); hotbar.set_anchors_and_offsets_preset(Control.PRESET_CENTER_BOTTOM, Control.PRESET_MODE_MINSIZE, 16)
+	hotbar.add_theme_constant_override("separation", 6); _grow(hotbar, Control.PRESET_CENTER_BOTTOM)
+	hud.add_child(hotbar)
+
+	var br := _panel(Control.PRESET_BOTTOM_RIGHT); hud.add_child(br)
+	var brv := VBoxContainer.new(); br.add_child(brv)
+	weapon_name = _label("", 12, MUTED); weapon_name.horizontal_alignment = HORIZONTAL_ALIGNMENT_RIGHT
+	ammo = _label("", 28); ammo.horizontal_alignment = HORIZONTAL_ALIGNMENT_RIGHT
+	brv.add_child(weapon_name); brv.add_child(ammo)
+
+	crosshair = ColorRect.new(); crosshair.color = Color(1, 1, 1, 0.85); crosshair.size = Vector2(4, 4)
+	crosshair.set_anchors_preset(Control.PRESET_CENTER); crosshair.position = Vector2(-2, -2); crosshair.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	hud.add_child(crosshair)
+	hitmark = _label("✕", 30); hitmark.set_anchors_and_offsets_preset(Control.PRESET_CENTER); hitmark.visible = false; hud.add_child(hitmark)
+
+	prompt = _label("", 17); prompt.set_anchors_and_offsets_preset(Control.PRESET_CENTER); prompt.position.y += 90
+	prompt.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER; prompt.grow_horizontal = Control.GROW_DIRECTION_BOTH; hud.add_child(prompt)
+	status_lbl = _label("", 14, Color(0.7, 0.9, 1.0)); status_lbl.set_anchors_and_offsets_preset(Control.PRESET_BOTTOM_LEFT, Control.PRESET_MODE_MINSIZE, 16)
+	status_lbl.position.y -= 96; status_lbl.grow_vertical = Control.GROW_DIRECTION_BEGIN; hud.add_child(status_lbl)
+	toast = _label("", 19); toast.set_anchors_and_offsets_preset(Control.PRESET_CENTER_TOP); toast.position.y = 180
+	toast.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER; toast.grow_horizontal = Control.GROW_DIRECTION_BOTH; hud.add_child(toast)
+
+func set_hotbar(items: Array, index: int) -> void:
+	for c in hotbar.get_children(): c.queue_free()
+	for i in items.size():
+		var it: Dictionary = items[i]
+		var p := PanelContainer.new(); p.custom_minimum_size = Vector2(88, 58)
+		if i == index:
+			var sb := StyleBoxFlat.new(); sb.bg_color = PANEL; sb.border_color = ACCENT; sb.set_border_width_all(1); sb.border_width_bottom = 3
+			p.add_theme_stylebox_override("panel", sb)
+		var v := VBoxContainer.new(); p.add_child(v)
+		v.add_child(_label(str(i + 1), 12, ACCENT))
+		var n := _label(it.name, 13, Color.WHITE if i == index else MUTED)
+		v.add_child(n)
+		hotbar.add_child(p)
+
+func show_toast(msg: String, secs := 2.5) -> void:
+	toast.text = msg; toast.modulate.a = 1.0; toast_t = secs
+
+func hit_marker() -> void:
+	hitmark.visible = true; hit_t = 0.25
+
+func show_hud(on: bool) -> void:
+	hud.visible = on
+
+var prof_us := 0
+func _process(dt: float) -> void:
+	var _t0 := Time.get_ticks_usec()
+	_process_inner(dt)
+	prof_us += Time.get_ticks_usec() - _t0
+
+func _process_inner(dt: float) -> void:
+	if state.is_empty() or not hud.visible: return
+	var h := int(state.time) % 24; var m := int(fmod(state.time, 1.0) * 60.0)
+	clock.text = "%02d:%02d" % [h, m]
+	cash_lbl.text = "$%s" % _money(state.cash)
+	noise_bar.value = state.player.noise; vis_bar.value = state.player.visibility
+	var ws = state.weapons; var it: Dictionary = ws.current
+	var is_bow: bool = it.kind == "weapon" and it.def.kind == "bow"
+	if it.kind == "weapon":
+		var aid: String = it.def.ammo[it.ammo_i]
+		weapon_name.text = it.def.name + ("  ·  " + Catalog.AMMO[aid].short if it.def.ammo.size() > 1 else "") + ("  — reloading" if ws.reloading > 0.0 else "")
+		ammo.text = "%d / %d" % [it.mag, maxi(0, Game.ammo(aid) - it.mag)]
+	elif it.kind == "spray":
+		weapon_name.text = "Scent Eliminator"; ammo.text = "%d left" % Game.uses("scent_spray")
+	elif it.kind == "call":
+		weapon_name.text = Catalog.GEAR[it.id].name; ammo.text = "Left click"
+	else:
+		weapon_name.text = it.name; ammo.text = " "
+	var scoped: bool = ws.aim_blend > 0.92 and (it.kind == "binoculars" or (it.kind == "weapon" and it.def.has("zoom")))
+	scope.visible = scoped and it.kind == "weapon"
+	binos.visible = scoped and it.kind == "binoculars"
+	crosshair.visible = not scoped and it.kind == "weapon" and not is_bow
+	crosshair.position = state.get("aim_px", root.size / 2.0) - Vector2(2, 2)
+	bow_sight.visible = is_bow and ws.draw > 0.2
+	status_lbl.text = state.get("status", "")
+	zoom_lbl.visible = scope.visible
+	zoom_lbl.text = "%.1fx%s" % [ws.scope_zoom, "  ·  holding breath" if ws.holding else ""]
+	range_lbl.visible = binos.visible
+	var rmax: int = 1500 if Game.owns("binos_rf") else 300
+	var rtxt: String = "---" if state.bino_range <= 0 else (("%d m" % state.bino_range) if state.bino_range <= rmax else "beyond %d m" % rmax)
+	range_lbl.text = rtxt + (("\n" + state.bino_id) if state.get("bino_id", "") != "" else "")
+	if binos.visible:
+		zoom_lbl.visible = true; zoom_lbl.text = "%.0fx" % ws.current.zoom
+	elif bow_sight.visible:
+		zoom_lbl.visible = true; zoom_lbl.text = "Full draw" if ws.draw > 0.98 else "Drawing"
+		bow_sight.queue_redraw()
+	prompt.text = state.prompt
+	prompt.visible = state.prompt != ""
+	if toast_t > 0.0:
+		toast_t -= dt
+		if toast_t < 0.5: toast.modulate.a = maxf(0.0, toast_t / 0.5)
+	if hit_t > 0.0:
+		hit_t -= dt
+		if hit_t <= 0.0: hitmark.visible = false
+	compass.queue_redraw(); wind_rose.queue_redraw(); stance_icon.queue_redraw()
+	if device.visible: map_view.queue_redraw()
+
+static func _money(v) -> String:
+	var s := str(int(v)); var out := ""
+	while s.length() > 3:
+		out = "," + s.substr(s.length() - 3) + out; s = s.substr(0, s.length() - 3)
+	return s + out
+
+# ------------------------------------------------------------------ device (map)
+func _build_device() -> void:
+	device = PanelContainer.new(); device.set_anchors_preset(Control.PRESET_CENTER)
+	var sb := StyleBoxFlat.new(); sb.bg_color = Color(0.11, 0.14, 0.12); sb.border_color = Color(0.17, 0.19, 0.18); sb.set_border_width_all(12)
+	sb.set_corner_radius_all(22); sb.set_content_margin_all(18); sb.shadow_size = 30; sb.shadow_color = Color(0, 0, 0, 0.5)
+	device.add_theme_stylebox_override("panel", sb)
+	device.visible = false
+	root.add_child(device)
+	var v := VBoxContainer.new(); device.add_child(v)
+	var tabs := TabContainer.new(); tabs.custom_minimum_size = Vector2(760, 800); v.add_child(tabs)
+	map_view = MapView.new(); map_view.hud = self; map_view.name = "Map"; tabs.add_child(map_view)
+	tracks_box = RichTextLabel.new(); tracks_box.name = "Tracks"; tracks_box.bbcode_enabled = true; tabs.add_child(tracks_box)
+	log_box = RichTextLabel.new(); log_box.name = "Harvest Log"; log_box.bbcode_enabled = true; tabs.add_child(log_box)
+	var help := RichTextLabel.new(); help.name = "Controls"; help.bbcode_enabled = true; tabs.add_child(help)
+	help.text = _controls_text()
+	var foot := _label("Click the map to set a waypoint · right-click to clear · E on hoof prints reads them · M / Tab to close", 13, MUTED)
+	foot.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER; v.add_child(foot)
+
+func toggle_device() -> bool:
+	device.visible = not device.visible
+	if device.visible:
+		device.position = (root.size - device.size) / 2.0
+		render_log()
+		render_tracks()
+		if state.has("player"): map_view.centre_on(state.player.global_position)
+	return device.visible
+
+var tracks_box: RichTextLabel
+func render_tracks() -> void:
+	var tr = state.get("tracks")
+	if tr == null or tr.read_log.is_empty():
+		tracks_box.text = "[color=#a9b2aa]No tracks read yet.\n\nDeer, elk and bear leave prints wherever they walk. Look for them in meadows, along timber edges and near water. When the prompt appears, press E to read a print: you will see its size, gait, age and direction, and the trail ahead is highlighted in orange so you can follow it. Fresh prints keep lighting up as that deer moves on.[/color]"
+		return
+	var t := "[b]Tracks you have read[/b] (newest first)\n\n"
+	for i in range(tr.read_log.size() - 1, maxi(-1, tr.read_log.size() - 31), -1): t += tr.read_log[i].line + "\n"
+	tracks_box.text = t
+
+func render_log() -> void:
+	var hs: Array = Game.profile.harvests
+	if hs.is_empty():
+		log_box.text = "[color=#a9b2aa]No harvests yet. Get out there.[/color]"; return
+	var t := "[table=5][cell][b]Species[/b]  [/cell][cell][b]Weight[/b]  [/cell][cell][b]Score[/b]  [/cell][cell][b]Distance[/b]  [/cell][cell][b]Paid[/b][/cell]"
+	for i in range(hs.size() - 1, -1, -1):
+		var h: Dictionary = hs[i]
+		t += "[cell]%s (%s)  [/cell][cell]%.1f kg  [/cell][cell]%s  [/cell][cell]%d m  [/cell][cell]$%d[/cell]" % [h.species, h.sex, h.weight, str(h.score), int(h.distance), int(h.pay)]
+	log_box.text = t + "[/table]"
+
+func _controls_text() -> String:
+	var rows := [["W A S D", "Move"], ["Shift", "Run / hold breath while aiming"], ["C", "Crouch"], ["Z", "Prone"], ["Mouse", "Look"],
+		["Right mouse", "Aim scope / sights / binoculars · draw the bow"], ["Left mouse", "Fire · release arrow · blow call · use item"], ["Mouse wheel", "Scope and binocular zoom"], ["R", "Reload"],
+		["X", "Shotgun: switch buckshot / slugs"], ["1 - 8", "Pick an item from the belt"], ["Scout device", "L-click page · R-click raise · wheel zoom"],
+		["E", "Harvest · read tracks · enter lodge or camp · climb tower"], ["F", "Flashlight"], ["M or Tab", "Handheld map"], ["Esc", "Pause"]]
+	var t := "[table=2]"
+	for r in rows: t += "[cell][color=#e8a33d]%s[/color]     [/cell][cell]%s[/cell]" % r
+	return t + "[/table]\n\n[color=#a9b2aa]Watch the wind arrow — it points where your scent drifts. Deer catch movement far more easily than a still hunter. Aim just behind the front leg, a third of the way up the body, for heart and lungs.[/color]"
+
+# ------------------------------------------------------------------ harvest screen
+func _build_harvest() -> void:
+	harvest_panel = PanelContainer.new(); harvest_panel.set_anchors_preset(Control.PRESET_CENTER)
+	var sb := StyleBoxFlat.new(); sb.bg_color = Color(0.08, 0.1, 0.09, 0.96); sb.border_color = ACCENT; sb.border_width_top = 4; sb.set_content_margin_all(26)
+	harvest_panel.add_theme_stylebox_override("panel", sb)
+	harvest_panel.visible = false; root.add_child(harvest_panel)
+	var v := VBoxContainer.new(); v.add_theme_constant_override("separation", 12); harvest_panel.add_child(v)
+	harvest_body = RichTextLabel.new(); harvest_body.bbcode_enabled = true; harvest_body.fit_content = true; harvest_body.custom_minimum_size = Vector2(520, 0)
+	v.add_child(harvest_body)
+	var b := Button.new(); b.text = "Continue hunting"; v.add_child(b)
+	b.pressed.connect(func(): harvest_panel.visible = false; harvest_closed.emit())
+
+func show_harvest(info: Dictionary) -> void:
+	var t := "[font_size=26][b]%s[/b][/font_size]\n\n" % info.species
+	t += "[table=2]"
+	for pair in [["SEX", info.sex], ["WEIGHT", "%.1f kg" % info.weight], ["TROPHY SCORE", info.score_text], ["SHOT DISTANCE", "%d m" % int(info.distance)],
+			["SHOTS TAKEN", str(info.shots)], ["TRACKED", "%d m" % int(info.tracked)]]:
+		t += "[cell][color=#a9b2aa][font_size=12]%s[/font_size][/color]\n[font_size=20]%s[/font_size]          [/cell]" % pair
+	t += "[/table]\n\n[color=#a9b2aa]Hit: %s\nTaken with: %s[/color]\n\n" % [info.organs, info.get("weapon", "")]
+	t += "[font_size=26][color=#7fc46a]+$%d[/color][/font_size]\n[color=#a9b2aa][font_size=13]%s[/font_size][/color]" % [info.pay, info.notes]
+	harvest_body.text = t
+	harvest_panel.visible = true
+	await get_tree().process_frame
+	harvest_panel.position = (root.size - harvest_panel.size) / 2.0
+
+# ------------------------------------------------------------------ menu
+func _build_menu() -> void:
+	menu = ColorRect.new(); menu.color = Color(0.03, 0.05, 0.04, 0.82); menu.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+	root.add_child(menu)
+	var center := CenterContainer.new(); center.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT); menu.add_child(center)
+	var ver := _label("v" + str(ProjectSettings.get_setting("application/config/version", "0.0.0")), 14, MUTED)
+	ver.set_anchors_and_offsets_preset(Control.PRESET_BOTTOM_RIGHT); ver.offset_left = -160; ver.offset_top = -32; ver.offset_right = -14; ver.offset_bottom = -8
+	ver.horizontal_alignment = HORIZONTAL_ALIGNMENT_RIGHT; menu.add_child(ver)
+	var v := VBoxContainer.new(); v.custom_minimum_size = Vector2(660, 0); v.add_theme_constant_override("separation", 10); center.add_child(v)
+	var title := HBoxContainer.new(); title.alignment = BoxContainer.ALIGNMENT_CENTER; v.add_child(title)
+	title.add_child(_label("HUNTER", 64)); title.add_child(_label(" SIM", 64, ACCENT))
+	sub_lbl = _label("", 16, MUTED); sub_lbl.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER; v.add_child(sub_lbl)
+	_build_update_box(v)
+	v.add_child(Control.new())
+	picked_reserve = Reserve.id
+	menu_main = VBoxContainer.new(); menu_main.add_theme_constant_override("separation", 10); v.add_child(menu_main)
+	start_btn = Button.new(); start_btn.text = "Start Hunt"
+	var pri := StyleBoxFlat.new(); pri.bg_color = ACCENT; pri.set_content_margin_all(12)
+	start_btn.add_theme_stylebox_override("normal", pri); start_btn.add_theme_stylebox_override("hover", pri); start_btn.add_theme_color_override("font_color", Color(0.08, 0.08, 0.08))
+	start_btn.add_theme_color_override("font_hover_color", Color.BLACK)
+	var cards := HBoxContainer.new(); cards.add_theme_constant_override("separation", 8); menu_main.add_child(cards)
+	for rid in Reserve.ORDER:
+		var d: Dictionary = Reserve.DEFS[rid]
+		var cb := Button.new(); cb.custom_minimum_size = Vector2(214, 132); cb.clip_text = true
+		var cv := VBoxContainer.new(); cv.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT, Control.PRESET_MODE_MINSIZE, 10); cv.mouse_filter = Control.MOUSE_FILTER_IGNORE
+		cv.add_child(_label(d.name, 17)); cv.add_child(_label(d.region, 12, ACCENT))
+		var bl := _label(d.blurb, 12, MUTED); bl.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART; bl.custom_minimum_size = Vector2(190, 0); cv.add_child(bl)
+		cb.add_child(cv); cards.add_child(cb); reserve_cards[rid] = cb
+		cb.pressed.connect(func(): picked_reserve = rid; _refresh_reserves())
+	menu_main.add_child(start_btn)
+	start_btn.pressed.connect(func():
+		if picked_reserve != Reserve.id or not _running: travel.emit(picked_reserve)
+		else: start_pressed.emit())
+	var obtn := Button.new(); obtn.text = "Outfitter & Lodge"; menu_main.add_child(obtn)
+	obtn.pressed.connect(func(): open_lodge(false, "Outfitter", []))
+	var mp := Button.new(); mp.text = "Multiplayer"; menu_main.add_child(mp)
+	var sbtn := Button.new(); sbtn.text = "Settings"; menu_main.add_child(sbtn)
+	var cbtn := Button.new(); cbtn.text = "Credits"; menu_main.add_child(cbtn)
+	var qbtn := Button.new(); qbtn.text = "Quit"; menu_main.add_child(qbtn); qbtn.pressed.connect(func(): get_tree().quit())
+	loading = _label("", 18, ACCENT); loading.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER; v.add_child(loading)
+	bank_lbl = _label("", 15, Color(0.5, 0.85, 0.42)); bank_lbl.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER; v.add_child(bank_lbl)
+	update_bank()
+	_refresh_reserves()
+
+	menu_settings = VBoxContainer.new(); menu_settings.visible = false; menu_settings.add_theme_constant_override("separation", 10); v.add_child(menu_settings)
+	var q := OptionButton.new()
+	for o in ["low", "medium", "high"]: q.add_item(o.capitalize())
+	q.selected = ["low", "medium", "high"].find(Game.settings.quality)
+	q.item_selected.connect(func(i): Game.settings.quality = ["low", "medium", "high"][i]; Game.save_settings(); settings_changed.emit())
+	menu_settings.add_child(_row("Graphics quality (applies on next start)", q))
+	var vs := OptionButton.new(); var vkeys := ["smooth", "off", "classic"]
+	for o in ["Smooth", "Off", "Classic"]: vs.add_item(o)
+	vs.selected = maxi(0, vkeys.find(str(Game.settings.vsync)))
+	vs.item_selected.connect(func(i): Game.settings.vsync = vkeys[i]; Game.save_settings(); Game.apply_vsync())
+	menu_settings.add_child(_row("V-Sync (Smooth is best; Off may tear; Classic drops to 30 fps when busy)", vs))
+	var gm := OptionButton.new(); var gkeys: Array = Game.GRAPHICS_MODES.keys()
+	for k in gkeys: gm.add_item(Game.GRAPHICS_MODES[k].name)
+	gm.selected = maxi(0, gkeys.find(Game.graphics_mode()))
+	var gnote := _label("", 13, Color(0.75, 0.75, 0.7))
+	var show_note := func():
+		var now: String = Game.running_graphics_mode(); var next: String = gkeys[gm.selected]
+		gnote.text = "Running now: %s." % Game.GRAPHICS_MODES[now].name + ("" if now == next else "  Restart the game to switch.")
+	gm.item_selected.connect(func(i): Game.set_graphics_mode(gkeys[i]); show_note.call())
+	show_note.call()
+	menu_settings.add_child(_row("Graphics mode (if the game crashes or looks wrong, try Older PCs)", gm))
+	menu_settings.add_child(gnote)
+	menu_settings.add_child(_row("Mouse sensitivity", _slider(0.2, 3.0, Game.settings.sensitivity, func(x): Game.settings.sensitivity = x; Game.save_settings())))
+	menu_settings.add_child(_row("Volume", _slider(0.0, 1.0, Game.settings.volume, func(x): Game.settings.volume = x; Game.save_settings())))
+	menu_settings.add_child(_row("Field of view", _slider(55.0, 90.0, Game.settings.fov, func(x): Game.settings.fov = x; Game.save_settings(); settings_changed.emit())))
+	var dl := OptionButton.new()
+	var dls := [[1440.0, "Real time (24 h)"], [240.0, "4 hours"], [120.0, "2 hours"], [60.0, "1 hour"], [48.0, "48 minutes"], [24.0, "24 minutes"], [12.0, "12 minutes"]]
+	for o in dls: dl.add_item(o[1])
+	dl.selected = maxi(0, dls.map(func(o): return o[0]).find(float(Game.settings.day_minutes)))
+	dl.item_selected.connect(func(i): Game.settings.day_minutes = dls[i][0]; Game.save_settings())
+	menu_settings.add_child(_row("Length of a full day", dl))
+	var tp := OptionButton.new()
+	var tps := [[5.67, "Dawn 05:40"], [8.0, "Morning 08:00"], [12.0, "Midday 12:00"], [15.5, "Afternoon 15:30"], [18.5, "Dusk 18:30"], [22.0, "Night 22:00"]]
+	for o in tps: tp.add_item(o[1])
+	tp.selected = maxi(0, tps.map(func(o): return o[0]).find(float(Game.settings.start_hour)))
+	tp.item_selected.connect(func(i): Game.settings.start_hour = tps[i][0]; Game.save_settings(); time_pick.emit(tps[i][0]))
+	menu_settings.add_child(_row("Time of day (start time, or jump now)", tp))
+	var htc := CheckBox.new(); htc.button_pressed = bool(Game.settings.head_tracking)
+	htc.toggled.connect(func(on): Game.settings.head_tracking = on; Game.save_settings(); settings_changed.emit())
+	menu_settings.add_child(_row("Head tracking (OpenTrack, UDP port 4242)", htc))
+	var hty := CheckBox.new(); hty.button_pressed = bool(Game.settings.ht_inv_yaw)
+	hty.toggled.connect(func(on): Game.settings.ht_inv_yaw = on; Game.save_settings())
+	var htp := CheckBox.new(); htp.button_pressed = bool(Game.settings.ht_inv_pitch)
+	htp.toggled.connect(func(on): Game.settings.ht_inv_pitch = on; Game.save_settings())
+	var hh := HBoxContainer.new(); hh.add_child(_label("turn  ", 13, MUTED)); hh.add_child(hty); hh.add_child(_label("   nod  ", 13, MUTED)); hh.add_child(htp)
+	menu_settings.add_child(_row("Head tracking: reverse direction", hh))
+	ht_status = _label("", 13, MUTED); menu_settings.add_child(ht_status)
+	var back := Button.new(); back.text = "Back"; menu_settings.add_child(back)
+	sbtn.pressed.connect(func(): menu_main.visible = false; menu_settings.visible = true)
+	back.pressed.connect(func(): menu_settings.visible = false; menu_main.visible = true)
+	_build_mp_menu(v)
+	mp.pressed.connect(func(): menu_main.visible = false; menu_mp.visible = true; _refresh_mp())
+	var credits := RichTextLabel.new(); credits.visible = false; credits.custom_minimum_size = Vector2(460, 320); credits.bbcode_enabled = true
+	credits.text = FileAccess.get_file_as_string("res://CREDITS.md").replace("# ", "").replace("## ", "")
+	v.add_child(credits)
+	cbtn.pressed.connect(func(): credits.visible = not credits.visible)
+
+# ------------------------------------------------------------------ multiplayer menu
+func _build_mp_menu(v: VBoxContainer) -> void:
+	menu_mp = VBoxContainer.new(); menu_mp.visible = false; menu_mp.add_theme_constant_override("separation", 10); v.add_child(menu_mp)
+	var intro := _label("Hunt the same reserve with up to 7 friends. Everyone keeps their own cash, gear and trophies.", 14, MUTED)
+	intro.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART; menu_mp.add_child(intro)
+	var name_edit := LineEdit.new(); name_edit.placeholder_text = "Your name"; name_edit.max_length = 20
+	name_edit.text = str(Game.settings.player_name)
+	name_edit.text_changed.connect(func(t): Game.settings.player_name = t.strip_edges())
+	menu_mp.add_child(_row("Your name (shown to the others)", name_edit))
+	name_edit.custom_minimum_size.x = 260
+	var host_b := Button.new(); host_b.text = "Host a hunt on the reserve picked above"
+	host_b.pressed.connect(func():
+		if str(Game.settings.player_name) == "": Game.settings.player_name = "Host"
+		Game.save_settings(); mp_host.emit())
+	menu_mp.add_child(host_b)
+	var addr := LineEdit.new(); addr.placeholder_text = "Host's address, e.g. 203.0.113.7 or 192.168.1.20"
+	addr.text = str(Game.settings.mp_address); addr.custom_minimum_size.x = 340
+	var join_b := Button.new(); join_b.text = "Join"
+	var jh := HBoxContainer.new(); jh.add_theme_constant_override("separation", 8)
+	addr.size_flags_horizontal = Control.SIZE_EXPAND_FILL; jh.add_child(addr); jh.add_child(join_b)
+	menu_mp.add_child(jh)
+	var do_join := func():
+		if str(Game.settings.player_name) == "": Game.settings.player_name = "Hunter"
+		Game.save_settings(); mp_join.emit(addr.text.strip_edges())
+	join_b.pressed.connect(do_join)
+	addr.text_submitted.connect(func(_t): do_join.call())
+	var leave_b := Button.new(); leave_b.text = "Leave the multiplayer hunt"
+	leave_b.pressed.connect(func(): mp_leave.emit(); _refresh_mp())
+	menu_mp.add_child(leave_b)
+	mp_buttons = {"host": host_b, "join": join_b, "leave": leave_b, "addr": addr, "name": name_edit}
+	mp_status = _label("", 14, ACCENT); mp_status.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART; mp_status.custom_minimum_size = Vector2(640, 0)
+	menu_mp.add_child(mp_status)
+	var copy_b := Button.new(); copy_b.text = "Copy my address for friends"; copy_b.visible = false
+	copy_b.pressed.connect(func():
+		var a: String = net.best_address()
+		DisplayServer.clipboard_set(a); copy_b.text = "Copied %s - paste it to your friend" % a)
+	menu_mp.add_child(copy_b)
+	mp_buttons["copy"] = copy_b
+	var help := _label("Same house: join with the host's 192.168… address. Different houses: the game asks the host's router to open UDP port 24565 and shows the address to send. If the router can't (or the internet provider shares addresses), install Tailscale on both PCs - free, takes 5 minutes, steps in the README - and join with the host's 100.x address. Both players need the same game version (the game updates itself from the main menu).", 12, MUTED)
+	help.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART; help.custom_minimum_size = Vector2(640, 0); menu_mp.add_child(help)
+	var back := Button.new(); back.text = "Back"; menu_mp.add_child(back)
+	back.pressed.connect(func(): menu_mp.visible = false; menu_main.visible = true)
+
+func attach_net(n) -> void:
+	net = n
+	net.status_changed.connect(func(_t): _refresh_mp())
+
+func _refresh_mp() -> void:
+	if menu_mp == null or net == null: return
+	var on: bool = net.active
+	mp_buttons.host.disabled = on; mp_buttons.join.disabled = on; mp_buttons.addr.editable = not on; mp_buttons.name.editable = not on
+	mp_buttons.leave.visible = on
+	mp_buttons.copy.visible = on and net.is_host
+	if not on: mp_buttons.copy.text = "Copy my address for friends"
+	var t: String = net.status
+	if on:
+		var names := [net.my_name() + " (you)"]
+		for id in net.peers: names.append(net.peers[id].name)
+		t += "\nHunters: " + ", ".join(names)
+	mp_status.text = t
+
+# ------------------------------------------------------------------ chat
+func _build_chat() -> void:
+	chat_box = VBoxContainer.new(); chat_box.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	chat_box.set_anchors_and_offsets_preset(Control.PRESET_BOTTOM_LEFT)
+	chat_box.offset_left = 18; chat_box.offset_top = -420; chat_box.offset_right = 560; chat_box.offset_bottom = -150
+	chat_box.alignment = BoxContainer.ALIGNMENT_END; chat_box.add_theme_constant_override("separation", 2)
+	root.add_child(chat_box)
+	chat_edit = LineEdit.new(); chat_edit.visible = false; chat_edit.placeholder_text = "Say something (Enter to send, Esc to close)"
+	chat_edit.max_length = 200; chat_edit.custom_minimum_size = Vector2(520, 0)
+	chat_box.add_child(chat_edit)
+	chat_edit.text_submitted.connect(func(t):
+		if t.strip_edges() != "": chat_sent.emit(t)
+		close_chat())
+	chat_edit.gui_input.connect(func(e): if e is InputEventKey and e.pressed and e.keycode == KEY_ESCAPE: close_chat(); chat_edit.accept_event())
+
+func open_chat() -> void:
+	chat_open = true; chat_edit.text = ""; chat_edit.visible = true
+	chat_edit.grab_focus.call_deferred()
+
+func close_chat() -> void:
+	chat_open = false; chat_edit.visible = false; chat_edit.release_focus()
+
+## A chat message (from = "" for a notice like "Sam joined the hunt").
+func chat_line(from: String, text: String) -> void:
+	var l := _label(text if from == "" else "%s:  %s" % [from, text], 15, MUTED if from == "" else Color(1.0, 0.86, 0.66))
+	l.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART; l.custom_minimum_size = Vector2(520, 0)
+	chat_box.add_child(l); chat_box.move_child(chat_edit, -1)
+	while chat_box.get_child_count() > 9: chat_box.get_child(0).queue_free(); chat_box.remove_child(chat_box.get_child(0))
+	var tw := create_tween(); tw.tween_interval(14.0); tw.tween_property(l, "modulate:a", 0.0, 2.0); tw.tween_callback(l.queue_free)
+	_refresh_mp()
+
+# ------------------------------------------------------------------ updates
+var updater: Updater
+var upd_box: PanelContainer
+var upd_lbl: Label
+var upd_btn: Button
+var upd_bar: ProgressBar
+
+## A strip under the title: "Update available: vX  [Update now]", a progress bar while downloading, or nothing.
+func _build_update_box(parent: Control) -> void:
+	updater = Updater.new(); add_child(updater)
+	upd_box = PanelContainer.new(); upd_box.visible = false
+	var sb := StyleBoxFlat.new(); sb.bg_color = Color(0.16, 0.2, 0.14, 0.9); sb.set_corner_radius_all(4); sb.set_content_margin_all(8)
+	sb.border_color = ACCENT; sb.set_border_width_all(1)
+	upd_box.add_theme_stylebox_override("panel", sb)
+	var h := HBoxContainer.new(); h.add_theme_constant_override("separation", 10); upd_box.add_child(h)
+	var col := VBoxContainer.new(); col.size_flags_horizontal = Control.SIZE_EXPAND_FILL; h.add_child(col)
+	upd_lbl = _label("", 15); upd_lbl.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART; col.add_child(upd_lbl)
+	upd_bar = ProgressBar.new(); upd_bar.max_value = 1.0; upd_bar.show_percentage = false; upd_bar.custom_minimum_size.y = 8; upd_bar.visible = false; col.add_child(upd_bar)
+	upd_btn = Button.new(); upd_btn.text = "Update now"; h.add_child(upd_btn)
+	upd_btn.pressed.connect(func():
+		if updater.state == "available": updater.download()
+		elif updater.state == "failed": updater.state = "idle"; updater.check())
+	parent.add_child(upd_box)
+	updater.changed.connect(_refresh_update)
+	updater.check.call_deferred()
+
+func _refresh_update() -> void:
+	var st := updater.state
+	# quiet when there is nothing to do: up to date, switched off, or still asking
+	upd_box.visible = st in ["available", "downloading", "installing", "failed"]
+	upd_lbl.text = updater.message
+	if st == "available" and updater.notes.strip_edges() != "":
+		upd_lbl.text += "\n" + updater.notes.strip_edges().left(300)
+	upd_bar.visible = st == "downloading"
+	if st == "downloading":
+		upd_bar.value = updater.progress()
+		upd_lbl.text = "%s %d%% of %d MB" % [updater.message, int(updater.progress() * 100.0), updater.asset_size >> 20]
+	upd_btn.visible = st in ["available", "failed"]
+	upd_btn.text = "Update now" if st == "available" else "Try again"
+
+func _row(label: String, ctl: Control) -> HBoxContainer:
+	var h := HBoxContainer.new(); var l := _label(label, 15); l.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	h.add_child(l); ctl.custom_minimum_size.x = 180; h.add_child(ctl); return h
+
+func _slider(lo: float, hi: float, val: float, cb: Callable) -> HSlider:
+	var s := HSlider.new(); s.min_value = lo; s.max_value = hi; s.step = (hi - lo) / 100.0; s.value = val
+	s.value_changed.connect(cb); return s
+
+func update_bank() -> void:
+	var n: int = Game.profile.harvests.size()
+	bank_lbl.text = "Bank: $%s · %d harvest%s" % [_money(Game.profile.cash), n, "" if n == 1 else "s"]
+
+var _running := false
+func show_menu(on: bool, resume := false) -> void:
+	menu.visible = on
+	_running = resume
+	picked_reserve = Reserve.id
+	_refresh_reserves()
+	update_bank()
+
+func _refresh_reserves() -> void:
+	for rid in reserve_cards:
+		var sb := StyleBoxFlat.new(); sb.bg_color = Color(1, 1, 1, 0.1 if rid == picked_reserve else 0.04)
+		sb.border_color = ACCENT if rid == picked_reserve else Color(1, 1, 1, 0.14); sb.set_border_width_all(2 if rid == picked_reserve else 1)
+		for st in ["normal", "hover", "pressed"]: reserve_cards[rid].add_theme_stylebox_override(st, sb)
+	var d: Dictionary = Reserve.DEFS[picked_reserve]
+	sub_lbl.text = "%s · %s" % [d.name, d.region]
+	if not _running: start_btn.text = "Start Hunt"
+	else: start_btn.text = "Resume Hunt" if picked_reserve == Reserve.id else "Travel to %s" % d.name
+
+# ------------------------------------------------------------------ lodge: outfitter, loadout, trophies, rest & travel
+func _build_lodge() -> void:
+	lodge = PanelContainer.new()
+	var sb := StyleBoxFlat.new(); sb.bg_color = Color(0.07, 0.09, 0.08, 0.97); sb.border_color = ACCENT; sb.border_width_top = 4; sb.set_content_margin_all(22)
+	sb.shadow_size = 40; sb.shadow_color = Color(0, 0, 0, 0.6)
+	lodge.add_theme_stylebox_override("panel", sb)
+	lodge.visible = false; root.add_child(lodge)
+	var v := VBoxContainer.new(); v.add_theme_constant_override("separation", 10); lodge.add_child(v)
+	var top := HBoxContainer.new(); v.add_child(top)
+	lodge_title = _label("Lodge", 26); lodge_title.size_flags_horizontal = Control.SIZE_EXPAND_FILL; top.add_child(lodge_title)
+	lodge_cash = _label("$0", 22, Color(0.5, 0.85, 0.42)); top.add_child(lodge_cash)
+	lodge_tabs = TabContainer.new(); lodge_tabs.custom_minimum_size = Vector2(980, 620); v.add_child(lodge_tabs)
+	# outfitter
+	var shop := HBoxContainer.new(); shop.name = "Outfitter"; shop.add_theme_constant_override("separation", 14); lodge_tabs.add_child(shop)
+	var cats := VBoxContainer.new(); cats.custom_minimum_size = Vector2(210, 0); cats.add_theme_constant_override("separation", 6); shop.add_child(cats)
+	for i in Catalog.SHOP.size():
+		var b := Button.new(); b.text = Catalog.SHOP[i].cat; b.alignment = HORIZONTAL_ALIGNMENT_LEFT; cats.add_child(b)
+		b.pressed.connect(func(): shop_cat = i; _render_shop())
+	var sc := ScrollContainer.new(); sc.size_flags_horizontal = Control.SIZE_EXPAND_FILL; sc.horizontal_scroll_mode = ScrollContainer.SCROLL_MODE_DISABLED; shop.add_child(sc)
+	shop_list = VBoxContainer.new(); shop_list.size_flags_horizontal = Control.SIZE_EXPAND_FILL; shop_list.add_theme_constant_override("separation", 8); sc.add_child(shop_list)
+	# loadout
+	var lsc := ScrollContainer.new(); lsc.name = "Loadout"; lodge_tabs.add_child(lsc)
+	loadout_box = VBoxContainer.new(); loadout_box.size_flags_horizontal = Control.SIZE_EXPAND_FILL; loadout_box.add_theme_constant_override("separation", 10); lsc.add_child(loadout_box)
+	trophy_box = RichTextLabel.new(); trophy_box.name = "Trophy Room"; trophy_box.bbcode_enabled = true; lodge_tabs.add_child(trophy_box)
+	var tsc := ScrollContainer.new(); tsc.name = "Rest & Travel"; lodge_tabs.add_child(tsc)
+	travel_box = VBoxContainer.new(); travel_box.size_flags_horizontal = Control.SIZE_EXPAND_FILL; travel_box.add_theme_constant_override("separation", 8); tsc.add_child(travel_box)
+	lodge_tabs.tab_changed.connect(func(_i): _render_lodge())
+	var close := Button.new(); close.text = "Leave"; v.add_child(close)
+	close.pressed.connect(close_lodge)
+
+func open_lodge(in_world: bool, title: String, points: Array) -> void:
+	lodge_in_world = in_world; lodge_points = points
+	lodge_title.text = title
+	lodge.visible = true
+	_render_lodge()
+	await get_tree().process_frame
+	lodge.position = (root.size - lodge.size) / 2.0
+
+func close_lodge() -> void:
+	if not lodge.visible: return
+	lodge.visible = false
+	lodge_closed.emit()
+
+func _render_lodge() -> void:
+	lodge_cash.text = "$%s" % _money(Game.profile.cash)
+	_render_shop(); _render_loadout(); _render_trophies(); _render_travel()
+	update_bank()
+
+func _stat_bar(name: String, v: float) -> Control:
+	var h := HBoxContainer.new()
+	var l := _label(name, 11, MUTED); l.custom_minimum_size = Vector2(62, 0); h.add_child(l)
+	var b := ProgressBar.new(); b.custom_minimum_size = Vector2(110, 6); b.show_percentage = false; b.max_value = 1.0; b.value = v; b.size_flags_vertical = Control.SIZE_SHRINK_CENTER
+	h.add_child(b); return h
+
+func _render_shop() -> void:
+	for c in shop_list.get_children(): c.queue_free()
+	var cat: Dictionary = Catalog.SHOP[shop_cat]
+	shop_list.add_child(_label(cat.cat, 20, ACCENT))
+	for id in cat.ids:
+		var it := Catalog.item(id); var kind := Catalog.kind(id)
+		var card := PanelContainer.new(); shop_list.add_child(card)
+		var h := HBoxContainer.new(); h.add_theme_constant_override("separation", 16); card.add_child(h)
+		var info := VBoxContainer.new(); info.size_flags_horizontal = Control.SIZE_EXPAND_FILL; h.add_child(info)
+		info.add_child(_label(it.name, 18))
+		var d := _label(it.desc, 13, MUTED); d.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART; d.custom_minimum_size = Vector2(380, 0); info.add_child(d)
+		if kind == "ammo": info.add_child(_label("Box of %d  ·  you have %d" % [it.box, Game.ammo(id)], 13, Color(0.75, 0.85, 1.0)))
+		elif kind == "uses": info.add_child(_label("You have %d uses" % Game.uses(id), 13, Color(0.75, 0.85, 1.0)))
+		elif kind == "weapon":
+			var am: Dictionary = Catalog.AMMO[it.ammo[0]]
+			info.add_child(_label("Magazine %d  ·  %s  ·  %d m/s" % [it.magazine, am.name, int(it.get("vel", am.vel))], 12, Color(0.75, 0.85, 1.0)))
+		if it.has("stats"):
+			var sv := VBoxContainer.new(); sv.size_flags_vertical = Control.SIZE_SHRINK_CENTER; h.add_child(sv)
+			for s in it.stats: sv.add_child(_stat_bar(s, it.stats[s]))
+		var buy := VBoxContainer.new(); buy.custom_minimum_size = Vector2(130, 0); buy.alignment = BoxContainer.ALIGNMENT_CENTER; h.add_child(buy)
+		var owned: bool = kind in ["weapon", "gear"] and Game.owns(id)
+		var pl := _label("Owned" if owned else "$%s" % _money(it.price), 18, MUTED if owned else Color(0.5, 0.85, 0.42)); pl.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER; buy.add_child(pl)
+		if not owned:
+			var b := Button.new(); b.text = "Buy"; b.disabled = int(Game.profile.cash) < int(it.price); buy.add_child(b)
+			b.pressed.connect(func():
+				var err := Game.buy(id)
+				show_toast(("Bought: " + it.name) if err == "" else err, 3.0)
+				lodge_changed.emit(); _render_lodge())
+
+func _render_loadout() -> void:
+	for c in loadout_box.get_children(): c.queue_free()
+	loadout_box.add_child(_label("Weapons carried", 20, ACCENT))
+	var owned_w := []
+	for id in Catalog.WEAPONS:
+		if Game.owns(id): owned_w.append(id)
+	for slot in 2:
+		var ob := OptionButton.new(); ob.custom_minimum_size = Vector2(360, 0)
+		var ids := owned_w.duplicate()
+		if slot == 1: ids.push_front("")
+		for id in ids: ob.add_item("None" if id == "" else Catalog.WEAPONS[id].name)
+		ob.selected = maxi(0, ids.find(str(Game.profile.loadout[slot])))
+		ob.item_selected.connect(func(i):
+			var other := 1 - slot
+			if ids[i] != "" and str(Game.profile.loadout[other]) == ids[i]: Game.profile.loadout[other] = Game.profile.loadout[slot]     # swap
+			Game.profile.loadout[slot] = ids[i]
+			if str(Game.profile.loadout[0]) == "": Game.profile.loadout[0] = "rifle243"
+			Game.save_profile(); lodge_changed.emit(); _render_loadout())
+		loadout_box.add_child(_row("Primary (key 1)" if slot == 0 else "Secondary (key 2)", ob))
+	loadout_box.add_child(_label("Ammunition", 20, ACCENT))
+	var at := ""
+	for id in Catalog.AMMO: at += "%s:  %d      " % [Catalog.AMMO[id].short, Game.ammo(id)]
+	loadout_box.add_child(_label(at, 15))
+	loadout_box.add_child(_label("Always with you", 20, ACCENT))
+	var gear := ["Binoculars (%s)" % ("10x42 rangefinder" if Game.owns("binos_rf") else "8x, ranging to 300 m"), "Scout handheld", "Rifle scope: %s" % ("4-16x long range" if Game.owns("scope_lr") else "3-9x")]
+	for id in ["call_deer", "call_elk", "camo_forest", "ghillie", "boots_soft", "sticks"]:
+		if Game.owns(id): gear.append(Catalog.GEAR[id].name)
+	if Game.uses("scent_spray") > 0: gear.append("Scent eliminator × %d" % Game.uses("scent_spray"))
+	var gl := _label("  ·  ".join(gear), 14, MUTED); gl.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART; gl.custom_minimum_size = Vector2(900, 0); loadout_box.add_child(gl)
+	var tip := _label("Clothing, boots, optics and shooting sticks work as soon as you own them. Calls and scent spray appear on your belt after the Scout.", 13, MUTED)
+	tip.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART; tip.custom_minimum_size = Vector2(900, 0); loadout_box.add_child(tip)
+
+func _render_trophies() -> void:
+	var hs: Array = Game.profile.harvests
+	if hs.is_empty():
+		trophy_box.text = "[color=#a9b2aa]The wall is bare. Your harvests will hang here: best of each species first, then the full log.[/color]"; return
+	var best := {}
+	var total := 0
+	for h in hs:
+		total += int(h.pay)
+		if not best.has(h.species) or float(h.score) > float(best[h.species].score): best[h.species] = h
+	var t := "[font_size=20][color=#e8a33d]Best of each species[/color][/font_size]\n\n[table=5]"
+	for sp in best:
+		var h: Dictionary = best[sp]
+		t += "[cell][b]%s[/b]   [/cell][cell]%s   [/cell][cell]%.1f kg   [/cell][cell]score %s   [/cell][cell]%d m[/cell]" % [sp, h.sex, h.weight, str(h.score), int(h.distance)]
+	t += "[/table]\n\n[font_size=20][color=#e8a33d]Harvest log[/color][/font_size]   %d animals · $%s earned\n\n[table=6]" % [hs.size(), _money(total)]
+	t += "[cell][b]Species[/b]   [/cell][cell][b]Sex[/b]   [/cell][cell][b]Weight[/b]   [/cell][cell][b]Score[/b]   [/cell][cell][b]Shot[/b]   [/cell][cell][b]Paid[/b][/cell]"
+	for i in range(hs.size() - 1, maxi(-1, hs.size() - 41), -1):
+		var h: Dictionary = hs[i]
+		t += "[cell]%s   [/cell][cell]%s   [/cell][cell]%.1f kg   [/cell][cell]%s   [/cell][cell]%d m   [/cell][cell]$%d[/cell]" % [h.species, h.sex, h.weight, str(h.score), int(h.distance), int(h.pay)]
+	trophy_box.text = t + "[/table]"
+
+func _render_travel() -> void:
+	for c in travel_box.get_children(): c.queue_free()
+	if lodge_in_world:
+		travel_box.add_child(_label("Rest", 20, ACCENT))
+		var rh := HBoxContainer.new(); rh.add_theme_constant_override("separation", 6); travel_box.add_child(rh)
+		for o in [[5.5, "Until dawn"], [8.0, "Until morning"], [12.0, "Until midday"], [15.5, "Until afternoon"], [18.25, "Until dusk"], [22.0, "Until night"]]:
+			var b := Button.new(); b.text = o[1]; rh.add_child(b)
+			b.pressed.connect(func(): rest_until.emit(o[0]); close_lodge())
+		travel_box.add_child(_label("Fast travel in this reserve", 20, ACCENT))
+		for p in lodge_points:
+			if p.kind == "tower": continue
+			var b := Button.new(); b.text = p.name; b.alignment = HORIZONTAL_ALIGNMENT_LEFT; travel_box.add_child(b)
+			b.pressed.connect(func(): fast_travel.emit(p); close_lodge())
+	travel_box.add_child(_label("Reserves", 20, ACCENT))
+	for rid in Reserve.ORDER:
+		var d: Dictionary = Reserve.DEFS[rid]
+		var names := []
+		for k in d.species: names.append("%s" % AnimalManager.SPECIES[k].name)
+		var b := Button.new(); b.alignment = HORIZONTAL_ALIGNMENT_LEFT; b.disabled = rid == Reserve.id and lodge_in_world
+		b.text = "%s  —  %s%s\n%s" % [d.name, d.region, "   (you are here)" if rid == Reserve.id and lodge_in_world else "", ", ".join(names)]
+		travel_box.add_child(b)
+		b.pressed.connect(func(): lodge.visible = false; travel.emit(rid))
+
+
+# ================================================================== custom-drawn widgets
+class Compass extends Control:
+	var hud
+	const PX := 3.0
+	func _draw() -> void:
+		var s: Dictionary = hud.state
+		if s.is_empty(): return
+		draw_rect(Rect2(Vector2.ZERO, size), Color(0.06, 0.08, 0.07, 0.6))
+		var heading: float = s.heading
+		var cx := size.x / 2.0
+		var font := get_theme_default_font()
+		var names := {0: "N", 45: "NE", 90: "E", 135: "SE", 180: "S", 225: "SW", 270: "W", 315: "NW"}
+		for d in range(-360, 721, 15):
+			var x := cx + (d - heading) * PX
+			if x < 0 or x > size.x: continue
+			var n := posmod(d, 360)
+			if names.has(n):
+				var big := n % 90 == 0
+				var txt: String = names[n]
+				var fs := 17 if big else 13
+				var w := font.get_string_size(txt, HORIZONTAL_ALIGNMENT_LEFT, -1, fs).x
+				draw_string(font, Vector2(x - w / 2.0, 24), txt, HORIZONTAL_ALIGNMENT_LEFT, -1, fs, Color.WHITE if big else Color(0.8, 0.8, 0.8))
+			else:
+				draw_line(Vector2(x, 4), Vector2(x, 12), Color(1, 1, 1, 0.35), 1.0)
+				var t := str(n); var w2 := font.get_string_size(t, HORIZONTAL_ALIGNMENT_LEFT, -1, 10).x
+				draw_string(font, Vector2(x - w2 / 2.0, 26), t, HORIZONTAL_ALIGNMENT_LEFT, -1, 10, Color(1, 1, 1, 0.4))
+		if s.waypoint != null:
+			var pp: Vector3 = s.player.global_position
+			var b := fposmod(rad_to_deg(atan2(s.waypoint.x - pp.x, -(s.waypoint.z - pp.z))), 360.0)
+			var rel := wrapf(b - heading, -180.0, 180.0)
+			if absf(rel) < 92.0:
+				var x := cx + rel * PX
+				draw_colored_polygon(PackedVector2Array([Vector2(x, 6), Vector2(x + 6, 14), Vector2(x, 22), Vector2(x - 6, 14)]), ACCENT)
+		draw_colored_polygon(PackedVector2Array([Vector2(cx - 6, size.y), Vector2(cx + 6, size.y), Vector2(cx, size.y - 8)]), ACCENT)
+
+class WindRose extends Control:
+	var hud
+	func _draw() -> void:
+		var s: Dictionary = hud.state
+		if s.is_empty(): return
+		var c := Vector2(size.x / 2.0, 48)
+		draw_arc(c, 44, 0, TAU, 48, Color(1, 1, 1, 0.3), 2.0)
+		var rel := deg_to_rad(s.wind.bearing() - s.heading)
+		var pts := PackedVector2Array([Vector2(0, -36), Vector2(9, -16), Vector2(3, -16), Vector2(3, 30), Vector2(-3, 30), Vector2(-3, -16), Vector2(-9, -16)])
+		for i in pts.size(): pts[i] = c + pts[i].rotated(rel)
+		draw_colored_polygon(pts, Color(0.62, 0.83, 1.0))
+		draw_circle(c, 4, Color.WHITE)
+		var font := get_theme_default_font()
+		var t := "Wind %.1f m/s" % s.wind.speed
+		var w := font.get_string_size(t, HORIZONTAL_ALIGNMENT_LEFT, -1, 12).x
+		draw_string(font, Vector2(c.x - w / 2.0, 114), t, HORIZONTAL_ALIGNMENT_LEFT, -1, 12, Color(0.75, 0.78, 0.75))
+
+class StanceIcon extends Control:
+	var hud
+	func _draw() -> void:
+		var s: Dictionary = hud.state
+		if s.is_empty(): return
+		var col := Color.WHITE; var w := 3.4
+		match s.player.stance:
+			"stand":
+				draw_circle(Vector2(20, 7), 5, col)
+				for seg in [[Vector2(20, 12), Vector2(20, 31)], [Vector2(20, 16), Vector2(11, 26)], [Vector2(20, 16), Vector2(29, 26)], [Vector2(20, 31), Vector2(13, 50)], [Vector2(20, 31), Vector2(27, 50)]]:
+					draw_line(seg[0], seg[1], col, w, true)
+			"crouch":
+				draw_circle(Vector2(17, 18), 5, col)
+				for seg in [[Vector2(18, 23), Vector2(22, 36)], [Vector2(19, 26), Vector2(30, 32)], [Vector2(22, 36), Vector2(31, 41)], [Vector2(31, 41), Vector2(29, 50)], [Vector2(22, 36), Vector2(13, 43)], [Vector2(13, 43), Vector2(15, 50)]]:
+					draw_line(seg[0], seg[1], col, w, true)
+			"prone":
+				draw_circle(Vector2(34, 40), 5, col)
+				draw_line(Vector2(29, 43), Vector2(10, 44), col, w, true); draw_line(Vector2(10, 44), Vector2(2, 46), col, w, true)
+				draw_line(Vector2(27, 43), Vector2(37, 48), col, w, true)
+
+class ScopeOverlay extends Control:
+	var mode := 0   # 0 = rifle scope, 1 = binoculars
+	var _bino_mat: ShaderMaterial
+	func _ready() -> void:
+		set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT); mouse_filter = Control.MOUSE_FILTER_IGNORE; visible = false
+	func _draw() -> void:
+		var c := size / 2.0
+		var r := size.y * 0.44
+		var black := Color(0, 0, 0)
+		if mode == 0:
+			# mask outside a circle with a thick ring polygon
+			_ring(c, r, maxf(size.x, size.y), black)
+			draw_arc(c, r, 0, TAU, 128, Color(0, 0, 0, 0.6), r * 0.04)
+			var thick := r * 0.022; var thin := maxf(1.2, r * 0.0035); var gap := r * 0.14
+			draw_line(Vector2(c.x - r, c.y), Vector2(c.x - gap, c.y), black, thick); draw_line(Vector2(c.x + gap, c.y), Vector2(c.x + r, c.y), black, thick)
+			draw_line(Vector2(c.x, c.y + gap), Vector2(c.x, c.y + r), black, thick); draw_line(Vector2(c.x, c.y - r), Vector2(c.x, c.y - gap), black, thick)
+			draw_line(Vector2(c.x - gap, c.y), Vector2(c.x + gap, c.y), black, thin); draw_line(Vector2(c.x, c.y - gap), Vector2(c.x, c.y + gap), black, thin)
+		else:
+			# smooth twin-circle mask drawn by a shader (replaces the old jagged scanline mask)
+			if _bino_mat == null:
+				_bino_mat = ShaderMaterial.new(); var sh := Shader.new()
+				sh.code = "shader_type canvas_item; uniform vec2 res = vec2(16.0, 9.0); void fragment(){ vec2 p = (UV - 0.5) * res / res.y; float r = 0.40; float d = min(length(p - vec2(-0.25, 0.0)), length(p - vec2(0.25, 0.0))); float edge = smoothstep(r - 0.035, r + 0.004, d); float vign = smoothstep(r * 0.4, r, d); float glint = smoothstep(r - 0.05, r - 0.015, d) * (1.0 - edge) * max(0.0, -p.y) * 0.6; vec2 a = abs(p); float br = step(abs(max(a.x, a.y) - 0.035), 0.0013) * step(0.02, min(a.x, a.y)); vec4 mask = vec4(0.01, 0.015, 0.03, max(edge, vign * 0.5)); mask = mix(mask, vec4(0.6, 0.75, 1.0, 0.25), glint); COLOR = mix(mask, vec4(0.95, 0.3, 0.15, 0.9), br * (1.0 - edge)); }"
+				_bino_mat.shader = sh; material = _bino_mat
+			_bino_mat.set_shader_parameter("res", size)
+			draw_rect(Rect2(Vector2.ZERO, size), Color.WHITE)
+			return
+			var r2 := size.y * 0.36
+			var pts := PackedVector2Array()
+			# draw black everywhere except two overlapping circles: build per-scanline rects
+			var step := 2.0
+			var y := 0.0
+			while y < size.y:
+				var spans := []
+				for cx in [c.x - r2 * 0.62, c.x + r2 * 0.62]:
+					var dy := y - c.y
+					if absf(dy) < r2:
+						var dx := sqrt(r2 * r2 - dy * dy); spans.append([cx - dx, cx + dx])
+				if spans.is_empty():
+					draw_rect(Rect2(0, y, size.x, step), black)
+				else:
+					var lo: float = spans[0][0]; var hi: float = spans[-1][1]
+					draw_rect(Rect2(0, y, lo, step), black); draw_rect(Rect2(hi, y, size.x - hi, step), black)
+				y += step
+	func _ring(c: Vector2, r_in: float, r_out: float, col: Color) -> void:
+		var n := 96
+		for i in n:
+			var a0 := TAU * i / n; var a1 := TAU * (i + 1) / n
+			draw_colored_polygon(PackedVector2Array([c + Vector2(cos(a0), sin(a0)) * r_in, c + Vector2(cos(a0), sin(a0)) * r_out,
+				c + Vector2(cos(a1), sin(a1)) * r_out, c + Vector2(cos(a1), sin(a1)) * r_in]), col)
+	func _process(_dt: float) -> void:
+		if visible: queue_redraw()
+
+class MapView extends Control:
+	var hud
+	var tex: Texture2D
+	var world_size := 2048.0
+	var zoom := 1.0                 # 1 = whole reserve, up to 8x
+	var center := Vector2.ZERO      # world XZ at the middle of the view
+	var _drag_from = null
+	var _dragged := false
+	func _ready() -> void:
+		mouse_filter = Control.MOUSE_FILTER_STOP; clip_contents = true
+	func _side() -> float: return minf(size.x, size.y)
+	func _mpp() -> float: return world_size / zoom / _side()      # metres per pixel
+	func _to_world(px: Vector2) -> Vector2: return center + (px - Vector2.ONE * _side() / 2.0) * _mpp()
+	func _to_px(x: float, z: float) -> Vector2: return (Vector2(x, z) - center) / _mpp() + Vector2.ONE * _side() / 2.0
+	func _clamp_center() -> void:
+		var half := world_size / zoom / 2.0
+		center = center.clamp(Vector2.ONE * (-world_size / 2.0 + half), Vector2.ONE * (world_size / 2.0 - half))
+	func _gui_input(e: InputEvent) -> void:
+		if e is InputEventMouseButton:
+			if e.pressed and (e.button_index == MOUSE_BUTTON_WHEEL_UP or e.button_index == MOUSE_BUTTON_WHEEL_DOWN):
+				var before := _to_world(e.position)
+				zoom = clampf(zoom * (1.25 if e.button_index == MOUSE_BUTTON_WHEEL_UP else 0.8), 1.0, 8.0)
+				center += before - _to_world(e.position); _clamp_center(); queue_redraw()
+			elif e.button_index == MOUSE_BUTTON_LEFT:
+				if e.pressed:
+					_drag_from = e.position; _dragged = false
+				else:
+					if not _dragged:
+						var w := _to_world(e.position); hud.waypoint_set.emit(Vector3(w.x, 0, w.y))
+					_drag_from = null
+			elif e.button_index == MOUSE_BUTTON_RIGHT and e.pressed: hud.waypoint_set.emit(null)
+		elif e is InputEventMouseMotion and _drag_from != null:
+			if e.position.distance_to(_drag_from) > 4.0: _dragged = true
+			if _dragged:
+				center -= e.relative * _mpp(); _clamp_center(); queue_redraw()
+	func centre_on(p: Vector3) -> void:
+		center = Vector2(p.x, p.z); _clamp_center()
+	func _draw() -> void:
+		var s: Dictionary = hud.state
+		if tex == null or s.is_empty(): return
+		var side := minf(size.x, size.y)
+		var tw := float(tex.get_width())
+		var view := world_size / zoom
+		var src := Rect2((center - Vector2.ONE * view / 2.0 + Vector2.ONE * world_size / 2.0) / world_size * tw, Vector2.ONE * view / world_size * tw)
+		draw_texture_rect_region(tex, Rect2(0, 0, side, side), src)
+		var font := get_theme_default_font()
+		var gstep := 100.0 if zoom >= 2.0 else 256.0
+		var g0 := _to_world(Vector2.ZERO); var g1 := _to_world(Vector2.ONE * side)
+		var gx := ceilf(g0.x / gstep) * gstep
+		while gx < g1.x:
+			var px := _to_px(gx, 0).x; draw_line(Vector2(px, 0), Vector2(px, side), Color(0, 0, 0, 0.18)); gx += gstep
+		var gz := ceilf(g0.y / gstep) * gstep
+		while gz < g1.y:
+			var pz := _to_px(0, gz).y; draw_line(Vector2(0, pz), Vector2(side, pz), Color(0, 0, 0, 0.18)); gz += gstep
+		if s.has("lodge"):
+			var l := _to_px(s.lodge.x, s.lodge.z)
+			draw_rect(Rect2(l - Vector2(5, 5), Vector2(10, 10)), Color(0.17, 0.11, 0.06)); draw_string(font, l + Vector2(8, 5), "Lodge", HORIZONTAL_ALIGNMENT_LEFT, -1, 13, ACCENT)
+		for h in Game.profile.harvests:
+			if h.has("x") and h.get("reserve", "cascade") == Reserve.id: draw_circle(_to_px(h.x, h.z), 4, Color(0.85, 0.33, 0.31))
+		for pt in s.get("points", []):
+			var q := _to_px(pt.pos.x, pt.pos.z)
+			if pt.kind == "camp":
+				draw_colored_polygon(PackedVector2Array([q + Vector2(0, -7), q + Vector2(7, 5), q + Vector2(-7, 5)]), Color(0.93, 0.87, 0.7))
+				draw_string(font, q + Vector2(9, 5), pt.name, HORIZONTAL_ALIGNMENT_LEFT, -1, 12, ACCENT)
+			elif pt.kind == "tower":
+				draw_rect(Rect2(q - Vector2(4, 4), Vector2(8, 8)), Color(0.95, 0.9, 0.75), false, 2.0)
+				if zoom >= 2.0: draw_string(font, q + Vector2(8, 4), pt.name, HORIZONTAL_ALIGNMENT_LEFT, -1, 11, Color(0.95, 0.9, 0.75))
+		for pl in Reserve.places():
+			var pq := Vector2(pl[1], pl[2]); var pp2 := _to_px(pq.x, pq.y)
+			if pp2.x > 0 and pp2.y > 0 and pp2.x < side and pp2.y < side:
+				var tw2 := font.get_string_size(pl[0], HORIZONTAL_ALIGNMENT_LEFT, -1, 13).x
+				draw_string_outline(font, pp2 - Vector2(tw2 / 2.0, 0), pl[0], HORIZONTAL_ALIGNMENT_LEFT, -1, 13, 4, Color(0, 0, 0, 0.7))
+				draw_string(font, pp2 - Vector2(tw2 / 2.0, 0), pl[0], HORIZONTAL_ALIGNMENT_LEFT, -1, 13, Color(0.93, 0.95, 0.9))
+		var hd = s.get("heard")
+		if hd != null and float(s.clock) - float(hd.at) < 0.25:
+			var hq := _to_px(hd.x, hd.z)
+			draw_arc(hq, 10, 0, TAU, 24, Color(0.5, 0.85, 1.0), 2.0); draw_circle(hq, 3, Color(0.5, 0.85, 1.0))
+			draw_string(font, hq + Vector2(13, 4), hd.text, HORIZONTAL_ALIGNMENT_LEFT, -1, 12, Color(0.7, 0.92, 1.0))
+		var tr = s.get("tracks")
+		if tr:
+			for i in tr.highlighted: draw_circle(_to_px(tr.pos[i].x, tr.pos[i].z), 2.0, Color(1.0, 0.6, 0.15))
+			for e in tr.read_log:
+				var lp := _to_px(e.x, e.z)
+				draw_polyline(PackedVector2Array([lp + Vector2(0, -6), lp + Vector2(6, 0), lp + Vector2(0, 6), lp + Vector2(-6, 0), lp + Vector2(0, -6)]), Color(1.0, 0.6, 0.15), 2.0)
+		for f in s.get("friends", []):          # other hunters in a multiplayer hunt
+			var fq := _to_px(f.x, f.z)
+			draw_circle(fq, 6, Color(1.0, 0.42, 0.08)); draw_arc(fq, 6, 0, TAU, 16, Color.BLACK, 1.5)
+			draw_string_outline(font, fq + Vector2(9, 5), f.name, HORIZONTAL_ALIGNMENT_LEFT, -1, 13, 4, Color(0, 0, 0, 0.7))
+			draw_string(font, fq + Vector2(9, 5), f.name, HORIZONTAL_ALIGNMENT_LEFT, -1, 13, Color(1.0, 0.75, 0.5))
+		var pp: Vector3 = s.player.global_position
+		if s.waypoint != null:
+			var w := _to_px(s.waypoint.x, s.waypoint.z)
+			draw_polyline(PackedVector2Array([w + Vector2(0, -9), w + Vector2(7, 0), w + Vector2(0, 9), w + Vector2(-7, 0), w + Vector2(0, -9)]), ACCENT, 3.0)
+			draw_string(font, w + Vector2(10, -8), "%d m" % int(Vector2(s.waypoint.x - pp.x, s.waypoint.z - pp.z).length()), HORIZONTAL_ALIGNMENT_LEFT, -1, 13)
+		var c := _to_px(pp.x, pp.z)
+		var a := deg_to_rad(s.heading)
+		var arrow := PackedVector2Array([Vector2(0, -11), Vector2(7, 8), Vector2(0, 4), Vector2(-7, 8)])
+		for i in arrow.size(): arrow[i] = c + arrow[i].rotated(a)
+		draw_colored_polygon(arrow, Color.WHITE); arrow.append(arrow[0]); draw_polyline(arrow, Color.BLACK, 2.0)
+		var bar := 100.0 if zoom >= 2.5 else 200.0
+		draw_rect(Rect2(10, side - 30, 150, 22), Color(0, 0, 0, 0.6))
+		draw_rect(Rect2(16, side - 18, bar / _mpp(), 3), Color.WHITE)
+		draw_string(font, Vector2(22 + bar / _mpp(), side - 13), "%d m" % int(bar), HORIZONTAL_ALIGNMENT_LEFT, -1, 12)
+		draw_rect(Rect2(side - 170, side - 120, 160, 110), Color(0, 0, 0, 0.6))
+		var ly := side - 100.0
+		for item in [["You", Color.WHITE], ["Waypoint", ACCENT], ["Your harvests", Color(0.85, 0.33, 0.31)], ["Tracks read / trail", Color(1.0, 0.6, 0.15)], ["Water", Color(0.2, 0.36, 0.44)]]:
+			draw_circle(Vector2(side - 156, ly - 4), 5, item[1]); draw_string(font, Vector2(side - 144, ly), item[0], HORIZONTAL_ALIGNMENT_LEFT, -1, 12); ly += 20
+		draw_string(font, Vector2(14, 22), "Wheel: zoom %.1fx  ·  drag: pan  ·  dark green = timber, pale = meadow, brown = trails, ▲ camp, □ tower" % zoom, HORIZONTAL_ALIGNMENT_LEFT, -1, 12, Color(1, 1, 1, 0.85))
+		draw_string(font, Vector2(side - 46, 26), "N ↑", HORIZONTAL_ALIGNMENT_LEFT, -1, 17)
+
+
+class BowSight extends Control:
+	var hud
+	func _ready() -> void:
+		set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT); mouse_filter = Control.MOUSE_FILTER_IGNORE; visible = false
+	func _draw() -> void:
+		var s: Dictionary = hud.state
+		if s.is_empty(): return
+		var c: Vector2 = s.get("aim_px", size / 2.0)
+		var pins: Array = s.get("pins", [])
+		var k := (size.y * 0.5) / tan(deg_to_rad(float(s.get("fov", 70.0))) * 0.5)
+		var font := get_theme_default_font()
+		var cols := [Color(0.35, 1.0, 0.35), Color(1.0, 0.9, 0.25), Color(1.0, 0.35, 0.25), Color(0.35, 1.0, 0.35)]
+		if pins.size() > 1:
+			draw_arc(c + Vector2(0, tan(pins[-1][1]) * k * 0.5), tan(pins[-1][1]) * k * 0.5 + 34.0, 0, TAU, 64, Color(0, 0, 0, 0.75), 5.0)
+		for i in pins.size():
+			var p := c + Vector2(0, tan(pins[i][1]) * k)
+			if pins.size() > 1:
+				draw_line(p + Vector2(4, 0), p + Vector2(30, 0), Color(0, 0, 0, 0.8), 2.0)
+				draw_circle(p, 3.2, cols[i % 4])
+				draw_string(font, p + Vector2(36, 4), "%d" % int(pins[i][0]), HORIZONTAL_ALIGNMENT_LEFT, -1, 11, Color(1, 1, 1, 0.7))
+			else:
+				draw_arc(p, 9.0, 0, TAU, 24, Color(1, 1, 1, 0.5), 1.5)

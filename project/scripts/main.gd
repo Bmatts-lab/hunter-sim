@@ -1,0 +1,611 @@
+extends Node3D
+## Hunter Sim main scene: menu → builds the chosen reserve → runs the hunt
+## (player, weapons, animals, wind, weather, HUD, lodge and camps, harvests).
+
+const TrackScript := preload("res://scripts/tracks.gd")
+const WorldScript := preload("res://scripts/world.gd")
+
+var world
+var player: Hunter
+var weapons: WeaponSystem
+var animals: AnimalManager
+var wind: Wind
+var sfx: SoundFX
+var hud: HUD
+var ht := HeadTrack.new()
+var started := false
+var playing := false
+var harvesting = null
+var waypoint = null
+var start_pos := Vector3.ZERO
+var bino_range := 0
+var bino_t := 0.0
+var bino_id := ""
+var effects := []
+var autotest := false
+var water_near := 0.0
+var water_t := 0.0
+var msg_cool := 0.0
+var heard = null          # last animal call the hunter heard: {text, x, z, at}
+var near_point = null     # lodge / camp / tower within reach
+var point_t := 0.0
+var track_near := -1
+var track_t := 0.0
+var net: Net                # co-op multiplayer
+var joined := false         # (joined player) the host's animals have arrived
+var day_minutes_override := 0.0
+var _host_after_build := false
+
+func _ready() -> void:
+	sfx = SoundFX.new(); add_child(sfx)
+	net = Net.new(); net.name = "Net"; net.m = self; add_child(net)
+	hud = HUD.new(); add_child(hud)
+	hud.attach_net(net)
+	hud.mp_host.connect(request_host)
+	hud.mp_join.connect(request_join)
+	hud.mp_leave.connect(leave_multiplayer)
+	hud.chat_sent.connect(func(t): net.send_chat(t))
+	hud.start_pressed.connect(_on_start)
+	hud.travel.connect(_travel)
+	hud.harvest_closed.connect(_on_harvest_closed)
+	hud.waypoint_set.connect(func(p): waypoint = p)
+	hud.time_pick.connect(_on_time_pick)
+	hud.settings_changed.connect(_on_settings)
+	hud.lodge_changed.connect(_apply_gear)
+	hud.lodge_closed.connect(func(): if started and hud.lodge_in_world: _resume())
+	hud.rest_until.connect(_rest)
+	hud.fast_travel.connect(_fast_travel)
+	_on_settings()
+	autotest = Game.testing
+	if autotest: _run_autotest()
+	elif Game.pending_join != "":
+		var a := Game.pending_join; Game.pending_join = ""
+		request_join.call_deferred(a)
+	elif Game.auto_start:
+		Game.auto_start = false
+		_on_start.call_deferred()
+
+func _on_settings() -> void:
+	if weapons: weapons.base_fov = Game.settings.fov
+	if Game.settings.head_tracking:
+		if not ht.bound or ht.port != int(Game.settings.ht_port): ht.start(int(Game.settings.ht_port))
+	else: ht.stop()
+
+func _on_start() -> void:
+	if not started:
+		hud.loading.text = "Travelling to %s…" % Reserve.cfg.name
+		hud.start_btn.disabled = true
+		await get_tree().process_frame; await get_tree().process_frame
+		await _build()
+		started = true
+		hud.start_btn.disabled = false
+		hud.loading.text = ""
+		if _host_after_build: _host_after_build = false; net.host()
+		if net.is_client(): _arrive_as_guest()
+	_resume()
+
+## Start (or switch to) another reserve: the scene reloads and goes straight in.
+func _travel(id: String) -> void:
+	if id == Reserve.id and not started:
+		_on_start(); return
+	if net.active:
+		hud.show_toast("You are in a multiplayer hunt. Leave it first (Esc > Multiplayer > Leave) to travel to another reserve.", 6.0); return
+	Game.settings.reserve = id; Game.save_settings(); Game.save_profile()
+	Reserve.select(id)
+	Game.auto_start = true
+	Input.mouse_mode = Input.MOUSE_MODE_VISIBLE
+	get_tree().reload_current_scene()
+
+func _build() -> void:
+	Game.top_up_starter_ammo()
+	world = WorldScript.new(); add_child(world)
+	world.progress.connect(func(t): hud.loading.text = "%s  ·  %s…" % [Reserve.cfg.name, t])
+	await world.build(Game.settings.quality)
+	world.time_of_day = float(Game.settings.start_hour)
+	world.update_sun(1.0)
+	hud.loading.text = "%s  ·  Releasing the game…" % Reserve.cfg.name
+	await get_tree().process_frame
+	player = Hunter.new(); player.world = world; add_child(player)
+	world.bodies_near = _bodies_near
+	start_pos = world.structures.spawn_pos
+	player.spawn(start_pos, world.structures.spawn_yaw)
+	world.terrain.set_camera(player.camera)
+	world.grass.target = player.camera
+	player.footstep.connect(func(l, w): sfx.footstep(l, w, world.density_at(player.global_position.x, player.global_position.z)))
+	wind = Wind.new()
+	animals = AnimalManager.new(); add_child(animals)
+	await animals.setup(world)
+	animals.net = net
+	animals.puppets = net.is_client()
+	if net.active or _host_after_build: RemoteHunter.warm_up()
+	if not animals.puppets: animals.populate(player.global_position)
+	var tr := TrackScript.new(); add_child(tr); tr.setup(world); animals.tracks = tr
+	for d in animals.deer:
+		if d.global_position.distance_to(player.global_position) < 450.0: tr.seed_trail(d)
+	animals.snort.connect(func(d): if d.global_position.distance_to(player.global_position) < 260.0: sfx.alarm(d.sp.base, d.global_position))
+	animals.hooves.connect(func(d): if d.global_position.distance_to(player.global_position) < 160.0: sfx.flee_steps(d.sp.base, d.global_position))
+	animals.spooked.connect(_on_spooked)
+	animals.called.connect(_on_called)
+	animals.floated.connect(_on_floated)
+	weapons = WeaponSystem.new()
+	weapons.player = player; weapons.world = world; weapons.animals = animals; weapons.audio = sfx
+	player.camera.add_child(weapons)
+	weapons.fired.connect(func(o, loud):
+		if not net.is_client(): animals.on_gunshot(o, loud)
+		if net.active: net.send_shot(o, loud))
+	weapons.hit.connect(_on_hit)
+	weapons.used.connect(_on_used)
+	weapons.changed.connect(func(): hud.set_hotbar(weapons.items, weapons.index))
+	_apply_gear()
+	hud.map_view.tex = ImageTexture.create_from_image(Game.load_image(Reserve.dir() + "map.png"))
+	weapons.device.map_tex = hud.map_view.tex; weapons.device.audio = sfx
+	for f in world.structures.fires: sfx.fire_at(f)
+
+## Gear the hunter owns takes effect; the belt is rebuilt after shopping or a loadout change.
+func _apply_gear() -> void:
+	if player == null: return
+	player.vis_mul = 0.6 if Game.owns("ghillie") else (0.8 if Game.owns("camo_forest") else 1.0)
+	player.noise_mul = 0.72 if Game.owns("boots_soft") else 1.0
+	weapons.steady = 0.6 if Game.owns("sticks") else 1.0
+	weapons.rebuild()
+	hud.set_hotbar(weapons.items, weapons.index)
+
+func _resume() -> void:
+	playing = true
+	hud.show_menu(false, true)
+	hud.show_hud(true)
+	if not autotest: Input.mouse_mode = Input.MOUSE_MODE_CAPTURED
+
+func _pause() -> void:
+	playing = false
+	Input.mouse_mode = Input.MOUSE_MODE_VISIBLE
+	hud.show_menu(true, true)
+
+# ------------------------------------------------------------------ input
+func _unhandled_input(e: InputEvent) -> void:
+	if not started: return
+	if hud.lodge.visible:
+		if e.is_action_pressed("pause"): hud.close_lodge()
+		return
+	if e is InputEventMouseMotion and playing and Input.mouse_mode == Input.MOUSE_MODE_CAPTURED:
+		player.look(e.relative, weapons.zoom_factor)
+	elif e is InputEventMouseButton and e.pressed and playing and weapons.current.kind == "device":
+		if e.button_index == MOUSE_BUTTON_LEFT: weapons.device.next_page()
+		elif e.button_index == MOUSE_BUTTON_WHEEL_UP: weapons.device.zoom(1.0)
+		elif e.button_index == MOUSE_BUTTON_WHEEL_DOWN: weapons.device.zoom(-1.0)
+	elif e is InputEventMouseButton and e.pressed and playing:
+		var dz := 0.5 if e.button_index == MOUSE_BUTTON_WHEEL_UP else (-0.5 if e.button_index == MOUSE_BUTTON_WHEEL_DOWN else 0.0)
+		if dz != 0.0 and weapons.aiming:
+			if weapons.current.kind == "binoculars":
+				var br: Array = weapons.bino_range(); weapons.current.zoom = clampf(weapons.current.zoom + dz, br[0], br[1])
+			else:
+				var sr: Array = weapons.scope_range(); weapons.scope_zoom = clampf(weapons.scope_zoom + dz, sr[0], sr[1])
+	elif e.is_action_pressed("chat") and net.active and not hud.chat_open:
+		hud.open_chat(); get_viewport().set_input_as_handled()
+	elif e.is_action_pressed("pause"):
+		if hud.device.visible: _toggle_device()
+		elif harvesting == null:
+			if playing: _pause()
+			else: _resume()
+	elif e.is_action_pressed("device") or e.is_action_pressed("device_alt"):
+		if harvesting == null and (playing or hud.device.visible): _toggle_device()
+	elif playing:
+		if e.is_action_pressed("crouch"): player.set_stance("stand" if player.stance == "crouch" else "crouch")
+		elif e.is_action_pressed("prone"):
+			if player.perch == null: player.set_stance("stand" if player.stance == "prone" else "prone")
+		elif e.is_action_pressed("flashlight"): player.flashlight.visible = not player.flashlight.visible
+		elif e.is_action_pressed("interact"): _interact()
+		else:
+			for i in 8:
+				if e.is_action_pressed("slot_%d" % (i + 1)):
+					weapons.select(i); hud.set_hotbar(weapons.items, weapons.index)
+
+func _toggle_device() -> void:
+	var open := hud.toggle_device()
+	playing = not open
+	if not autotest: Input.mouse_mode = Input.MOUSE_MODE_VISIBLE if open else Input.MOUSE_MODE_CAPTURED
+
+# ------------------------------------------------------------------ frame
+var prof := {}                  # per-system script time (us), read by the test's performance report
+func _p(key: String, t0: int) -> int:
+	var t := Time.get_ticks_usec(); prof[key] = prof.get(key, 0) + t - t0; return t
+
+func _process(dt: float) -> void:
+	if not started:
+		if hud.ht_status and hud.menu_settings.visible: _ht_status(dt)
+		return
+	dt = minf(dt, 0.05)
+	var sim := playing or hud.device.visible or harvesting != null or net.active
+	if Game.settings.head_tracking:
+		ht.poll(dt, bool(Game.settings.ht_inv_yaw), bool(Game.settings.ht_inv_pitch))
+		var k: float = 1.0 - weapons.aim_blend       # eyes return to the sights when you aim
+		player.head_rot = ht.rot * k; player.head_lean = ht.lean * k
+	else:
+		player.head_rot = Vector3.ZERO; player.head_lean = Vector3.ZERO
+	if hud.menu.visible and hud.menu_settings.visible: _ht_status(0.0)
+	if sim:
+		var hrs := dt * 24.0 / ((day_minutes_override if day_minutes_override > 0.0 else float(Game.settings.day_minutes)) * 60.0)
+		world.time_of_day = fmod(world.time_of_day + hrs, 24.0)
+		animals.tracks.clock += hrs
+		wind.update(dt)
+		var _t := Time.get_ticks_usec()
+		world.update_sun(dt, wind)
+		_t = _p("sun+sky", _t)
+		world.structures.update(dt, world.daylight)
+		_t = _p("structures", _t)
+		world.grass.set_wind(Vector2(wind.dir.x, wind.dir.z), clampf(wind.speed / 5.0, 0.15, 1.4))
+		player.enabled = playing and not hud.chat_open
+		player.tick(dt)
+		_t = _p("player", _t)
+		weapons.update(dt, playing and not hud.chat_open)
+		_t = _p("weapons", _t)
+		animals.update(dt, player, wind, net.remote_hunters() if net.is_host else [])
+		_t = _p("animals", _t)
+		water_t -= dt
+		if water_t < 0.0: water_t = 0.5; water_near = _water_near()
+		sfx.update(dt, wind.speed, world.daylight, player.global_position, world.time_of_day, water_near)
+		_t = _p("sound+water", _t)
+		world.water_mat.set_shader_parameter("wind", clampf(wind.speed / 8.0, 0.1, 1.0))
+		msg_cool -= dt
+	net.tick(dt)
+	_update_effects(dt)
+	var prompt := ""
+	if playing:
+		var c = animals.nearest_carcass(player.global_position, 3.2)
+		point_t -= dt
+		if point_t < 0.0: point_t = 0.2; near_point = _point_near()
+		if player.perch != null: prompt = "[E]  Climb down"
+		elif c: prompt = "[E]  Harvest " + c.sp.name
+		elif near_point != null:
+			prompt = "[E]  Climb the tower" if near_point.kind == "tower" else ("[E]  Enter the lodge" if near_point.kind == "lodge" else "[E]  Use the camp")
+		else:
+			track_t -= dt
+			if track_t < 0.0: track_t = 0.25; track_near = animals.tracks.nearest(player.global_position, 3.0)
+			if track_near >= 0: prompt = "[E]  Read tracks"
+	if weapons.current.kind == "binoculars" and weapons.aim_blend > 0.9:
+		bino_t -= dt
+		if bino_t < 0.0: bino_t = 0.2; bino_range = _range_to_target()
+	var cam := player.camera
+	var aim_px: Vector2 = get_viewport().get_visible_rect().size / 2.0
+	if player.head_rot.length_squared() > 1e-6:
+		var ahead := cam.global_position - weapons.global_transform.basis.z * 60.0
+		aim_px = cam.unproject_position(ahead) if not cam.is_position_behind(ahead) else Vector2(-100, -100)
+	var status := []
+	if player.scent_t > 0.0: status.append("Scent masked  %d:%02d" % [int(player.scent_t) / 60, int(player.scent_t) % 60])
+	if player.perch != null: status.append("In the tower: harder to see and smell")
+	if Game.settings.head_tracking and not ht.receiving(): status.append("Head tracking: waiting for OpenTrack")
+	hud.state = {"heading": player.heading_deg(), "wind": wind, "time": world.time_of_day, "player": player, "weapons": weapons,
+		"cash": Game.profile.cash, "prompt": prompt, "waypoint": waypoint, "bino_range": bino_range, "bino_id": bino_id, "lodge": start_pos,
+		"tracks": animals.tracks, "heard": heard, "clock": animals.tracks.clock, "aim_px": aim_px, "pins": weapons.pins(), "fov": cam.fov,
+		"status": "\n".join(status), "points": world.structures.points, "weather": world.weather_text(), "friends": _friends()}
+	var dev = weapons.device
+	var hold: bool = weapons.current.kind == "device"
+	if dev.visible != hold: dev.set_held(hold)
+	if hold:
+		dev.state = hud.state
+		dev.update(dt, playing and Input.is_action_pressed("aim"), sin(player.head_bob) * 0.008 if player.moving else 0.0)
+
+var _ht_t := 0.0
+func _ht_status(dt: float) -> void:
+	if not started and Game.settings.head_tracking: ht.poll(maxf(dt, 0.016), false, false)
+	_ht_t -= maxf(dt, 0.016)
+	if _ht_t > 0.0: return
+	_ht_t = 0.3
+	if not Game.settings.head_tracking: hud.ht_status.text = "In OpenTrack choose Output: \"UDP over network\", address 127.0.0.1, port 4242."
+	elif not ht.bound: hud.ht_status.text = "Head tracking: could not open UDP port %d (is another program using it?)" % int(Game.settings.ht_port)
+	elif ht.receiving(): hud.ht_status.text = "Head tracking: receiving  ·  turn %+.0f°  nod %+.0f°" % [rad_to_deg(-ht.rot.y), rad_to_deg(ht.rot.x)]
+	else: hud.ht_status.text = "Head tracking: listening on port %d, no data yet. Press Start in OpenTrack." % int(Game.settings.ht_port)
+
+func _point_near():
+	var p := player.global_position
+	for pt in world.structures.points:
+		if Vector2(pt.pos.x - p.x, pt.pos.z - p.z).length() < pt.radius: return pt
+	return null
+
+## 0..1: how close the hunter stands to a shore.
+func _water_near() -> float:
+	var p := player.global_position
+	if player.perch != null: return 0.0
+	for r in [3.0, 8.0, 15.0, 24.0, 36.0]:
+		for k in 10:
+			var a := k * TAU / 10.0
+			if world.height_at(p.x + sin(a) * r, p.z + cos(a) * r) < world.WATER_LEVEL - 0.1: return 1.0 - r / 45.0
+	return 0.0
+
+func _bearing_name(to: Vector3) -> String:
+	var d := to - player.global_position
+	var b := fposmod(rad_to_deg(atan2(d.x, -d.z)), 360.0)
+	return ["north", "north-east", "east", "south-east", "south", "south-west", "west", "north-west"][int(round(b / 45.0)) % 8]
+
+## Tell the hunter why an animal bolted, so the mistake can be fixed next time.
+## An animal died in the water: tell whoever shot it that the carcass floats and will drift ashore.
+func _on_floated(a) -> void:
+	var mine: bool = not net.active or a.shooter == net.my_id or a.shooter == 0
+	if not mine and a.global_position.distance_to(player.global_position) > 200.0: return
+	hud.show_toast("Your %s died in the water. It's floating and will drift to the nearest shallows - wade out to it there." % a.sp.name if mine else "A %s died in the water and is drifting ashore." % a.sp.name, 7.0)
+
+func _on_spooked(a, cause: String) -> void:
+	var dist: float = a.global_position.distance_to(player.global_position)
+	if cause == "shot" or dist > 320.0 or msg_cool > 0.0: return
+	msg_cool = 5.0
+	var why: String = {"scent": "caught your scent on the wind", "sight": "saw you", "sound": "heard you"}.get(cause, "sensed you")
+	var tip: String = {"scent": "Approach with the wind in your face.", "sight": "Stay low, use cover, and move while its head is down.", "sound": "Slow down: walk or crouch when you are close."}.get(cause, "")
+	hud.show_toast("%s spooked: it %s  (%d m, %s)\n%s" % [a.sp.name, why, int(dist), _bearing_name(a.global_position), tip], 7.0)
+
+func _on_called(a, kind: String) -> void:
+	var dist: float = a.global_position.distance_to(player.global_position)
+	var reach: float = {"bugle": 900.0, "mew": 300.0, "bleat": 170.0, "gobble": 450.0}[kind]
+	if dist > reach: return
+	sfx.animal_call(kind, a.global_position)
+	var what: String = {"bugle": "Elk bugle", "mew": "Elk cow call", "bleat": "Deer bleat", "gobble": "Turkey gobble"}[kind]
+	heard = {"text": what, "x": a.global_position.x, "z": a.global_position.z, "at": animals.tracks.clock}
+	if msg_cool <= 0.0:
+		msg_cool = 20.0
+		hud.show_toast("%s heard to the %s" % [what, _bearing_name(a.global_position)], 4.0)
+
+## A game call was blown or the scent spray used.
+func _on_used(id: String) -> void:
+	if id == "scent_spray":
+		Game.profile.uses[id] = Game.uses(id) - 1
+		Game.save_profile()
+		player.scent_t = 300.0
+		sfx.spray()
+		hud.show_toast("Scent eliminator applied: your scent carries a third as far for 5 minutes", 4.0)
+		if Game.uses(id) <= 0: _apply_gear()
+		return
+	sfx.blow_call(id)
+	player.call_noise = 0.7
+	if net.is_client():
+		net.send_call(id, player.global_position)
+		hud.show_toast("You call. Stay still, watch downwind, and give it a few minutes.", 4.0); return
+	var n: int = animals.on_call(id, player.global_position)
+	hud.show_toast("You call. Stay still, watch downwind, and give it a few minutes." if n > 0 else "You call. Nothing nearby seems to answer.", 4.0)
+
+func _range_to_target() -> int:
+	var o := player.camera.global_position; var d := -player.camera.global_transform.basis.z
+	bino_id = ""
+	# identify the animal nearest the centre of view (slightly forgiving so deer at range are easy to tag)
+	var best = null; var best_score := 0.012
+	for a in animals.deer:
+		var to: Vector3 = a.global_position + Vector3(0, 0.8, 0) - o
+		var dist := to.length()
+		if dist > 900.0 or dist < 1.0: continue
+		var score := d.angle_to(to) - 1.2 / dist
+		if score < best_score and not world.terrain_blocks_sight(o, a.global_position + Vector3(0, 0.8, 0)):
+			best = a; best_score = score
+	if best:
+		var act: String = {"graze": "Feeding", "alert": "Alert", "flee": "Fleeing", "wounded": "Wounded", "dead": "Dead"}.get(best.state, "")
+		if best.bedded or best.resting: act = "Bedded"
+		elif best.lure != null: act = "Coming to the call"
+		bino_id = "%s · %s%s · %s" % [best.sp.name, best.sex_name, (" · %d pts" % best.points) if best.points > 0 else "", act]
+		return int(o.distance_to(best.global_position))
+	var s := 2.0
+	while s < 1600.0:
+		var q := o + d * s
+		if q.y < world.height_at(q.x, q.z): return int(s)
+		s += 2.0
+	return 0
+
+# ------------------------------------------------------------------ shooting
+func _on_hit(h: Dictionary) -> void:
+	if h.kind == "animal":
+		var a = h.animal
+		a.shots_taken += 1
+		a.set_meta("weapon", h.weapon)
+		if a.first_hit_dist < 0.0: a.first_hit_dist = h.dist; a.hit_pos = a.global_position
+		if a.shooter == 0: a.shooter = net.my_id
+		if net.is_client(): net.send_hit(a.nid, h.zones, h.energy, player.global_position, h.cut)
+		else: a.apply_hit(h.zones, h.energy, player.global_position, h.cut)
+		for i in 3: animals.drop_blood(h.point, 0.03)
+		hud.hit_marker()
+	elif not h.get("arrow", false):
+		var col := Color(0.45, 0.4, 0.32)
+		if h.kind == "tree" or h.kind == "wood": col = Color(0.35, 0.27, 0.19)
+		elif h.kind == "rock": col = Color(0.62, 0.62, 0.6)
+		_dust(h.point, col)
+
+func _dust(p: Vector3, col: Color) -> void:
+	var ps := CPUParticles3D.new()
+	ps.one_shot = true; ps.amount = 24; ps.lifetime = 1.2; ps.explosiveness = 0.95
+	ps.direction = Vector3.UP; ps.spread = 50.0; ps.initial_velocity_min = 1.0; ps.initial_velocity_max = 3.5
+	ps.gravity = Vector3(0, -3, 0); ps.scale_amount_min = 0.6; ps.scale_amount_max = 1.4
+	var m := SphereMesh.new(); m.radius = 0.06; m.height = 0.12
+	var mat := StandardMaterial3D.new(); mat.albedo_color = col; mat.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
+	mat.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA; m.material = mat
+	ps.mesh = m
+	var grad := Gradient.new(); grad.set_color(0, col); grad.set_color(1, Color(col, 0.0)); ps.color_ramp = grad
+	add_child(ps); ps.global_position = p; ps.emitting = true
+	effects.append({"node": ps, "t": 2.0})
+
+func _update_effects(dt: float) -> void:
+	for i in range(effects.size() - 1, -1, -1):
+		effects[i].t -= dt
+		if effects[i].t <= 0.0: effects[i].node.queue_free(); effects.remove_at(i)
+
+# ------------------------------------------------------------------ interaction
+func _interact() -> void:
+	if player.perch != null:
+		player.climb_down(); sfx.ui_click(); hud.show_toast("", 0.0); return
+	if animals.nearest_carcass(player.global_position, 3.2): _try_harvest(); return
+	var pt = _point_near()
+	if pt != null:
+		if pt.kind == "tower":
+			player.climb({"pos": pt.top, "base": pt.base}); sfx.ui_click()
+			hud.show_toast("%s: animals see and smell you less up here. Press E to climb down." % pt.name, 5.0)
+		else: _open_lodge(pt)
+		return
+	var i: int = animals.tracks.nearest(player.global_position, 3.0)
+	if i >= 0: _read_tracks(i)
+
+func _open_lodge(pt: Dictionary) -> void:
+	playing = false
+	if not autotest: Input.mouse_mode = Input.MOUSE_MODE_VISIBLE
+	hud.open_lodge(true, pt.name, world.structures.points)
+
+## Sleep at the lodge or a camp until the given hour.
+func _rest(hour: float) -> void:
+	if net.is_client():
+		hud.show_toast("In a multiplayer hunt only the host can rest and move the clock on.", 5.0); return
+	var d := fposmod(hour - world.time_of_day, 24.0)
+	world.time_of_day = hour
+	animals.tracks.clock += d
+	world.update_sun(1.0, wind)
+	for a in animals.deer:
+		if not a.dead and a.state != "wounded": a.awareness = 0.0; a.set_state("graze", 2.0)
+	hud.show_toast("You rest. It is now %02d:%02d  ·  %s" % [int(hour), int(fmod(hour, 1.0) * 60.0), world.weather_text()], 5.0)
+	if net.active:
+		for id in net.peers:
+			if net.peers[id].ready: net._world.rpc_id(id, net.world_state())
+		net.notice_all("%s rested at camp. It is now %02d:%02d." % [net.my_name(), int(hour), int(fmod(hour, 1.0) * 60.0)])
+
+func _fast_travel(pt: Dictionary) -> void:
+	if pt.kind == "lodge": player.spawn(start_pos, world.structures.spawn_yaw)
+	else: player.spawn(pt.spawn, pt.yaw)
+	world.time_of_day = fmod(world.time_of_day + 0.5, 24.0); animals.tracks.clock += 0.5
+	hud.show_toast("You hike to %s" % pt.name, 4.0)
+
+func _read_tracks(i: int) -> void:
+	hud.show_toast(animals.tracks.inspect(i, world.time_of_day), 9.0)
+	sfx.ui_click()
+
+func _on_time_pick(h: float) -> void:
+	if net.is_client(): return
+	if world != null:
+		world.time_of_day = h; world.update_sun(1.0)
+
+# ------------------------------------------------------------------ harvest
+func _try_harvest() -> void:
+	var a = animals.nearest_carcass(player.global_position, 3.2)
+	if a == null: return
+	if net.active and a.shooter != 0 and a.shooter != net.my_id:
+		hud.show_toast("%s shot this %s: it is theirs to harvest." % [net.peer_name(a.shooter), a.sp.name], 4.0); return
+	harvesting = a
+	playing = false
+	if not autotest: Input.mouse_mode = Input.MOUSE_MODE_VISIBLE
+	var organs := []
+	for w in a.wounds: if not organs.has(w): organs.append(w)
+	var vital := organs.any(func(o): return o in ["Heart", "Lungs", "Brain", "Spine", "Neck"])
+	var clean: bool = vital and a.shots_taken <= 1
+	var pay: float = a.sp.base_pay + a.trophy_score * 6.0
+	var notes := []
+	var wid: String = a.get_meta("weapon", "rifle243")
+	var wdef: Dictionary = Catalog.WEAPONS.get(wid, Catalog.WEAPONS["rifle243"])
+	if clean: pay *= 1.25; notes.append("Clean one-shot kill +25%")
+	if wdef.kind == "bow": pay *= 1.2; notes.append("Archery harvest +20%")
+	elif wdef.kind == "handgun": pay *= 1.1; notes.append("Handgun harvest +10%")
+	if organs.has("Stomach"): pay *= 0.85; notes.append("Gut shot, meat damage −15%")
+	if a.shots_taken > 2: pay *= 0.9; notes.append("Multiple shots −10%")
+	a.set_meta("pay", int(round(pay)))
+	var tracked := 0.0
+	if a.hit_pos != null and a.death_pos != null: tracked = a.hit_pos.distance_to(a.death_pos)
+	hud.show_harvest({
+		"species": a.sp.name, "sex": a.sex_name, "weight": a.weight_kg,
+		"score_text": ("%s · %d pts" % [str(a.trophy_score), a.points]) if a.points > 0 else str(a.trophy_score),
+		"distance": maxf(a.first_hit_dist, 0.0), "shots": maxi(a.shots_taken, 1), "tracked": tracked,
+		"organs": ", ".join(organs) if organs.size() else "Unknown", "pay": int(round(pay)), "weapon": wdef.name,
+		"notes": " · ".join(notes) if notes.size() else "Standard payout"})
+
+func _on_harvest_closed() -> void:
+	var a = harvesting
+	if a == null: return
+	var pay: int = a.get_meta("pay")
+	Game.profile.cash = int(Game.profile.cash) + pay
+	var organs := []
+	for w in a.wounds: if not organs.has(w): organs.append(w)
+	Game.profile.harvests.append({"species": a.sp.name, "sex": a.sex_name, "weight": a.weight_kg, "score": a.trophy_score,
+		"distance": maxf(a.first_hit_dist, 0.0), "pay": pay, "organs": organs, "date": Time.get_unix_time_from_system(),
+		"x": a.global_position.x, "z": a.global_position.z, "reserve": Reserve.id, "weapon": a.get_meta("weapon", "rifle243")})
+	Game.save_profile()
+	if net.active: net.send_harvested(a.nid)
+	if is_instance_valid(a) and animals.deer.has(a): animals.remove(a)
+	harvesting = null
+	sfx.cash()
+	hud.show_toast("Harvest recorded · +$%d" % pay)
+	_resume()
+
+# ------------------------------------------------------------------ multiplayer
+func request_host() -> void:
+	if net.active: return
+	Game.save_settings()
+	if started:
+		net.host(); return
+	if hud.picked_reserve != Reserve.id:
+		Reserve.select(hud.picked_reserve); Game.settings.reserve = hud.picked_reserve; Game.save_settings()
+	_host_after_build = true
+	_on_start()
+
+func request_join(address: String) -> void:
+	if net.active: return
+	Game.settings.mp_address = address; Game.save_settings()
+	if started:       # leave the solo hunt first: start fresh and join from the menu
+		Game.pending_join = address; Game.save_profile()
+		get_tree().reload_current_scene(); return
+	net.join(address)
+
+## Joined player: the host told us where to go.
+func join_world(reserve_id: String, ws: Dictionary) -> void:
+	if reserve_id != Reserve.id: Reserve.select(reserve_id)
+	hud.picked_reserve = reserve_id
+	_pending_world = ws
+	await _on_start()
+
+var _pending_world := {}
+func _arrive_as_guest() -> void:
+	if not _pending_world.is_empty(): net.apply_world(_pending_world)
+	world.update_sun(1.0, wind)
+	# stand a few steps aside from the host at the lodge
+	var side := Vector3(cos(world.structures.spawn_yaw), 0, -sin(world.structures.spawn_yaw))
+	player.spawn(start_pos + side * (2.5 + (net.my_id % 5) * 1.5), world.structures.spawn_yaw)
+	hud.loading.text = "Waiting for the animals…"
+	net._in_world.rpc_id(1)
+
+func on_joined() -> void:
+	joined = true
+	hud.loading.text = ""
+	hud.show_toast("You joined %s's hunt. Press T to chat." % net.peer_name(1), 6.0)
+
+func on_host_left() -> void:
+	hud.show_toast("The host ended the hunt. Returning to the menu…", 5.0)
+	await get_tree().create_timer(4.0).timeout
+	Input.mouse_mode = Input.MOUSE_MODE_VISIBLE
+	get_tree().reload_current_scene()
+
+func leave_multiplayer() -> void:
+	if not net.active: return
+	var was_client := net.is_client()
+	net.leave()
+	if was_client:      # the animals were the host's: start over on our own
+		Input.mouse_mode = Input.MOUSE_MODE_VISIBLE
+		get_tree().reload_current_scene()
+
+## Another hunter's shot, heard from where it was fired.
+func remote_gunshot(origin: Vector3) -> void:
+	if player == null: return
+	var d := origin.distance_to(player.global_position)
+	sfx.play_at("gunshot", origin, 0.0, 5000.0, d / 340.0, 60.0, randf_range(0.97, 1.03))
+
+func _friends() -> Array:
+	var out := []
+	for h in net.remote_hunters(): out.append({"name": h.pname, "x": h.global_position.x, "z": h.global_position.z})
+	return out
+
+func _run_autotest() -> void:
+	var t: Node = load("res://scripts/autotest.gd").new()
+	t.m = self; add_child(t); t.run()
+
+## Circles [x, z, r] of the animals (alive or dead) and other hunters within `reach` of p, for the hunter's collisions.
+func _bodies_near(p: Vector3, reach: float) -> Array:
+	var out := []
+	if animals:
+		for a in animals.deer:
+			var ap: Vector3 = a.global_position
+			if absf(ap.x - p.x) > reach + 2.0 or absf(ap.z - p.z) > reach + 2.0: continue
+			var f := Vector3(sin(a.heading), 0.0, cos(a.heading))
+			for off in [0.0, a.body_front, -a.body_back]:
+				var q: Vector3 = ap + f * off
+				out.append([q.x, q.z, a.body_r])
+	if net:
+		for h in net.remote_hunters():
+			var hp: Vector3 = h.global_position
+			if absf(hp.x - p.x) < reach and absf(hp.z - p.z) < reach: out.append([hp.x, hp.z, 0.3])
+	return out

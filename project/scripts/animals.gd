@@ -1,0 +1,1111 @@
+extends Node3D
+class_name AnimalManager
+## Spawns and runs the reserve's game animals (black-tailed deer, Roosevelt elk, black bear):
+## animated models, senses (sight/hearing/scent vs wind), herd behaviour, calls,
+## skeleton-driven hit zones, blood-loss wounds and blood trails.
+
+signal snort(animal)            # alarm call
+signal hooves(animal)           # crashing away through cover
+signal spooked(animal, cause)   # cause: "scent", "sight", "sound", "shot"
+signal called(animal, kind)     # contact calls made by undisturbed animals
+signal floated(animal)          # died in water: the carcass floats and drifts ashore
+
+const DOE_SCENE := preload("res://assets/sketchfab/doe.glb")
+const ELK_SCENE := preload("res://assets/sketchfab/elk.glb")
+const BEAR_SCENE := preload("res://assets/sketchfab/bear.glb")
+const TURKEY_SCENE := preload("res://assets/sketchfab/turkey.glb")
+const TURKEY_WALK := "Turkey Armature|Turkey Walking Feathers Down"
+const TURKEY_STRUT := "Turkey Armature|Turkey Walking Feathers Spread"
+## "base" picks the model, animations and voice; variants differ in size, coat, senses and value.
+const SPECIES := {
+	"deer": {"key": "deer", "base": "deer", "name": "Black-tailed Deer", "male": "Buck", "female": "Doe", "base_pay": 260, "head": "RigHead_00", "tough": 1.0,
+		"weight_m": [55.0, 110.0], "weight_f": [38.0, 70.0], "scale": [0.82, 1.1], "zone": 1.0, "offset_z": 0.28, "eye_h": 1.3, "antler": [0.55, 0.8],
+		"walk": 1.3, "trot": 4.5, "run": 12.5, "sight": 140.0, "hearing": 1.0, "smell": 140.0, "group": 5.0, "male_ratio": 0.45, "print": 1.0},
+	"mule": {"key": "mule", "base": "deer", "name": "Mule Deer", "male": "Buck", "female": "Doe", "base_pay": 310, "head": "RigHead_00", "tough": 1.15,
+		"weight_m": [70.0, 135.0], "weight_f": [45.0, 82.0], "scale": [0.92, 1.2], "zone": 1.0, "offset_z": 0.28, "eye_h": 1.4, "antler": [0.7, 1.0], "tint": Color(0.93, 0.87, 0.8),
+		"walk": 1.3, "trot": 4.5, "run": 12.5, "sight": 160.0, "hearing": 1.0, "smell": 140.0, "group": 6.0, "male_ratio": 0.45, "print": 1.12},
+	"whitetail": {"key": "whitetail", "base": "deer", "name": "White-tailed Deer", "male": "Buck", "female": "Doe", "base_pay": 275, "head": "RigHead_00", "tough": 1.0,
+		"weight_m": [60.0, 125.0], "weight_f": [40.0, 75.0], "scale": [0.86, 1.14], "zone": 1.0, "offset_z": 0.28, "eye_h": 1.35, "antler": [0.68, 0.98], "tint": Color(1.0, 0.86, 0.72),
+		"walk": 1.3, "trot": 4.5, "run": 13.0, "sight": 140.0, "hearing": 1.1, "smell": 150.0, "group": 5.0, "male_ratio": 0.45, "print": 1.03},
+	"elk": {"key": "elk", "base": "elk", "name": "Roosevelt Elk", "male": "Bull", "female": "Cow", "base_pay": 520, "head": "RigHead_00", "tough": 1.7,
+		"weight_m": [300.0, 480.0], "weight_f": [220.0, 300.0], "scale": [0.92, 1.2], "zone": 1.5, "offset_z": 0.0, "eye_h": 1.9,
+		"walk": 1.4, "trot": 5.0, "run": 13.0, "sight": 150.0, "hearing": 1.0, "smell": 150.0, "group": 9.0, "male_ratio": 0.3, "print": 1.6},
+	"rm_elk": {"key": "rm_elk", "base": "elk", "name": "Rocky Mountain Elk", "male": "Bull", "female": "Cow", "base_pay": 500, "head": "RigHead_00", "tough": 1.6,
+		"weight_m": [280.0, 430.0], "weight_f": [200.0, 275.0], "scale": [0.88, 1.15], "zone": 1.5, "offset_z": 0.0, "eye_h": 1.85, "tint": Color(1.0, 0.94, 0.82),
+		"walk": 1.4, "trot": 5.0, "run": 13.0, "sight": 165.0, "hearing": 1.0, "smell": 150.0, "group": 10.0, "male_ratio": 0.3, "print": 1.55},
+	"bear": {"key": "bear", "base": "bear", "name": "Black Bear", "male": "Boar", "female": "Sow", "base_pay": 700, "head": "RigHead_021", "tough": 1.4,
+		"weight_m": [110.0, 250.0], "weight_f": [70.0, 140.0], "scale": [0.78, 1.02], "zone": 1.2, "offset_z": 0.0, "eye_h": 0.9, "tint": Color(0.2, 0.17, 0.16),
+		"walk": 1.1, "trot": 3.5, "run": 11.0, "sight": 75.0, "hearing": 1.1, "smell": 200.0, "group": 1.0, "male_ratio": 0.5, "print": 1.5},
+	"grizzly": {"key": "grizzly", "base": "bear", "name": "Grizzly Bear", "male": "Boar", "female": "Sow", "base_pay": 1500, "head": "RigHead_021", "tough": 2.1,
+		"weight_m": [190.0, 360.0], "weight_f": [130.0, 210.0], "scale": [1.0, 1.3], "zone": 1.2, "offset_z": 0.0, "eye_h": 1.1, "tint": Color(0.55, 0.4, 0.27),
+		"walk": 1.1, "trot": 3.5, "run": 11.5, "sight": 85.0, "hearing": 1.1, "smell": 220.0, "group": 1.0, "male_ratio": 0.5, "print": 1.9},
+	"turkey": {"key": "turkey", "base": "turkey", "name": "Wild Turkey", "male": "Tom", "female": "Hen", "base_pay": 110, "head": "Head_020", "tough": 0.4,
+		"weight_m": [7.5, 11.5], "weight_f": [3.6, 5.4], "scale": [0.82, 1.08], "model_scale": 235.0, "zone": 0.4, "offset_z": 0.0, "eye_h": 0.75,
+		"walk": 0.8, "trot": 2.4, "run": 6.5, "sight": 175.0, "hearing": 1.25, "smell": 12.0, "group": 8.0, "male_ratio": 0.35, "print": 0.55},
+}
+const SCENES := {"deer": DOE_SCENE, "elk": ELK_SCENE, "bear": BEAR_SCENE, "turkey": TURKEY_SCENE}
+var targets := {}              # species key -> head count for the current reserve
+
+var world
+var deer: Array = []
+var rng := RandomNumberGenerator.new()
+var player_pos := Vector3.ZERO
+var respawn_t := 30.0
+var tracks = null              # TrackSystem
+var native_speed := {}         # species -> {animation -> m/s at speed_scale 1}
+var rack_xf := Transform3D()   # rack space (see Antlers) -> doe head bone space
+var blood_pool: Array[Decal] = []
+var blood_tex: ImageTexture
+# multiplayer: the host owns the animals; joined players show puppets that follow the host's stream
+var net = null                 # Net, when a multiplayer game is running
+var puppets := false           # true on a joined player's machine
+var next_id := 1
+var by_id := {}                # network id -> Deer
+
+func setup(w) -> void:
+	world = w
+	rng.randomize()
+	targets = Reserve.cfg.species
+	await _prepare_assets()
+	blood_tex = _make_blood_texture()
+
+# ------------------------------------------------------------ one-time asset prep
+func _prepare_assets() -> void:
+	var doe: Node3D = DOE_SCENE.instantiate()
+	var holder := Node3D.new(); add_child(holder); holder.add_child(doe)
+	_orient_model(doe)
+	var ap: AnimationPlayer = doe.find_children("*", "AnimationPlayer", true, false)[0]
+	var sk: Skeleton3D = doe.find_children("*", "Skeleton3D", true, false)[0]
+	var model_scale := sk.global_transform.basis.get_scale().x
+	native_speed["deer"] = normalize_doe_anims(ap, sk.global_transform.basis.get_scale().x, "deer")
+	_set_loops(ap)
+	for key in ["elk", "bear"]:
+		var m: Node3D = SCENES[key].instantiate(); add_child(m)
+		var map: AnimationPlayer = m.find_children("*", "AnimationPlayer", true, false)[0]
+		var msk: Skeleton3D = m.find_children("*", "Skeleton3D", true, false)[0]
+		native_speed[key] = normalize_doe_anims(map, msk.global_transform.basis.get_scale().x, key)
+		_set_loops(map)
+		m.queue_free()
+	native_speed["turkey"] = {TURKEY_WALK: 0.62, TURKEY_STRUT: 0.62}
+	var tk: Node3D = TURKEY_SCENE.instantiate()
+	var tap: AnimationPlayer = tk.find_children("*", "AnimationPlayer", true, false)[0]
+	for an in tap.get_animation_list(): tap.get_animation(an).loop_mode = Animation.LOOP_LINEAR
+	tk.free()
+	# antlers are procedural (Antlers); find where the rack sits on the doe skull in the rest pose:
+	# model faces +Z, pedicles ~11 cm above and ~12 cm ahead of the head bone
+	ap.play("Stand_Breathing_01"); ap.seek(0.0, true)
+	await get_tree().process_frame; await get_tree().process_frame
+	var hb := sk.find_bone("RigHead_00")
+	var doe_head := sk.global_transform * sk.get_bone_global_pose(hb)
+	rack_xf = doe_head.affine_inverse() * Transform3D(Basis(), doe_head.origin + Vector3(0.0, 0.1, 0.12))
+	holder.queue_free()
+
+static func _set_loops(ap: AnimationPlayer) -> void:
+	for anim_name in ap.get_animation_list():
+		if anim_name in ["Walk", "WalkSlow", "Trot", "Run", "Sprint", "Sneak", "Stand_Eating_01", "Stand_Breathing_01", "Stand_Idle_02", "Lying_Breathing_01"]:
+			ap.get_animation(anim_name).loop_mode = Animation.LOOP_LINEAR
+
+static func _orient_model(m: Node3D, offset_z := BODY_OFFSET_Z) -> void:
+	# after normalize_doe_anims every clip stands upright facing +Z; centre the body over the origin
+	m.rotation_degrees = Vector3.ZERO
+	m.position = Vector3(0, 0, offset_z)
+
+const BODY_OFFSET_Z := 0.28
+## Half-width of each species' body for collisions (scaled by the animal's size).
+const BODY_R := {"deer": 0.26, "elk": 0.4, "bear": 0.4, "turkey": 0.16}
+## Room a herd member needs where it is placed (spine half-length + width).
+const SPAWN_CLEAR := {"deer": 1.4, "elk": 2.1, "bear": 1.6, "turkey": 0.6}
+static var _normalized_keys := {}
+
+## The doe's clips disagree on the root bone (Walk is exported flipped 180°) and carry root motion.
+## Measure each clip's travel speed, then pin the root bone of every clip to Run's first key so all
+## clips share one upright, forward-facing frame and the AI drives movement. Returns {clip: m/s}.
+static func normalize_doe_anims(ap: AnimationPlayer, model_scale: float, sp_key := "deer") -> Dictionary:
+	model_scale = absf(model_scale)
+	var _normalized: bool = _normalized_keys.has(sp_key)
+	var speeds := {}
+	var ref := ap.get_animation("Run")
+	# reference values: Run's first key on the root bone and on the Doe_Animated container node
+	var refs := {}
+	for t in ref.get_track_count():
+		var path := str(ref.track_get_path(t))
+		if _is_frame_track(path): refs["%s|%d" % [_frame_id(path), ref.track_get_type(t)]] = ref.track_get_key_value(t, 0)
+	for anim_name in ap.get_animation_list():
+		var anim := ap.get_animation(anim_name)
+		var seen := {}
+		for t in anim.get_track_count():
+			var path := str(anim.track_get_path(t))
+			if not _is_frame_track(path): continue
+			var typ := anim.track_get_type(t)
+			var key := "%s|%d" % [_frame_id(path), typ]
+			seen[key] = true
+			var n := anim.track_get_key_count(t)
+			if typ == Animation.TYPE_POSITION_3D and path.ends_with(":RigRoot_01") and n >= 1:
+				var p0: Vector3 = anim.track_get_key_value(t, 0)
+				var p1: Vector3 = anim.track_get_key_value(t, n - 1)
+				speeds[anim_name] = (p1 - p0).length() * model_scale / maxf(anim.length, 0.01)
+			if not _normalized and refs.has(key):
+				for k in n: anim.track_set_key_value(t, k, refs[key])
+		if not _normalized:
+			for key in refs:   # clip lacks a frame track the reference has: add it pinned
+				if seen.has(key): continue
+				var parts: PackedStringArray = key.split("|")
+				var full := ""
+				for t in ref.get_track_count():
+					if _frame_id(str(ref.track_get_path(t))) == parts[0]: full = str(ref.track_get_path(t)); break
+				var nt := anim.add_track(int(parts[1]))
+				anim.track_set_path(nt, NodePath(full))
+				anim.track_insert_key(nt, 0.0, refs[key])
+	_normalized_keys[sp_key] = true
+	return speeds
+
+static func _is_frame_track(path: String) -> bool:
+	return path.ends_with(":RigRoot_01") or path.ends_with("_Animated")
+
+static func _frame_id(path: String) -> String:
+	return "root" if path.ends_with(":RigRoot_01") else "container"
+
+func _make_blood_texture() -> ImageTexture:
+	var img := Image.create_empty(64, 64, false, Image.FORMAT_RGBA8)
+	var n := FastNoiseLite.new(); n.frequency = 0.12
+	for y in 64:
+		for x in 64:
+			var d := Vector2(x - 32, y - 32).length() / 32.0
+			var a := clampf((1.0 - d) * 2.2 + n.get_noise_2d(x, y) * 1.2 - 0.4, 0.0, 1.0)
+			img.set_pixel(x, y, Color(0.32, 0.02, 0.02, a))
+	img.generate_mipmaps()
+	return ImageTexture.create_from_image(img)
+
+# ------------------------------------------------------------ spawning
+func spawn_group(center: Vector3, key := "deer") -> void:
+	var sp: Dictionary = SPECIES[key]
+	var size := 1 + int(rng.randf() * rng.randf() * sp.group)
+	if sp.base == "elk": size = maxi(size, 3)
+	var group := {"leader": null, "members": [], "alarm_at": -100.0, "need": "feed"}
+	for i in size:
+		var p: Vector3 = world.find_spawn(center.x, center.z, 14.0 + size * 2.0, false, SPAWN_CLEAR[sp.base])
+		var d := Deer.new()
+		d.mgr = self; d.world = world; d.group = group; d.sp = sp
+		add_child(d)
+		d.init(rng.randf() < sp.male_ratio, p, rng.randf() * TAU)
+		d.set_meta("spawn", p.snapped(Vector3.ONE * 0.1))
+		group.members.append(d)
+		if group.leader == null: group.leader = d
+		deer.append(d)
+		d.nid = next_id; next_id += 1; by_id[d.nid] = d
+		if net and net.is_host: net.animal_event("spawn", d.nid, d.describe())
+
+func _place(key: String, avoid: Vector3, min_dist: float) -> bool:
+	for i in 60:
+		# deer: half the herds on open feeding ground; elk like meadows; bears keep to timber
+		var base: String = SPECIES[key].base
+		var open: bool = base == "elk" or (base == "deer" and rng.randf() < 0.5)
+		var p: Vector3 = world.find_spawn(0, 0, 900.0, open)
+		if p.distance_to(avoid) < min_dist or p.y > float(Reserve.cfg.treeline) + 45.0: continue
+		if base == "bear" and world.density_at(p.x, p.z) < 0.3: continue
+		spawn_group(p, key); return true
+	return false
+
+func count_alive(key: String) -> int:
+	var n := 0
+	for d in deer:
+		if not d.dead and d.sp.key == key: n += 1
+	return n
+
+func populate(avoid: Vector3, _groups := 0) -> void:
+	for key in targets:
+		var tries := 0
+		while count_alive(key) < targets[key] and tries < 400:
+			tries += 1; _place(key, avoid, 200.0)
+
+## One alarm sound per herd, not one per animal.
+func alarm_sound(src) -> void:
+	var now := Time.get_ticks_msec() / 1000.0
+	if now - src.group.alarm_at < 6.0: return
+	src.group.alarm_at = now
+	snort.emit(src); hooves.emit(src)
+
+func herd_alarm(src, from: Vector3) -> void:
+	for a in src.group.members:
+		if a != src and not a.dead and a.global_position.distance_to(src.global_position) < 80.0:
+			a.flee_from = from
+			if a.state != "wounded": a.set_state("flee", 8.0 + rng.randf() * 8.0)
+			a.awareness = 1.2
+
+func on_gunshot(origin: Vector3, loud := 650.0) -> void:
+	for a in deer: a.hear_shot(origin, loud)
+
+## What an undisturbed herd wants at this hour.
+static func need_at(hr: float) -> String:
+	if (hr >= 5.0 and hr < 9.5) or (hr >= 16.5 and hr < 23.0): return "feed"
+	if (hr >= 9.5 and hr < 11.0) or (hr >= 15.0 and hr < 16.5): return "drink"
+	return "rest"
+
+## The hunter blew a game call at `pos`: some calm animals of that kind come to look.
+func on_call(id: String, pos: Vector3) -> int:
+	var base: String = {"call_deer": "deer", "call_elk": "elk", "call_turkey": "turkey"}.get(id, "deer")
+	var reach: float = {"deer": 200.0, "elk": 450.0, "turkey": 350.0}[base]
+	var n := 0
+	for a in deer:
+		if a.dead or a.sp.base != base or a.state != "graze": continue
+		var d: float = a.global_position.distance_to(pos)
+		if d > reach: continue
+		a.called_n += 1
+		if d < 22.0:
+			a.awareness = minf(1.0, a.awareness + 0.45); a.threat = pos; continue    # a call from right here is suspicious
+		var chance := 0.55 if base == "deer" else (0.8 if a.male else (0.35 if base == "elk" else 0.0))
+		if a.called_n > 3: chance *= 0.25                                          # call-shy
+		if rng.randf() < chance:
+			a.come_to(pos); n += 1
+	return n
+
+## Segment test against every deer's hit zones. Returns {t, zones, animal} for the nearest hit or null.
+func raycast(a: Vector3, b: Vector3):
+	var best = null
+	for d in deer:
+		var h = d.raycast(a, b)
+		if h and (best == null or h.t < best.t):
+			best = h; best.animal = d
+	return best
+
+func drop_blood(pos: Vector3, rate: float, relay := true) -> void:
+	if relay and net and net.is_host: net.animal_event("blood", 0, [pos, rate])
+	var dec: Decal
+	if blood_pool.size() > 500:
+		dec = blood_pool.pop_front()
+	else:
+		dec = Decal.new(); dec.texture_albedo = blood_tex; dec.cull_mask = 1
+		dec.upper_fade = 0.3; dec.lower_fade = 0.3
+		add_child(dec)
+	var s := clampf(0.06 + rate * 3.0, 0.06, 0.28) * rng.randf_range(0.6, 1.4)
+	dec.size = Vector3(s, 0.6, s * rng.randf_range(0.6, 1.4))
+	var x := pos.x + rng.randf_range(-0.25, 0.25); var z := pos.z + rng.randf_range(-0.25, 0.25)
+	dec.global_position = Vector3(x, world.ground_y(x, z), z)
+	dec.rotation.y = rng.randf() * TAU
+	blood_pool.append(dec)
+
+func remove(d) -> void:
+	by_id.erase(d.nid)
+	if net and net.is_host: net.animal_event("removed", d.nid)
+	deer.erase(d)
+	d.group.members.erase(d)
+	if d.group.leader == d:
+		d.group.leader = null
+		for m in d.group.members:
+			if not m.dead: d.group.leader = m; break
+	d.queue_free()
+
+func nearest_carcass(pos: Vector3, max_dist: float):
+	var best = null; var bd := max_dist
+	for d in deer:
+		if d.dead:
+			# measured across the ground, so a carcass just downhill still counts as in reach
+			var dd := Vector2(d.global_position.x - pos.x, d.global_position.z - pos.z).length()
+			if dd < bd and absf(d.global_position.y - pos.y) < 3.0: bd = dd; best = d
+	return best
+
+var prof := {}                  # per-frame timings (us) for the test's performance report
+var _frame := 0
+func update(dt: float, player: Hunter, wind, others := []) -> void:
+	player_pos = player.global_position
+	if puppets:
+		_update_puppets(dt); return
+	var t_sense := 0; var t_tick := 0
+	_frame += 1
+	for i in deer.size():
+		var d = deer[i]
+		var far_r: float = 350.0 if d.sp.base == "turkey" else 700.0
+		var d2: float = d.global_position.distance_squared_to(player_pos)
+		for o in others: d2 = minf(d2, d.global_position.distance_squared_to(o.global_position))     # the nearest hunter decides
+		var far: bool = d2 > far_r * far_r
+		d.sense_t -= dt
+		var t0 := Time.get_ticks_usec()
+		if d.sense_t <= 0.0:
+			d.sense(player, wind); d.sense_t = 0.2
+			for o in others: d.sense(o, wind)        # every hunter can be seen, heard and smelled
+		var t1 := Time.get_ticks_usec()
+		d.set_far(d.global_position.distance_squared_to(player_pos) > far_r * far_r and not d.dead)
+		# animals you can't see up close think and move less often (in larger steps): every 2nd frame past
+		# 150 m, every 4th past the far range. Staggered so the work spreads evenly over frames.
+		d.tick_acc += dt
+		var every := 1 if d2 < 22500.0 or d.state in ["flee", "wounded"] else (4 if far else 2)
+		if (_frame + i) % every != 0: continue
+		d.tick(d.tick_acc, far); d.tick_acc = 0.0
+		var t2 := Time.get_ticks_usec()
+		t_sense += t1 - t0; t_tick += t2 - t1
+		if far: prof.far = prof.get("far", 0) + t2 - t1; prof.n_far = prof.get("n_far", 0) + 1
+		elif d.global_position.distance_squared_to(player_pos) > 22500.0: prof.mid = prof.get("mid", 0) + t2 - t1; prof.n_mid = prof.get("n_mid", 0) + 1
+		else: prof.near = prof.get("near", 0) + t2 - t1; prof.n_near = prof.get("n_near", 0) + 1
+	prof.sense = prof.get("sense", 0) + t_sense; prof.tick = prof.get("tick", 0) + t_tick; prof.frames = prof.get("frames", 0) + 1
+	for d in deer:
+		if d.floating: d.drift(dt)
+	respawn_t -= dt
+	if respawn_t < 0.0:
+		respawn_t = 30.0
+		for key in targets:
+			if count_alive(key) < targets[key] * 0.85: _place(key, player_pos, 500.0)
+
+
+# ------------------------------------------------------------ multiplayer
+## Every animal, for a player who just joined.
+func snapshot() -> Array:
+	var out := []
+	for d in deer: out.append(d.describe())
+	return out
+
+func load_snapshot(list: Array) -> void:
+	for d in deer.duplicate(): d.queue_free()
+	deer.clear(); by_id.clear()
+	for desc in list: _make_puppet(desc)
+
+func _make_puppet(desc: Dictionary) -> void:
+	if by_id.has(int(desc.nid)): return
+	var d := Deer.new()
+	d.mgr = self; d.world = world; d.sp = SPECIES[desc.key]; d.puppet = true
+	d.group = {"leader": d, "members": [d], "alarm_at": -100.0, "need": "feed"}
+	add_child(d)
+	d.init(bool(desc.male), desc.pos, float(desc.h), desc)
+	d.nid = int(desc.nid); by_id[d.nid] = d; deer.append(d)
+	d.net_pos = desc.pos; d.net_heading = float(desc.h)
+	if bool(desc.get("dead", false)):
+		d.global_position = desc.pos; d.die(true)
+		d.wounds.assign(desc.get("wounds", [])); d.shooter = int(desc.get("shooter", 0))
+
+func remove_by_id(nid: int) -> void:
+	var d = by_id.get(nid)
+	if d != null: remove(d)
+
+## Host: positions of the animals a hunter at `center` can see (every 0.1 s) and of all the others (every 0.5 s).
+## 9 floats each: id, x, y, z, heading, speed, state, animation, animation speed.
+func pack_states(center: Vector3, near: bool, slow: bool) -> PackedFloat32Array:
+	var out := PackedFloat32Array()
+	for d in deer:
+		var close: bool = d.global_position.distance_squared_to(center) < 640000.0
+		if (close and not near) or (not close and not slow): continue
+		if d.dead and d.get_meta("sent_dead", false) and not d.floating: continue
+		if d.dead: d.set_meta("sent_dead", true)
+		var p: Vector3 = d.global_position
+		out.append_array([d.nid, p.x, p.y, p.z, d.heading, d.speed, Net.STATES.find(d.state), Net.ANIM_NAMES.find(d.cur_anim), d.ap.speed_scale])
+	return out
+
+## Joined player: apply the host's stream to the puppets.
+func apply_states(data: PackedFloat32Array) -> void:
+	for i in range(0, data.size() - 8, 9):
+		var d = by_id.get(int(data[i]))
+		if d == null: continue
+		d.net_pos = Vector3(data[i + 1], data[i + 2], data[i + 3]); d.net_heading = data[i + 4]; d.speed = data[i + 5]
+		var st := int(data[i + 6])
+		if st >= 0 and st < Net.STATES.size(): d.state = Net.STATES[st]
+		d.net_anim = int(data[i + 7]); d.net_anim_speed = data[i + 8]
+		if d.state == "dead" and not d.dead: d.global_position = d.net_pos; d.die(true)
+
+## Joined player: something happened to an animal on the host.
+func on_net_event(kind: String, nid: int, data) -> void:
+	if kind == "spawn": _make_puppet(data); return
+	if kind == "blood": drop_blood(data[0], data[1], false); return
+	var d = by_id.get(nid)
+	if d == null: return
+	match kind:
+		"removed": remove(d)
+		"snort": snort.emit(d)
+		"hooves": hooves.emit(d)
+		"called": called.emit(d, data)
+		"spooked": spooked.emit(d, data)
+		"died":
+			d.global_position = data.pos; d.net_pos = data.pos
+			d.wounds.assign(data.wounds); d.shooter = int(data.shooter)
+			if not d.dead: d.die(bool(data.drop))
+			d.death_pos = data.pos
+
+func _update_puppets(dt: float) -> void:
+	for d in deer:
+		var far_r: float = 350.0 if d.sp.base == "turkey" else 700.0
+		var far: bool = d.global_position.distance_squared_to(player_pos) > far_r * far_r and not d.dead
+		d.set_far(far)
+		d.puppet_tick(dt, far)
+		if d.dead and d.net_pos != Vector3.ZERO and d.global_position.distance_squared_to(d.net_pos) > 1e-4:
+			d.global_position = d.global_position.lerp(d.net_pos, 1.0 - exp(-dt * 3.0))
+
+# =================================================================== a single deer
+class Deer extends Node3D:
+	var mgr
+	var world
+	var group: Dictionary
+	var sp: Dictionary = SPECIES.deer
+	var call_t := 60.0
+	var pivot: Node3D               # the scaled node that carries the model
+	var resting := false          # bedded down through the middle of the day
+	var need_t := 5.0
+	var lure = null               # where a game call is drawing this animal
+	var lure_t := 0.0
+	var called_n := 0
+	var sex_name: String:
+		get: return sp.male if male else sp.female
+	var male := false
+	var weight_kg := 50.0
+	var scale_f := 1.0
+	var model: Node3D
+	var ap: AnimationPlayer
+	var sk: Skeleton3D
+	var bones := {}
+	var heading := 0.0
+	var speed := 0.0
+	var state := "graze"
+	var state_t := 0.0
+	var awareness := 0.0
+	var threat := Vector3.ZERO
+	var flee_from = null
+	var blood := 1.0
+	var bleed_rate := 0.0
+	var leg_hits := 0
+	var wounds: Array[String] = []
+	var dead := false
+	var goal = null
+	var home := Vector3.ZERO
+	var sense_t := 0.0
+	var tick_acc := 0.0           # time owed to tick() when it is updated every few frames
+	# multiplayer
+	var nid := 0                  # network id (same on every machine)
+	var shooter := 0              # peer id of the hunter who hit it first (who may harvest it)
+	var puppet := false           # follows the host instead of thinking for itself
+	var net_pos := Vector3.ZERO
+	var net_heading := 0.0
+	var net_anim := -1
+	var net_anim_speed := 1.0
+	var antler_per_side := 0
+	var antler_variant := 0
+	var snorted := false
+	var blood_dist := 0.0
+	var run_dist := 0.0
+	var bedded := false
+	var antler_big := false
+	var points := 0
+	var antler_size := 0.0
+	var shots_taken := 0
+	var first_hit_dist := -1.0
+	var hit_pos = null
+	var death_pos = null
+	var cur_anim := ""
+	var rnd := RandomNumberGenerator.new()
+	# the body for collisions: three circles along the spine (nose end, middle, rump end), in metres from the origin
+	var body_front := 0.5
+	var body_back := 0.5
+	var body_r := 0.3
+	# steering round things: a detour heading held for a moment, and a watchdog for getting nowhere
+	# a carcass in water floats at the surface and drifts to the nearest shallows, where it can be reached
+	var floating := false
+	var shore = null
+	var float_t := 0.0
+	var detour_h := 0.0
+	var detour_t := 0.0
+	var detour_side := 1.0
+	var watch_p := Vector3.ZERO
+	var watch_t := 0.0
+	var stuck_n := 0
+	var _anim_lod := false
+	var _stride := 0.0
+	var _foot := false
+	var _anim_acc := 0.0
+	var _anim_frame := 0
+
+	func init(is_male: bool, pos: Vector3, h: float, fixed := {}) -> void:
+		rnd.randomize()
+		male = is_male
+		var wr: Array = sp.weight_m if male else sp.weight_f
+		weight_kg = lerpf(wr[0], wr[1], pow(rnd.randf(), 1.3))
+		if fixed.has("w"): weight_kg = float(fixed.w)
+		antler_per_side = int(fixed.get("ps", 0)); antler_variant = int(fixed.get("av", -1))
+		scale_f = lerpf(sp.scale[0], sp.scale[1], inverse_lerp(sp.weight_f[0], sp.weight_m[1], weight_kg))
+		model = SCENES[sp.base].instantiate()
+		var holder := Node3D.new(); add_child(holder); holder.add_child(model)
+		AnimalManager._orient_model(model, sp.offset_z)
+		call_t = rnd.randf_range(20.0, 300.0)
+		holder.scale = Vector3.ONE * scale_f * float(sp.get("model_scale", 1.0))
+		pivot = holder
+		if sp.base == "turkey":
+			for junk in ["Sphere", "Ground", "Fence_001"]:          # the model ships with a display stand
+				var j := model.find_child(junk, true, false)
+				if j: j.free()
+		ap = model.find_children("*", "AnimationPlayer", true, false)[0]
+		sk = model.find_children("*", "Skeleton3D", true, false)[0]
+		for b in ["RigNeck1_019", "RigChest_013", "RigSpine1_011", "RigPelvis_02"]:
+			bones[b] = sk.find_bone(b)
+		bones["RigHead_00"] = sk.find_bone(sp.head)
+		_measure_body()
+		if sp.base == "turkey":
+			bones["RigNeck1_019"] = sk.find_bone("Nexk.001_017"); bones["RigChest_013"] = sk.find_bone("Back.002_015")
+			bones["RigSpine1_011"] = sk.find_bone("Back.001_014"); bones["RigPelvis_02"] = sk.find_bone("Back.001_014")
+		for mi in model.find_children("*", "MeshInstance3D", true, false):
+			mi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_ON
+			# the skinned mesh's bind-pose bounds are ~2 cm (0.01 export scale) — widen them so it isn't culled
+			mi.custom_aabb = AABB(Vector3(-400, -400, -400), Vector3(800, 800, 800))
+			# the Sketchfab export converts to a glossy spec/gloss material that reads grey: make it matte fur
+			for si in mi.mesh.get_surface_count():
+				var m = mi.get_active_material(si)
+				if m is BaseMaterial3D:
+					m = m.duplicate()
+					m.metallic = 0.0; m.roughness = 0.92; m.metallic_specular = 0.25
+					m.roughness_texture = null; m.metallic_texture = null
+					if sp.has("tint"): m.albedo_color = sp.tint                     # coat colour of this kind
+					mi.set_surface_override_material(si, m)
+		if sp.base == "deer" and male: _add_antlers()
+		if sp.base == "elk":
+			var age := inverse_lerp(sp.weight_m[0], sp.weight_m[1], weight_kg)
+			for mi in model.find_children("Chifre*", "MeshInstance3D", true, false): mi.visible = male
+			if male: points = 8 + int(age * 3.99) * 2; antler_size = lerpf(0.7, 1.0, age)
+		heading = h
+		home = pos
+		global_position = pos
+		state_t = rnd.randf() * 10.0
+		sense_t = rnd.randf() * 0.3
+		_play(TURKEY_WALK if sp.base == "turkey" else "Stand_Eating_01")
+		ap.seek(rnd.randf() * 1.7, true)
+
+	func _add_antlers() -> void:
+		# young bucks get the small set, mature bucks the large one; size scales with age/weight
+		var age := clampf(inverse_lerp(sp.weight_m[0], sp.weight_m[1], weight_kg), 0.0, 1.0)
+		# whitetails grow tines off one beam; mule and black-tailed deer grow forked racks
+		var style := "typical" if sp.key == "whitetail" else "forked"
+		var per_side := clampi(1 + int(age * 4.6 + rnd.randf_range(-0.6, 0.6)), 1, 5)
+		if antler_per_side > 0: per_side = antler_per_side
+		if antler_variant < 0: antler_variant = rnd.randi() % 3
+		antler_per_side = per_side
+		antler_big = per_side >= 4
+		antler_size = lerpf(0.78, 1.0, age) * sp.antler[1] / 1.1   # biggest mule deer rack ~80 cm outside spread
+		points = per_side * 2
+		var att := BoneAttachment3D.new()
+		att.bone_name = "RigHead_00"
+		sk.add_child(att)
+		var mi := MeshInstance3D.new(); mi.mesh = Antlers.get_mesh(style, per_side, antler_variant)
+		mi.transform = mgr.rack_xf * Transform3D(Basis().scaled(Vector3.ONE * antler_size), Vector3.ZERO)
+		att.add_child(mi)
+
+	## What another machine needs to show this animal exactly.
+	func describe() -> Dictionary:
+		return {"nid": nid, "key": sp.key, "male": male, "w": weight_kg, "ps": antler_per_side, "av": antler_variant,
+			"pos": global_position, "h": heading, "dead": dead, "wounds": Array(wounds), "shooter": shooter}
+
+	var trophy_score: float:
+		get:
+			if sp.base == "turkey": return snappedf(weight_kg * (5.0 if male else 3.0), 0.1)
+			if sp.base == "bear": return snappedf(weight_kg * 1.1, 0.1)
+			if sp.base == "elk": return snappedf(points * 14.0 + antler_size * 90.0 + weight_kg * 0.2, 0.1) if male else snappedf(weight_kg * 0.35, 0.1)
+			if male: return snappedf(points * 9.0 + antler_size * 60.0 + weight_kg * 0.35, 0.1)
+			return snappedf(weight_kg * 0.6, 0.1)
+
+	func set_state(s: String, t := 0.0) -> void:
+		state = s; state_t = t
+		if s != "graze": resting = false; lure = null
+
+	## Walk in toward a game call (stopping a little short of it).
+	func come_to(pos: Vector3) -> void:
+		var ang := rnd.randf() * TAU; var r := rnd.randf_range(8.0, 22.0)
+		lure = pos + Vector3(sin(ang) * r, 0, cos(ang) * r); lure_t = 150.0; goal = lure; resting = false
+		if sp.base in ["elk", "turkey"] and male: call_t = rnd.randf_range(2.0, 6.0)        # the bull (or tom) answers
+
+	func set_far(far: bool) -> void:
+		visible = not far
+		ap.active = not far
+
+	func _play(n: String, blend := 0.3) -> void:
+		if not ap.has_animation(n): n = "Stand_Breathing_01"
+		if n == cur_anim: return
+		cur_anim = n
+		ap.play(n, blend)
+
+	## Spine length from the rest skeleton: how far the head and rump reach in front of and behind the origin.
+	func _measure_body() -> void:
+		var r: float = BODY_R.get(sp.base, 0.3) * scale_f
+		body_r = r
+		var head_i: int = bones.get("RigHead_00", -1); var tail_i: int = bones.get("RigPelvis_02", -1)
+		if head_i < 0 or tail_i < 0 or sp.base == "turkey":
+			body_front = 0.25 * scale_f; body_back = 0.2 * scale_f; return
+		var to_me := global_transform.affine_inverse() * sk.global_transform
+		var hz: float = (to_me * sk.get_bone_global_rest(head_i).origin).z
+		var tz: float = (to_me * sk.get_bone_global_rest(tail_i).origin).z
+		# the circles sit inside the body: the nose circle's centre a radius behind the snout, the rump's a bit in from the tail
+		body_front = clampf(hz - r * 0.6, 0.2, 2.0)
+		body_back = clampf(-tz + r * 0.2, 0.2, 2.0)
+
+	## Would the body (feet between lo and hi) overlap anything solid standing at p facing h?
+	func body_blocked(p: Vector3, h: float, lo: float, hi: float) -> bool:
+		return body_hits(p, h, lo, hi) > 0
+
+	## How many of the body's three circles (nose end, middle, rump end) overlap something solid.
+	func body_hits(p: Vector3, h: float, lo: float, hi: float) -> int:
+		var f := Vector3(sin(h), 0.0, cos(h))
+		var n := 0
+		for off in [0.0, body_front, -body_back]:
+			var q: Vector3 = p + f * off
+			if world.obs.overlaps(Vector3(q.x, lo, q.z), body_r, hi): n += 1
+		return n
+
+	## Is the way ahead along heading h closed (water, cliff, edge of the reserve, or something solid)?
+	func way_closed(p: Vector3, h: float, look: float) -> bool:
+		var f := Vector3(sin(h), 0.0, cos(h))
+		var a: Vector3 = p + f * (body_front + look)
+		var ha: float = world.height_at(a.x, a.z)
+		if (ha < world.WATER_LEVEL - 0.2 and state == "graze") or ha < world.WATER_LEVEL - 1.9: return true
+		if world.slope_at(a.x, a.z) > 0.55 or not world.in_bounds(a.x, a.z, 60.0): return true
+		# anything solid in the body's path: probe halfway and at the far end, a little wider than the body
+		for t in [0.5, 1.0]:
+			var q: Vector3 = p + f * ((body_front + look) * t)
+			if world.obs.near(q.x, q.z, body_r + 0.15): return true
+		return false
+
+	## Pick a way round: the smallest turn either side that opens the way, keeping to the side chosen last time.
+	func _start_detour(p: Vector3, look: float) -> void:
+		for off in [0.5, 0.9, 1.3, 1.75, 2.2, 2.7]:
+			for side in [detour_side, -detour_side]:
+				var h2: float = heading + side * off
+				if not way_closed(p, h2, look):
+					detour_h = h2; detour_side = side; detour_t = 0.8 + off * 0.6; return
+		detour_h = heading + PI; detour_t = 2.0            # boxed in: turn right round
+
+	func bone_pos(b: String) -> Vector3:
+		return sk.global_transform * sk.get_bone_global_pose(bones[b]).origin
+
+	# --------------------------------------------------------- senses
+	func sense(player, wind) -> void:          # the local Hunter or a RemoteHunter (same fields)
+		if dead: return
+		var pp: Vector3 = player.global_position
+		var to_p := pp - global_position; to_p.y = 0.0
+		var d := to_p.length()
+		if d > 420.0:
+			awareness = maxf(0.0, awareness - 0.04); return
+		var stim := 0.0
+		var eye := global_position + Vector3(0, sp.eye_h * scale_f, 0)
+		var p_eye: Vector3 = pp + Vector3(0, float(player.eye), 0)
+		# sight: wide field of view, much better at catching movement
+		var rel := wrapf(atan2(to_p.x, to_p.z) - heading, -PI, PI)
+		var ang := absf(rel)
+		if ang < 2.6:
+			var head_down := cur_anim == "Stand_Eating_01" or resting
+			var rng_s: float = sp.sight * player.visibility * (1.4 if state == "alert" else 1.0) * (0.45 if head_down else 1.0)
+			if d < rng_s and not world.terrain_blocks_sight(eye, p_eye):
+				var cover: int = world.sight_blockers(eye, p_eye)
+				var veg: float = world.density_at(pp.x, pp.z) * 0.5 if player.stance != "stand" else 0.0
+				var vis := pow(0.6, cover) * (1.0 - veg) * (1.0 - d / rng_s) * (1.0 if ang < 1.2 else 0.45)
+				stim += vis * (1.4 if player.moving else 0.3)
+		var s_sight := stim
+		# hearing
+		var hear_r: float = player.noise * 120.0 * sp.hearing * (1.0 - 0.4 * minf(1.0, wind.speed / 8.0))
+		var s_hear := 0.0
+		if d < hear_r: s_hear = (1.0 - d / hear_r) * 1.6; stim += s_hear
+		# scent: is this deer downwind of the hunter?
+		var h2a := -to_p / maxf(d, 0.001)
+		var dot: float = wind.dir.x * h2a.x + wind.dir.z * h2a.z
+		var smell_r: float = sp.smell * (0.35 + minf(wind.speed, 8.0) / 8.0 * 0.45) * player.scent_factor()
+		if dot > 0.88 and d < smell_r:
+			var s := (dot - 0.88) / 0.12 * (1.0 - d / smell_r)
+			stim += s * 3.0
+			if s > 0.55:
+				spook(pp, "scent"); return
+		if stim > 0.02:
+			awareness = clampf(awareness + stim * 0.12, 0.0, 1.2); threat = pp
+		else:
+			awareness = maxf(0.0, awareness - 0.03)
+		if state == "flee" or state == "wounded": return
+		if stim > 0.02: last_cause = "scent" if stim - s_sight - s_hear > maxf(s_sight, s_hear) else ("sight" if s_sight >= s_hear else "sound")
+		if awareness > 1.0: spook(pp, last_cause)
+		elif awareness > 0.35 and state != "alert":
+			set_state("alert", 4.0 + rnd.randf() * 6.0)
+			if not snorted and rnd.randf() < 0.3: snorted = true; mgr.snort.emit(self)
+
+	func hear_shot(origin: Vector3, loud := 650.0) -> void:
+		if dead: return
+		var d := global_position.distance_to(origin)
+		if d < loud: spook(origin, "shot")
+		elif d < loud * 2.0 and state != "flee":
+			awareness = maxf(awareness, 0.6); threat = origin; set_state("alert", 8.0)
+
+	var last_cause := "sight"
+	func spook(from: Vector3, cause := "") -> void:
+		if dead: return
+		if cause == "": cause = last_cause
+		var was_calm := state != "flee" and state != "wounded"
+		flee_from = from; awareness = 1.2
+		if state != "wounded": set_state("flee", 10.0 + rnd.randf() * 10.0)
+		if was_calm:
+			mgr.alarm_sound(self); mgr.spooked.emit(self, cause); mgr.herd_alarm(self, from)
+			if mgr.net and mgr.net.is_host: mgr.net.animal_event("spooked", nid, cause)
+
+	# --------------------------------------------------------- wounds
+	func apply_hit(zones: Array, energy: float, from: Vector3, cut := 1.0) -> void:
+		if dead: return
+		var instant := false
+		for z in zones:
+			wounds.append(z.name)
+			if z.type == "brain" or z.type == "spine": instant = true
+			if z.type == "leg": leg_hits += 1
+			bleed_rate += z.bleed * energy * cut / float(sp.tough)
+		if instant: die(true); return
+		flee_from = from
+		set_state("wounded", 0.0)
+		mgr.alarm_sound(self); mgr.herd_alarm(self, from)
+
+	func die(drop := false) -> void:
+		if dead: return
+		dead = true; speed = 0.0; state = "dead"; death_pos = global_position
+		if world.height_at(global_position.x, global_position.z) < world.WATER_LEVEL - 0.35:
+			floating = not puppet            # the host's copy drifts; joined players follow its stream
+			global_position.y = float_y()
+			mgr.floated.emit(self)
+		if mgr.net and mgr.net.is_host: mgr.net.animal_event("died", nid, {"pos": global_position, "drop": drop, "wounds": Array(wounds), "shooter": shooter})
+		ap.speed_scale = 1.0
+		# animals far from the hunter animate at a reduced, manual rate; a carcass must play its fall normally
+		_anim_lod = false; ap.callback_mode_process = AnimationMixer.ANIMATION_CALLBACK_MODE_PROCESS_IDLE; ap.active = true
+		if sp.base == "turkey":         # no death clip: the bird stops and tips over
+			ap.pause()
+			var tw := create_tween()
+			tw.tween_property(pivot, "rotation:z", 1.45, 0.35); tw.parallel().tween_property(pivot, "position:y", 0.1 * scale_f, 0.35)
+			return
+		_play("Death_Stand_R01", 0.12 if drop else 0.3)
+
+	# --------------------------------------------------------- behaviour
+	func tick(dt: float, far: bool) -> void:
+		if dead: return
+		state_t -= dt
+		var target_speed := 0.0
+		var turn_to = null
+		if bleed_rate > 0.0:
+			blood -= bleed_rate * dt * (1.4 if speed > 3.0 else 1.0)
+			if blood <= 0.0: die(); return
+			blood_dist += speed * dt
+			var every := clampf(6.0 - bleed_rate * 300.0, 0.6, 6.0)
+			if blood_dist > every or (speed < 0.2 and rnd.randf() < dt * bleed_rate * 40.0):
+				blood_dist = 0.0; mgr.drop_blood(global_position, bleed_rate)
+		match state:
+			"graze":
+				call_t -= dt
+				if call_t < 0.0:
+					var hr: float = world.time_of_day
+					var rut: bool = (hr > 5.0 and hr < 10.0) or (hr > 16.5 and hr < 21.0)
+					if sp.base == "elk":
+						call_t = rnd.randf_range(50.0, 140.0) if male and rut else rnd.randf_range(150.0, 400.0)
+						mgr.called.emit(self, "bugle" if male else "mew")
+					elif sp.base == "deer":
+						call_t = rnd.randf_range(240.0, 700.0)
+						if not male: mgr.called.emit(self, "bleat")
+					elif sp.base == "turkey":
+						call_t = rnd.randf_range(60.0, 170.0) if rut else rnd.randf_range(250.0, 600.0)
+						if male: mgr.called.emit(self, "gobble")
+					else: call_t = 9999.0
+				if lure != null:
+					lure_t -= dt; goal = lure
+					if lure_t < 0.0: lure = null; goal = null
+				elif sp.base != "bear": _routine(dt)
+				if goal != null and not resting:
+					target_speed = sp.walk * (1.0 if lure != null else 0.6); turn_to = goal
+					if Vector2(goal.x - global_position.x, goal.z - global_position.z).length() < 2.0:
+						goal = null
+						if lure != null: lure = null; state_t = 20.0 + rnd.randf() * 25.0      # arrived: stand and look for the caller
+				if state_t < 0.0 and lure == null:
+					state_t = 6.0 + rnd.randf() * 18.0
+					if not resting and rnd.randf() < 0.55: _pick_goal()
+			"alert":
+				turn_to = threat
+				if state_t < 0.0:
+					if awareness > 0.6: spook(threat, last_cause)
+					else: set_state("graze", 3.0); snorted = false
+			"flee", "wounded":
+				var away: Vector3 = global_position - (flee_from if flee_from != null else global_position); away.y = 0.0
+				if away.length_squared() < 1.0: away = Vector3(sin(heading), 0, cos(heading))
+				away = away.normalized()
+				turn_to = global_position + away * 30.0
+				var leg_slow := clampf(1.0 - leg_hits * 0.35, 0.3, 1.0)
+				var blood_slow := lerpf(0.15, 1.0, blood / 0.35) if blood < 0.35 else 1.0
+				target_speed = sp.run * leg_slow * blood_slow
+				var dist_from: float = global_position.distance_to(flee_from) if flee_from != null else 999.0
+				if state == "flee" and state_t < 0.0 and dist_from > 220.0:
+					set_state("alert", 6.0); awareness = 0.5
+				if state == "wounded":
+					if run_dist == 0.0: run_dist = 60.0 + rnd.randf() * 130.0
+					var d_h := global_position.distance_to(mgr.player_pos)
+					if bedded:
+						target_speed = 0.0
+						if d_h < 40.0 and blood > 0.15:
+							bedded = false; run_dist = dist_from + 60.0 + rnd.randf() * 80.0; flee_from = mgr.player_pos; mgr.hooves.emit(self)
+					elif dist_from > run_dist:
+						target_speed = sp.walk
+						if world.density_at(global_position.x, global_position.z) > 0.35 or dist_from > run_dist + 90.0: bedded = true
+					if blood < 0.12: target_speed = minf(target_speed, 1.0)
+		var rate := 2.5 if speed > 5.0 else 1.8
+		var old_heading := heading
+		if detour_t > 0.0:                      # going round something: hold the detour heading for a moment
+			detour_t -= dt
+			heading += clampf(wrapf(detour_h - heading, -PI, PI), -rate * 1.6 * dt, rate * 1.6 * dt)
+		elif turn_to != null:
+			var desired := atan2(turn_to.x - global_position.x, turn_to.z - global_position.z)
+			heading += clampf(wrapf(desired - heading, -PI, PI), -rate * dt, rate * dt)
+		if heading != old_heading:
+			var gp := global_position
+			var hits_new := body_hits(gp, heading, gp.y, gp.y)
+			if hits_new > 0 and hits_new >= body_hits(gp, old_heading, gp.y, gp.y):
+				heading = old_heading                         # the turn would swing the body into something
+				if detour_t <= 0.0 or absf(wrapf(detour_h - heading, -PI, PI)) < 0.3:
+					detour_side = -detour_side; detour_h = heading + detour_side * 1.2; detour_t = 1.0
+		speed = lerpf(speed, target_speed, 1.0 - exp(-dt * (3.0 if target_speed > speed else 4.0)))
+		_watchdog(dt, target_speed)
+		if speed > 0.05:
+			var dx := sin(heading); var dz := cos(heading)
+			var p := global_position
+			var look := 1.2 + speed * 0.35
+			if detour_t <= 0.0 and way_closed(p, heading, look): _start_detour(p, look)
+			var np := Vector3(p.x + dx * speed * dt, p.y, p.z + dz * speed * dt)     # y = feet: low things are stepped over
+			var nh: float = world.height_at(np.x, np.z)
+			np.y = minf(p.y, nh)
+			np = _keep_apart(np)
+			var hits_here := body_hits(p, heading, p.y, p.y)
+			np = world.collide_trees(np, body_r, maxf(p.y, nh))
+			# the push may slide it sideways down the slope: check the body over every footing it passed
+			var fh: float = world.height_at(np.x, np.z)
+			var lo_f := minf(minf(p.y, nh), fh); var hi_f := maxf(maxf(p.y, nh), fh)
+			if hits_here > 0:
+				# already overlapping something: any step that doesn't make it worse, so it can work its way out
+				if body_hits(np, heading, lo_f, hi_f) <= hits_here and world.in_bounds(np.x, np.z, 40.0): p.x = np.x; p.z = np.z
+				elif detour_t <= 0.0: _start_detour(p, look)
+			elif body_blocked(np, heading, lo_f, hi_f):
+				speed *= 0.5                                       # nose against it: slow, and go round
+				if detour_t <= 0.0: _start_detour(p, look)
+			elif world.in_bounds(np.x, np.z, 40.0): p.x = np.x; p.z = np.z
+			p.y = world.ground_y(p.x, p.z)
+			global_position = p
+			_stride += speed * dt
+			if _stride > (1.5 if speed < 2.5 else (2.8 if speed < 7.0 else 5.0)):
+				_stride = 0.0; _foot = not _foot
+				if mgr.tracks and p.distance_squared_to(mgr.player_pos) < 122500.0 and p.y > world.WATER_LEVEL:
+					mgr.tracks.add(self, p, heading, speed, _foot)
+		elif not far:
+			global_position.y = world.ground_y(global_position.x, global_position.z)
+		if far: return
+		# animation LOD: deer beyond 150 m update their skeleton at a quarter rate
+		var dist_p := global_position.distance_to(mgr.player_pos)
+		var lod := dist_p > (45.0 if sp.base == "turkey" else 150.0)
+		if lod != _anim_lod:
+			_anim_lod = lod
+			ap.callback_mode_process = AnimationMixer.ANIMATION_CALLBACK_MODE_PROCESS_MANUAL if lod else AnimationMixer.ANIMATION_CALLBACK_MODE_PROCESS_IDLE
+		if lod:          # 15 updates a second, however often tick() itself runs
+			_anim_acc += dt
+			if _anim_acc >= 1.0 / 15.0: ap.advance(_anim_acc); _anim_acc = 0.0
+		# orient to heading + terrain pitch
+		var fwd := Vector3(sin(heading), 0, cos(heading))
+		var hy: float = world.height_at(global_position.x + fwd.x * 0.8, global_position.z + fwd.z * 0.8) - world.height_at(global_position.x - fwd.x * 0.8, global_position.z - fwd.z * 0.8)
+		rotation = Vector3(-atan2(hy, 1.6) * 0.8, heading, 0)
+		_animate()
+
+	## A joined player's copy of a host animal: glide to the streamed position, play the host's animation.
+	func puppet_tick(dt: float, far: bool) -> void:
+		if dead: return
+		var p := global_position
+		var gap := p.distance_to(net_pos)
+		if gap > 25.0: p = net_pos                                  # first update, or it was far and hidden
+		else: p = p.lerp(net_pos, 1.0 - exp(-dt * 8.0))
+		heading = lerp_angle(heading, net_heading, 1.0 - exp(-dt * 8.0))
+		p.y = world.ground_y(p.x, p.z)
+		var moved := Vector2(p.x - global_position.x, p.z - global_position.z).length()
+		global_position = p
+		if far: return
+		_stride += moved
+		if _stride > (1.5 if speed < 2.5 else (2.8 if speed < 7.0 else 5.0)):
+			_stride = 0.0; _foot = not _foot
+			if mgr.tracks and p.y > world.WATER_LEVEL: mgr.tracks.add(self, p, heading, speed, _foot)
+		var fwd := Vector3(sin(heading), 0, cos(heading))
+		var hy: float = world.height_at(p.x + fwd.x * 0.8, p.z + fwd.z * 0.8) - world.height_at(p.x - fwd.x * 0.8, p.z - fwd.z * 0.8)
+		rotation = Vector3(-atan2(hy, 1.6) * 0.8, heading, 0)
+		if net_anim >= 0 and net_anim < Net.ANIM_NAMES.size(): _play(Net.ANIM_NAMES[net_anim], 0.25)
+		ap.speed_scale = net_anim_speed
+
+	func _animate() -> void:
+		var n := "Stand_Breathing_01"
+		var s := speed
+		if sp.base == "turkey":
+			# toms strut with the fan spread while calm; one walk clip is paced to the ground speed
+			n = TURKEY_STRUT if male and state == "graze" and s < 1.0 and (get_instance_id() / 7) % 3 != 0 else TURKEY_WALK
+			_play(n, 0.4)
+			ap.speed_scale = clampf(s / (0.62 * scale_f), 0.0, 3.6) if s > 0.08 else 0.0
+			return
+		if bedded or (resting and s < 0.15): n = "Lying_Breathing_01"
+		elif s < 0.15: n = "Stand_Eating_01" if state == "graze" else ("Stand_Idle_02" if state == "alert" else "Stand_Breathing_01")
+		elif s < 2.6: n = "Walk"
+		elif s < 6.5: n = "Trot"
+		elif s < 10.5: n = "Run"
+		else: n = "Sprint"
+		_play(n, 0.25)
+		var ns: float = mgr.native_speed[sp.base].get(n, 0.0)
+		ap.speed_scale = clampf(s / (ns * scale_f), 0.4, 2.2) if ns > 0.1 and s > 0.15 else 1.0
+
+	## Herd mates and hunters are solid too: step aside from them (middle circles; their noses may brush).
+	func _keep_apart(np: Vector3) -> Vector3:
+		for o in group.members:
+			if o == self or o.dead: continue
+			np = _apart_from(np, o.global_position, body_r + o.body_r + 0.25)
+		np = _apart_from(np, mgr.player_pos, body_r + 0.35)
+		return np
+
+	func _apart_from(np: Vector3, c: Vector3, rr: float) -> Vector3:
+		var dx := np.x - c.x; var dz := np.z - c.z; var d2 := dx * dx + dz * dz
+		if d2 >= rr * rr or d2 < 1e-8: return np
+		var d := sqrt(d2)
+		np.x = c.x + dx / d * rr; np.z = c.z + dz / d * rr
+		return np
+
+	## Where a floating carcass rides: mostly under, the flank showing (it lies on its side).
+	func float_y() -> float:
+		return world.WATER_LEVEL - (0.12 if sp.base == "turkey" else 0.3) * scale_f
+
+	## A floating carcass drifts (about walking pace in still water, faster with the wind behind it) to the nearest
+	## shallows, then settles on the bottom there, within reach of a wading hunter.
+	func drift(dt: float) -> void:
+		float_t += dt
+		var p := global_position
+		if shore == null:
+			shore = _nearest_shallows(p)
+			if shore == null: floating = false; return          # no shore anywhere near (cannot happen on these maps)
+		var to: Vector3 = shore - p; to.y = 0.0
+		var dist := to.length()
+		var h: float = world.height_at(p.x, p.z)
+		if h > world.WATER_LEVEL - 0.3 or dist < 0.3:
+			floating = false
+			p.y = world.ground_y(p.x, p.z)
+			global_position = p
+			set_meta("sent_dead", false)                     # one last update to joined players: where it beached
+			return
+		var v := minf(0.7, dist) * to / maxf(dist, 1e-4)
+		p.x += v.x * dt; p.z += v.z * dt
+		p.y = float_y() + sin(float_t * 1.3) * 0.025          # a gentle bob
+		heading = lerp_angle(heading, atan2(to.x, to.z) + PI * 0.5, 1.0 - exp(-dt * 0.3))   # swings broadside to its drift
+		rotation.y = heading
+		global_position = p
+
+	## The nearest spot where the water is shallow enough to wade up to the carcass (searched outward in rings).
+	func _nearest_shallows(p: Vector3):
+		for ring in range(1, 90):
+			var r := ring * 2.0
+			var n := 12 + ring * 2
+			var best = null; var best_h := -INF
+			for k in n:
+				var a := k * TAU / n
+				var x := p.x + sin(a) * r; var z := p.z + cos(a) * r
+				var h: float = world.height_at(x, z)
+				if h > world.WATER_LEVEL - 0.3 and world.in_bounds(x, z, 40.0) and h > best_h: best = Vector3(x, 0.0, z); best_h = h
+			if best != null:
+				# aim a little past the edge so it grounds in the shallows rather than stopping just short
+				var dir: Vector3 = (best - Vector3(p.x, 0.0, p.z)).normalized()
+				return best + dir * 1.0
+		return null
+
+	## Getting nowhere for a while despite trying to move (penned in by rocks, cliffs and water): drop the goal
+	## and head off the other way; after a few tries the herd's home moves too.
+	func _watchdog(dt: float, want: float) -> void:
+		watch_t += dt
+		if watch_t < 6.0: return
+		var moved := Vector2(global_position.x - watch_p.x, global_position.z - watch_p.z).length()
+		if want > 0.5 and moved < 1.5:
+			stuck_n += 1
+			goal = null
+			detour_h = heading + PI + rnd.randf_range(-0.8, 0.8); detour_t = 3.0
+			if stuck_n >= 3 and group.leader == self:
+				home += Vector3(rnd.randf_range(-80, 80), 0, rnd.randf_range(-80, 80))
+		else: stuck_n = 0
+		watch_t = 0.0; watch_p = global_position
+
+	## Daily routine: the herd leader moves the herd between open feed, water and bedding cover.
+	func _routine(dt: float) -> void:
+		var leader = group.leader
+		if leader == self or leader == null or leader.dead:
+			need_t -= dt
+			if need_t < 0.0:
+				need_t = rnd.randf_range(30.0, 70.0)
+				group.need = AnimalManager.need_at(world.time_of_day)
+				if not _suits(home, group.need):
+					for i in 16:
+						var ang := rnd.randf() * TAU; var r := rnd.randf_range(45.0, 230.0)
+						var c := home + Vector3(sin(ang) * r, 0, cos(ang) * r)
+						if world.in_bounds(c.x, c.z, 90.0) and world.slope_at(c.x, c.z) < 0.4 and _suits(c, group.need):
+							home = c; goal = c; break
+			resting = group.need == "rest" and goal == null and _suits(global_position, "rest")
+		else:
+			resting = leader.resting and leader.global_position.distance_to(global_position) < 28.0 and goal == null
+
+	func _suits(p: Vector3, need: String) -> bool:
+		var h: float = world.height_at(p.x, p.z); var d: float = world.density_at(p.x, p.z)
+		match need:
+			"feed": return h > 1.2 and d < 0.2
+			"drink": return h > 0.15 and h < 1.7
+		return h > 1.5 and d > 0.38
+
+	func _pick_goal() -> void:
+		var leader = group.leader
+		var base: Vector3 = leader.global_position if leader != null and leader != self and not leader.dead else home
+		var r := 12.0 if leader != null and leader != self else 60.0
+		for i in 6:
+			var g := Vector3(base.x + rnd.randf_range(-r, r), 0, base.z + rnd.randf_range(-r, r))
+			if world.height_at(g.x, g.z) > 1.0 and world.slope_at(g.x, g.z) < 0.4 and world.in_bounds(g.x, g.z, 80.0):
+				goal = g; return
+		if self == leader and rnd.randf() < 0.15:
+			home += Vector3(rnd.randf_range(-100, 100), 0, rnd.randf_range(-100, 100))
+
+	# --------------------------------------------------------- hit zones (world space, from the live skeleton)
+	func zones() -> Array:
+		if sp.base == "turkey":
+			var th := bone_pos("RigHead_00"); var tb := bone_pos("RigChest_013"); var tn := bone_pos("RigNeck1_019")
+			var ts: float = scale_f
+			return [
+				{"name": "Head", "type": "brain", "a": th, "r": 0.04 * ts, "bleed": 1.0},
+				{"name": "Neck", "type": "spine", "a": tn, "b": th, "r": 0.03 * ts, "bleed": 0.5},
+				{"name": "Heart", "type": "organ", "a": tb - Vector3(0, 0.1 * ts, 0), "r": 0.06 * ts, "bleed": 0.11},
+				{"name": "Lungs", "type": "organ", "a": tb - Vector3(0, 0.05 * ts, 0), "r": 0.09 * ts, "bleed": 0.06},
+				{"name": "Body", "type": "muscle", "a": tb - Vector3(0, 0.1 * ts, 0), "r": 0.17 * ts, "bleed": 0.012},
+			]
+		var up := global_transform.basis.y.normalized()
+		var head := bone_pos("RigHead_00"); var neck := bone_pos("RigNeck1_019")
+		var chest := bone_pos("RigChest_013"); var spine := bone_pos("RigSpine1_011"); var pelvis := bone_pos("RigPelvis_02")
+		var fwd := (chest - pelvis).normalized()
+		var s: float = scale_f * sp.zone
+		return [
+			{"name": "Brain", "type": "brain", "a": head + up * 0.02 * s, "r": 0.065 * s, "bleed": 1.0},
+			{"name": "Neck", "type": "organ", "a": neck, "b": head.lerp(neck, 0.35), "r": 0.085 * s, "bleed": 0.03},
+			{"name": "Spine", "type": "spine", "a": pelvis + up * 0.03 * s, "b": neck + up * 0.03 * s, "r": 0.055 * s, "bleed": 0.2},
+			{"name": "Heart", "type": "organ", "a": chest - up * 0.27 * s + fwd * 0.12 * s, "r": 0.075 * s, "bleed": 0.11},
+			{"name": "Lungs", "type": "organ", "a": chest - up * 0.16 * s, "r": 0.15 * s, "bleed": 0.055},
+			{"name": "Liver", "type": "organ", "a": chest - up * 0.2 * s - fwd * 0.3 * s, "r": 0.1 * s, "bleed": 0.012},
+			{"name": "Stomach", "type": "organ", "a": spine.lerp(chest, 0.5) - up * 0.22 * s, "r": 0.17 * s, "bleed": 0.0035},
+			{"name": "Body", "type": "muscle", "a": pelvis - up * 0.15 * s, "b": chest - up * 0.15 * s, "r": 0.24 * s, "bleed": 0.0015},
+			{"name": "Hindquarter", "type": "muscle", "a": pelvis - up * 0.12 * s, "r": 0.17 * s, "bleed": 0.002},
+		]
+
+	func raycast(a: Vector3, b: Vector3):
+		var c: Vector3 = global_position + Vector3(0, 0.9 * scale_f * sp.zone, 0)
+		if _seg_sphere(a, b, c, 1.6 * scale_f * sp.zone) < 0.0: return null
+		var first := -1.0; var hit := []
+		for z in zones():
+			var t := _seg_capsule(a, b, z.a, z.b, z.r) if z.has("b") else _seg_sphere(a, b, z.a, z.r)
+			if t >= 0.0:
+				hit.append(z)
+				if first < 0.0 or t < first: first = t
+		if hit.is_empty(): return null
+		var has_organ := hit.any(func(z): return z.type != "muscle")
+		var out := []
+		for z in hit:
+			if z.type == "muscle" and has_organ: continue
+			out.append(z)
+		return {"t": first, "zones": out}
+
+	static func _seg_sphere(a: Vector3, b: Vector3, c: Vector3, r: float) -> float:
+		var d := b - a; var f := a - c
+		var A := d.dot(d); var B := 2.0 * f.dot(d); var C := f.dot(f) - r * r
+		var disc := B * B - 4.0 * A * C
+		if disc < 0.0 or A < 1e-12: return -1.0
+		var sq := sqrt(disc)
+		var t1 := (-B - sq) / (2.0 * A); var t2 := (-B + sq) / (2.0 * A)
+		if t1 >= 0.0 and t1 <= 1.0: return t1
+		if t1 < 0.0 and t2 >= 0.0: return 0.0
+		return -1.0
+
+	static func _seg_capsule(a: Vector3, b: Vector3, p: Vector3, q: Vector3, r: float) -> float:
+		var best := -1.0
+		for i in 6:
+			var t := _seg_sphere(a, b, p.lerp(q, i / 5.0), r)
+			if t >= 0.0 and (best < 0.0 or t < best): best = t
+		return best

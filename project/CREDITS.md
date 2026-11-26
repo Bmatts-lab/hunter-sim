@@ -1,0 +1,38 @@
+# Hunter Sim — Credits
+
+## 3D models (Sketchfab)
+- "Realistic Animated Doe 3D Model" by WildMesh 3D — CC BY 4.0 — https://sketchfab.com/3d-models/b6172618aa304473a4cf7b9246c0a218
+- "Realistic Animated Elk 3D Model" by WildMesh 3D — CC BY 4.0 — https://sketchfab.com/3d-models/787834f9caa2474d9f1814b807c072d7
+- "Realistic Animated Bear 3D Model" by WildMesh 3D — CC BY 4.0 — https://sketchfab.com/3d-models/bffc3c87d2d148ff8533e1cc8a11c9f1
+- "Coniferous Forest Assets Pack" by Dari (@dariiiii) — CC BY 4.0 — https://sketchfab.com/3d-models/240ce9cf0ad3474f809a59f9446e63cd
+- "Fir Douglas Pine" by High Quality Work (@Varleyhal) — Sketchfab Free Standard license — https://sketchfab.com/3d-models/d962847495f44c7d9daaab10c2c4878e
+
+- "Remington 870 Shotgun" by Andrei Milin (@milinam2002) — CC BY 4.0 — https://sketchfab.com/3d-models/6db0ad4764d14eee8f063eea3600071b
+- "Revolver .357 Magnum" by Artem Goyko (@Artem.Goyko) — CC BY 4.0 — https://sketchfab.com/3d-models/360c6276282e48109fcca66f31004d81
+- "Compound Bow" by Jadon_TheArtist — CC BY 4.0 — https://sketchfab.com/3d-models/962312982e984e97882fb61cdc5c8cc7
+- "Recurve Bow" by Sengchor — CC BY 4.0 — https://sketchfab.com/3d-models/6cfcb941316b4ac5a5ba11952c205950
+- "Turkey (Rigged)" by Dreaming In Alternation 27 — CC BY 4.0 — https://sketchfab.com/3d-models/eb134287d1b548bb86148f6fb0c50352
+Models were resized, re-oriented and re-coloured for the game; mule deer, white-tailed deer, Rocky Mountain elk and grizzly are size and coat variants of the WildMesh doe, elk and bear.
+
+## Quaternius (CC0 — public domain)
+- "Universal Base Characters" (Superhero Male) and "Universal Animation Library" by Quaternius — CC0 — https://quaternius.com
+The multiplayer hunter: the base character re-dressed in hunting clothes for the game, animated with the library's clips.
+
+## Poly Haven (CC0 — public domain)
+Models: bolt_action_rifle_7_62, fern_02, grass_medium_01, moss_01, shrub_02, dry_branches_medium_01, dead_tree_trunk, dead_tree_trunk_02, tree_stump_01, tree_stump_02, rock_moss_set_01, rock_moss_set_02, boulder_01, wooden_picnic_table, stone_fire_pit, Lantern_01, wooden_crate_01, wooden_barrels_01, wooden_axe, ammo_box.
+Textures: forest_ground_04, forest_leaves_02, rock_face, forrest_ground_01, leafy_grass, coast_sand_01, ganges_river_pebbles, rocky_trail, snow_02, brown_mud_leaves_01, bark_brown_02, weathered_brown_planks, roof_slates_02, rustic_stone_wall, wood_planks_dirt. https://polyhaven.com
+
+## Engine & plugins
+- Godot Engine 4.7 — MIT — https://godotengine.org
+- Terrain3D by Tokisan Games — MIT — https://github.com/TokisanGames/Terrain3D
+
+## Sounds
+Field recordings, trimmed and levelled for the game.
+
+- Elk bugles and calf calls, coyotes, wolves, red fox, red squirrel, Townsend's solitaire, dawn chorus, wind in trees, stream: Yellowstone National Park Sound Library, National Park Service / Jennifer Jerrett and the MSU Acoustic Atlas. Public domain. https://www.nps.gov/yell/learn/photosmultimedia/soundlibrary.htm
+- Common raven, ruffed grouse, American robin: Yellowstone sound library (NPS / David Restivo; NPS and MSU Acoustic Atlas / Jennifer Jerrett). Public domain, via Wikimedia Commons.
+- Footsteps: "Walking on grass" and "Walking through leaves" by Gravity Sound, CC BY 4.0, via Wikimedia Commons. https://commons.wikimedia.org/wiki/File:Walking_on_grass_(Gravity_Sound).wav
+- Rifle report (layered with synthesised echo): "9 mm gunshot" by Mike Koenig (uploaded by Dantedun), CC BY-SA 4.0. https://commons.wikimedia.org/wiki/File:9_mm_gunshot-mike-koenig-123.wav
+- Barred owl: "Strix varia - Barred Owl XC457078" by Rob Porter, CC BY-SA 4.0. https://commons.wikimedia.org/wiki/File:Strix_varia_-_Barred_Owl_XC457078.mp3
+- Woodpecker drumming: "Black woodpecker Dryocopus martius female drumming" by Alexander Kürthy, CC BY-SA 4.0. https://commons.wikimedia.org/wiki/File:Black_woodpecker_Dryocopus_martius_female_drumming.ogg
+- Wild turkey: "Meleagris gallopavo - Wild Turkey XC134744" by Jonathon Jongsma, CC BY-SA 3.0. https://commons.wikimedia.org/wiki/File:Meleagris_gallopavo_-_Wild_Turkey_XC134744.ogg
