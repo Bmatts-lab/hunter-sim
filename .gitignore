@@ -5,7 +5,7 @@ project/.godot/
 *.import.tmp
 
 # The engine and export templates (download Godot 4.7.2 separately; see README.md)
-tools/
+/tools/
 
 # Builds and release zips (published as GitHub Releases instead)
 build/
@@ -31,3 +31,7 @@ desktop.ini
 
 # Godot's temporary copies of locked add-on libraries
 ~*.dll
+
+# Mixamo character and animations: allowed inside the game, but the raw files must not be redistributed.
+# Rebuild with:  blender -b --python project/tools/build_hunter_glb.py  (needs the Mixamo downloads, see README.md)
+project/assets/characters/steve/

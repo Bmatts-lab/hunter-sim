@@ -571,17 +571,38 @@ func _avatar_poses() -> void:
 	var p0: Vector3 = w.structures.spawn_pos + Vector3(3, 0, 3); p0.y = w.height_at(p0.x, p0.z)
 	var rh := RemoteHunter.new(); rh.pname = "Sam"; rh.world = w; m.add_child(rh)
 	var yaw := 0.6
-	for pose in [["stand", 0, "74a_avatar_stand"], ["stand", 1, "74b_avatar_walk"], ["crouch", 0, "74c_avatar_crouch"], ["prone", 0, "74d_avatar_prone"]]:
+	var rifle := RemoteHunter.ITEMS.find("rifle") + 1; var binos := RemoteHunter.ITEMS.find("binoculars") + 1
+	# [stance, metres per second, item, flags, shot]
+	for pose in [["stand", 0.0, rifle, 0, "74a_avatar_stand"], ["stand", 1.5, rifle, 1, "74b_avatar_walk"],
+			["stand", 0.0, rifle, RemoteHunter.AIMING, "74c_avatar_aim"], ["crouch", 0.0, rifle, 0, "74d_avatar_crouch"],
+			["prone", 0.0, rifle, 0, "74e_avatar_prone"], ["stand", 0.0, binos, 0, "74f_avatar_binos"],
+			["stand", 0.0, binos, RemoteHunter.AIMING, "74g_avatar_binos_up"], ["stand", 4.5, rifle, 3, "74h_avatar_run"],
+			["stand", 0.0, RemoteHunter.ITEMS.find("compound") + 1, 0, "74i_avatar_bow"],
+			["stand", 0.0, RemoteHunter.ITEMS.find("call") + 1, 0, "74j_avatar_call"],
+			["stand", 0.0, RemoteHunter.ITEMS.find("shotgun") + 1, 0, "74k_avatar_shotgun"]]:
 		var st: int = ["stand", "crouch", "prone"].find(pose[0])
-		for f in 50:
-			var p := p0
-			if pose[1] == 1: p += Vector3(-sin(yaw), 0, -cos(yaw)) * f * 0.025; p.y = w.height_at(p.x, p.z)
-			rh.receive(PackedFloat32Array([p.x, p.y, p.z, yaw, 0.0, st, pose[1], 0.2, 0.5, 1.0, 1, 1.6]))
+		var t0 := Time.get_ticks_msec()
+		var p := p0
+		while Time.get_ticks_msec() - t0 < 2500:
+			var dt := get_process_delta_time()
+			if pose[1] > 0.0: p += Vector3(-sin(yaw), 0, -cos(yaw)) * pose[1] * dt; p.y = w.height_at(p.x, p.z)
+			rh.receive(PackedFloat32Array([p.x, p.y, p.z, yaw, 0.0, st, pose[3], 0.2, 0.5, 1.0, pose[2], 1.6]))
 			await get_tree().process_frame
+		if pose[1] > 0.0: await _wait(1)
 		var fwd := Vector3(-sin(yaw), 0, -cos(yaw)); var rgt := Vector3(cos(yaw), 0, -sin(yaw))
 		_stand(rh.global_position + (fwd * 0.8 + rgt * 0.6).normalized() * 3.6, rh.global_position + Vector3(0, 0.3 if pose[0] == "prone" else 0.9, 0))
 		m.player.set_stance("crouch" if pose[0] == "prone" else "stand")
-		await _wait(8); await _shot(pose[2])
+		await _wait(8); await _shot(pose[4])
+		# the arms keep their shape (bone adjustments must never stretch a limb)
+		var worst := 0.0; var which := ""
+		for pair in [["RightArm", "RightForeArm"], ["RightForeArm", "RightHand"], ["RightHand", "RightHandMiddle1"],
+				["LeftArm", "LeftForeArm"], ["LeftForeArm", "LeftHand"], ["LeftHand", "LeftHandMiddle1"]]:
+			var a: int = rh._bone[pair[0]]; var b: int = rh._bone[pair[1]]
+			var now := rh._world(a).distance_to(rh._world(b))
+			var rest := (rh.skel.global_transform.basis * (rh.skel.get_bone_global_rest(a).origin - rh.skel.get_bone_global_rest(b).origin)).length()
+			var dev := absf(now / rest - 1.0)
+			if dev > worst: worst = dev; which = "%s-%s %.3f m (rest %.3f)" % [pair[0], pair[1], now, rest]
+		_check(worst < 0.05, "%s: limbs keep their length (worst %s)" % [pose[4], which])
 	rh.queue_free()
 
 func _mp_host() -> void:

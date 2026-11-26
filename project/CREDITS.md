@@ -14,9 +14,11 @@
 - "Turkey (Rigged)" by Dreaming In Alternation 27 — CC BY 4.0 — https://sketchfab.com/3d-models/eb134287d1b548bb86148f6fb0c50352
 Models were resized, re-oriented and re-coloured for the game; mule deer, white-tailed deer, Rocky Mountain elk and grizzly are size and coat variants of the WildMesh doe, elk and bear.
 
-## Quaternius (CC0 — public domain)
-- "Universal Base Characters" (Superhero Male body, Buzzed hair and Beard) and "Universal Animation Library" by Quaternius — CC0 — https://quaternius.com
-The multiplayer hunter: the base character re-dressed in hunting clothes for the game, animated with the library's clips.
+## Mixamo (Adobe)
+- Multiplayer hunter: the "Steve" character and motion-capture animations (rifle idle/walk/run/aim, crouched and prone
+  rifle clips, idle, walk, run, crouch) from Mixamo — https://www.mixamo.com — used under Adobe's Mixamo terms, which allow
+  them in commercial games when built into the game. The helmet was removed and a blaze-orange cap and vest added for
+  the game. The raw files are not redistributed (they are left out of the source repository; see tools/build_hunter_glb.py).
 
 ## Poly Haven (CC0 — public domain)
 Models: bolt_action_rifle_7_62, fern_02, grass_medium_01, moss_01, shrub_02, dry_branches_medium_01, dead_tree_trunk, dead_tree_trunk_02, tree_stump_01, tree_stump_02, rock_moss_set_01, rock_moss_set_02, boulder_01, wooden_picnic_table, stone_fire_pit, Lantern_01, wooden_crate_01, wooden_barrels_01, wooden_axe, ammo_box.

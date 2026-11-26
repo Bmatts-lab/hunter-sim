@@ -1,12 +1,24 @@
 extends Node3D
 class_name RemoteHunter
-## Another player's hunter. It uses a rigged CC0 character (Quaternius Universal Base Characters) dressed in hunting clothes:
-## a blaze-orange vest and cap, a khaki jacket, pants and boots, and a rifle slung on the back.
-## It is animated with the Quaternius Universal Animation Library and smoothed from network updates.
+## Another player's hunter. A realistic Mixamo character ("Steve": olive field jacket, trousers, webbing and leather
+## boots) wearing a blaze-orange cap and vest, animated with Mixamo motion capture: carrying, walking, running and aiming
+## a rifle, crouched and prone, plus empty-handed clips for binoculars, calls and the rest.
+## Whatever that player holds is in his hands: long guns sit in the right palm pointing at the left hand (so they follow
+## every clip), binoculars are held at the chest in both hands and raised to the eyes while that player looks through
+## them, and the head and shoulders follow where he is looking. Smoothed from network updates.
 ## On the host it also stands in for that player in the animals' senses (same fields Hunter offers them).
+## The model is built by tools/build_hunter_glb.py from the Mixamo downloads (see CREDITS.md).
 
-const HERO := preload("res://assets/characters/hunter/Superhero_Male_FullBody.gltf")
-const ANIMS := preload("res://assets/characters/hunter/UAL1_Standard.glb")
+const HERO := preload("res://assets/characters/steve/hunter.glb")
+const RIFLE := preload("res://assets/polyhaven/models/bolt_action_rifle_7_62/bolt_action_rifle_7_62_2k.gltf")
+## what a player can hold, as sent over the network (index + 1; 0 = nothing)
+const ITEMS := ["rifle", "shotgun", "revolver", "compound", "recurve", "binoculars", "device", "call", "spray"]
+const LONG_GUNS := ["rifle", "shotgun"]
+const AIMING := 16                     # state flag: looking through the scope / binoculars or drawing the bow
+# rough ground speed each clip was captured at (m/s), so feet don't skate
+const CLIP_SPEED := {"walk": 1.45, "rifle_walk": 1.4, "run": 3.9, "rifle_run": 3.7, "crouch_walk": 1.0,
+	"rifle_crouch_walk": 0.95, "prone_forward": 0.35}
+const B := "mixamorig_"
 
 var pname := "Hunter"
 var world
@@ -24,299 +36,42 @@ func scent_factor() -> float: return _scent
 var yaw := 0.0
 var pitch := 0.0
 var item := 0
+var aiming := false
 var _target := Vector3.ZERO
 var _target_yaw := 0.0
 var _has := false
 var _last_pos := Vector3.ZERO
 var _speed := 0.0
-var _lie := 0.0            # 0 upright .. 1 lying face down (eased, so going prone is a motion, not a snap)
+var _prone := 0.0          # 0..1 eased: slides the body back so a prone hunter's head stays where the player is
+var _raise := 0.0          # 0..1 eased: binoculars from chest to eyes
 
-var body: Node3D          # rotated by yaw (and tipped forward when prone)
+var body: Node3D           # rotated by yaw
 var model: Node3D
 var skel: Skeleton3D
 var anim: AnimationPlayer
-var rifle: Node3D
 var tag: Label3D
 var lamp: SpotLight3D
 var _clip := ""
 var _anim_acc := 0.0
-var _head := -1
-var _head_parent := -1
-
-const ORANGE := Color(1.0, 0.33, 0.03)
-const HAIR := [preload("res://assets/characters/hunter/hair/Hair_Buzzed.gltf"), preload("res://assets/characters/hunter/hair/Hair_Beard.gltf")]
-const HAIR_TINT := Color(0.42, 0.3, 0.2)   # brown (the hair texture is grey)
-const CAP_Y := 1.745       # scalp above this (rest pose, metres) is under the cap
-# clothing layers painted on the body, and how far each stands off the skin (m): loose layers hide the base body's muscles
-enum { SKIN, JACKET, VEST, PANTS, BOOT, CAP }
-const THICK := [0.0, 0.03, 0.045, 0.024, 0.026, 0.004]
-# rough ground speed each clip was animated for (m/s), so feet don't skate
-const CLIP_SPEED := {"Walk": 1.45, "Jog_Fwd": 3.3, "Sprint": 5.6, "Crouch_Fwd": 1.15}
-
-static var _lib: AnimationLibrary
-static var _dressed: ArrayMesh
-static var _cloth: ShaderMaterial
-
-## Which clothing layer covers a vertex of the base body, from the bone that moves it most and its rest position
-## (metres, Y up, the model facing +Z). SKIN = bare (face, ears, neck, hands).
-static func _layer(bone: String, p: Vector3) -> int:
-	if bone == "Head" or bone == "neck_01":
-		if p.y > CAP_Y: return CAP
-		if p.y < 1.535: return JACKET         # jacket collar
-		return SKIN
-	for f in ["hand", "index", "middle", "pinky", "ring", "thumb"]:
-		if bone.begins_with(f): return SKIN
-	if bone.begins_with("upperarm") or bone.begins_with("lowerarm"): return JACKET
-	if bone.begins_with("clavicle"): return VEST if absf(p.x) < 0.15 else JACKET
-	if bone.begins_with("spine"): return VEST if absf(p.x) < 0.17 or p.y < 1.25 else JACKET     # arm holes
-	if bone == "pelvis": return VEST if p.y > 0.97 else (JACKET if p.y > 0.91 else PANTS)
-	if bone.begins_with("thigh"): return PANTS
-	if bone.begins_with("calf"): return BOOT if p.y < 0.3 else PANTS
-	if bone.begins_with("foot") or bone.begins_with("ball"): return BOOT
-	return SKIN
-
-## Builds (once, shared by every remote hunter) the clothed body mesh, its material and the animation library.
-## The base body is a muscular superhero, so clothing isn't just paint: the clothed parts are smoothed (muscle detail
-## melts away) and pushed out by each layer's thickness into loose sleeves, trouser legs and a padded vest, with a
-## fuller waist. Vertices stay skinned to the same bones, so the clothes move with every animation.
-static func _prepare(body_mi: MeshInstance3D) -> void:
-	if _dressed: return
-	var src := body_mi.mesh
-	var arrays := src.surface_get_arrays(0)
-	var verts: PackedVector3Array = arrays[Mesh.ARRAY_VERTEX]
-	var norms: PackedVector3Array = arrays[Mesh.ARRAY_NORMAL]
-	var idx: PackedInt32Array = arrays[Mesh.ARRAY_INDEX]
-	var bones: PackedInt32Array = arrays[Mesh.ARRAY_BONES]
-	var weights: PackedFloat32Array = arrays[Mesh.ARRAY_WEIGHTS]
-	var n := verts.size()
-	var per := bones.size() / maxi(n, 1)
-	var names := []
-	for i in body_mi.skin.get_bind_count(): names.append(String(body_mi.skin.get_bind_name(i)))
-	var layer := PackedInt32Array(); layer.resize(n)
-	for v in n:
-		var best := 0; var bw := -1.0
-		for k in per:
-			if weights[v * per + k] > bw: bw = weights[v * per + k]; best = bones[v * per + k]
-		layer[v] = _layer(names[best] if best < names.size() else "", verts[v])
-	# weld the copies of a vertex that the UV seams split, so the cloth moves as one closed surface
-	var gid := PackedInt32Array(); gid.resize(n)
-	var key := {}; var gpos := PackedVector3Array(); var glay := PackedInt32Array()
-	for v in n:
-		var k := Vector3i((verts[v] * 10000.0).round())
-		if not key.has(k): key[k] = gpos.size(); gpos.append(verts[v]); glay.append(layer[v])
-		gid[v] = key[k]
-	var g := gpos.size()
-	var nb: Array[PackedInt32Array] = []; nb.resize(g)
-	for t in range(0, idx.size(), 3):
-		for e in 3:
-			var a := gid[idx[t + e]]; var b := gid[idx[t + (e + 1) % 3]]
-			if a != b and not nb[a].has(b): nb[a].append(b); nb[b].append(a)
-	# cloth bordering skin (cuffs, collar, cap edge) stays put, so the hems meet the skin cleanly
-	var free := PackedByteArray(); free.resize(g)
-	for i in g:
-		free[i] = 1 if glay[i] != SKIN else 0
-		for j in nb[i]:
-			if glay[j] == SKIN: free[i] = 0
-	# smooth away the muscle definition (Taubin: alternate shrink and grow steps, so the volume doesn't collapse)
-	for it in 24:
-		var lam := 0.5 if it % 2 == 0 else -0.53
-		var np := gpos.duplicate()
-		for i in g:
-			if free[i] == 0 or nb[i].is_empty(): continue
-			var s := Vector3.ZERO
-			for j in nb[i]: s += gpos[j]
-			np[i] = gpos[i] + (s / nb[i].size() - gpos[i]) * lam
-		gpos = np
-	# push each layer out from the smoothed surface; the waist fills out so the superhero V-taper goes
-	var gn := _group_normals(gpos, gid, idx, g)
-	var agree := 0.0
-	for v in n: agree += gn[gid[v]].dot(norms[v])
-	var flip := -1.0 if agree < 0.0 else 1.0       # match the winding the model's own normals use
-	for i in g: gn[i] *= flip
-	var th := PackedFloat32Array(); th.resize(g)
-	for i in g:
-		var t: float = THICK[glay[i]]
-		if glay[i] == VEST or glay[i] == JACKET:
-			t += 0.03 * clampf(1.0 - absf(gpos[i].y - 1.06) / 0.2, 0.0, 1.0)
-		th[i] = t
-	for it in 2:     # soften the steps between layers a little
-		var nt := th.duplicate()
-		for i in g:
-			if glay[i] == SKIN or nb[i].is_empty(): continue
-			var s := th[i]; var c := 1
-			for j in nb[i]:
-				if glay[j] != SKIN: s += th[j]; c += 1
-			nt[i] = s / c
-		th = nt
-	for i in g: gpos[i] += gn[i] * th[i]
-	gn = _group_normals(gpos, gid, idx, g)
-	for i in g: gn[i] *= flip
-	# per vertex: the new shape, layer weights in COLOR (r vest, g pants, b boot, a clothed) and the rest position
-	# plus cap weight in CUSTOM0 for the fabric patterns (from the rest pose, so camo doesn't swim as he moves)
-	var cols := PackedColorArray(); cols.resize(n)
-	var cust := PackedFloat32Array(); cust.resize(n * 4)
-	var orig := verts.duplicate()
-	for v in n:
-		var L := layer[v]
-		if L != SKIN: verts[v] = gpos[gid[v]]; norms[v] = gn[gid[v]]
-		cols[v] = Color(1.0 if L == VEST else 0.0, 1.0 if L == PANTS else 0.0, 1.0 if L == BOOT else 0.0, 0.0 if L == SKIN else 1.0)
-		cust[v * 4] = orig[v].x; cust[v * 4 + 1] = orig[v].y; cust[v * 4 + 2] = orig[v].z; cust[v * 4 + 3] = 1.0 if L == CAP else 0.0
-	arrays[Mesh.ARRAY_VERTEX] = verts
-	arrays[Mesh.ARRAY_NORMAL] = norms
-	arrays[Mesh.ARRAY_COLOR] = cols
-	arrays[Mesh.ARRAY_CUSTOM0] = cust
-	var flags := Mesh.ARRAY_CUSTOM_RGBA_FLOAT << Mesh.ARRAY_FORMAT_CUSTOM0_SHIFT
-	if per == 8: flags |= Mesh.ARRAY_FLAG_USE_8_BONE_WEIGHTS
-	_dressed = ArrayMesh.new()
-	_dressed.add_surface_from_arrays(Mesh.PRIMITIVE_TRIANGLES, arrays, [], {}, flags)
-	var old := src.surface_get_material(0) as BaseMaterial3D
-	var sh := Shader.new()
-	sh.code = """
-shader_type spatial;
-uniform sampler2D skin_tex : source_color, filter_linear_mipmap, repeat_enable;
-uniform sampler2D normal_tex : hint_normal, filter_linear_mipmap, repeat_enable;
-varying vec4 wt;
-varying vec4 rest;
-void vertex() { wt = COLOR; rest = CUSTOM0; }
-
-float hash(vec3 p) { p = fract(p * 0.3183099 + 0.1); p *= 17.0; return fract(p.x * p.y * p.z * (p.x + p.y + p.z)); }
-float vnoise(vec3 x) {
-	vec3 i = floor(x); vec3 f = fract(x); f = f * f * (3.0 - 2.0 * f);
-	return mix(mix(mix(hash(i), hash(i + vec3(1, 0, 0)), f.x), mix(hash(i + vec3(0, 1, 0)), hash(i + vec3(1, 1, 0)), f.x), f.y),
-	           mix(mix(hash(i + vec3(0, 0, 1)), hash(i + vec3(1, 0, 1)), f.x), mix(hash(i + vec3(0, 1, 1)), hash(i + vec3(1, 1, 1)), f.x), f.y), f.z);
-}
-float fbm(vec3 p) { return vnoise(p) * 0.55 + vnoise(p * 2.1) * 0.3 + vnoise(p * 4.3) * 0.15; }
-// woodland camouflage: olive, bark-brown and near-black blotches over dry-grass tan (sRGB)
-vec3 camo(vec3 p) {
-	vec3 c = vec3(0.5, 0.44, 0.33);
-	c = mix(c, vec3(0.37, 0.37, 0.24), smoothstep(0.48, 0.51, fbm(p * vec3(16.0, 8.0, 16.0))));
-	c = mix(c, vec3(0.31, 0.24, 0.16), smoothstep(0.55, 0.58, fbm(p * vec3(20.0, 10.0, 20.0) + 13.7)));
-	c = mix(c, vec3(0.16, 0.14, 0.11), smoothstep(0.64, 0.67, fbm(p * 30.0 + 41.0)));
-	return c;
-}
-void fragment() {
-	vec3 p = rest.xyz;
-	float cloth = wt.a;
-	float jacket = cloth - wt.r - wt.g - wt.b - rest.w;
-	// the layer with the most weight wins, so borders are crisp seams
-	int m = 0; float best = jacket;
-	if (wt.r > best) { best = wt.r; m = 1; }
-	if (wt.g > best) { best = wt.g; m = 2; }
-	if (wt.b > best) { best = wt.b; m = 3; }
-	if (rest.w > best) { m = 4; }
-	float weave = vnoise(p * 300.0);
-	vec3 col; float rough = 0.93;
-	if (m == 0) col = camo(p);
-	else if (m == 1) {
-		col = vec3(1.0, 0.33, 0.03) * (0.9 + 0.1 * weave);
-		if (p.z > 0.0 && abs(p.x) < 0.008) col = vec3(0.1);                 // front zip
-		rough = 0.85;
-	} else if (m == 2) col = camo(p + vec3(3.1, 0.0, 1.7)) * 0.82;
-	else if (m == 3) {
-		col = vec3(0.3, 0.19, 0.11) * (0.8 + 0.2 * vnoise(p * 40.0));       // leather
-		if (p.y < 0.035) col = vec3(0.07, 0.06, 0.05);                        // sole
-		rough = 0.6;
-	} else col = vec3(1.0, 0.33, 0.03);
-	float c = smoothstep(0.35, 0.65, cloth);
-	ALBEDO = mix(texture(skin_tex, UV).rgb, pow(col, vec3(2.2)), c);
-	ROUGHNESS = mix(0.55, rough, c);
-	// cloth gets a fine weave and soft folds instead of the body's muscle normal map
-	float fx = vnoise(p * vec3(50.0, 18.0, 50.0)) - 0.5;
-	float fy = vnoise(p * vec3(18.0, 50.0, 18.0) + 7.0) - 0.5;
-	vec3 cn = vec3(0.5 + fx * 0.4 + (weave - 0.5) * 0.12, 0.5 + fy * 0.4, 1.0);
-	NORMAL_MAP = mix(texture(normal_tex, UV).rgb, cn, c);
-}
-"""
-	_cloth = ShaderMaterial.new(); _cloth.shader = sh
-	if old:
-		_cloth.set_shader_parameter("skin_tex", old.albedo_texture)
-		_cloth.set_shader_parameter("normal_tex", old.normal_texture)
-	var src_scene: Node = ANIMS.instantiate()
-	var ap: AnimationPlayer = src_scene.find_children("*", "AnimationPlayer", true, false)[0]
-	_lib = ap.get_animation_library("")
-	src_scene.free()
-
-## Area-weighted normals of the welded surface (one per welded vertex, so there are no seams in the shading).
-static func _group_normals(gpos: PackedVector3Array, gid: PackedInt32Array, idx: PackedInt32Array, g: int) -> PackedVector3Array:
-	var gn := PackedVector3Array(); gn.resize(g)
-	for t in range(0, idx.size(), 3):
-		var a := gid[idx[t]]; var b := gid[idx[t + 1]]; var c := gid[idx[t + 2]]
-		var fn := (gpos[c] - gpos[a]).cross(gpos[b] - gpos[a])
-		gn[a] += fn; gn[b] += fn; gn[c] += fn
-	for i in g: gn[i] = gn[i].normalized()
-	return gn
-
-## Builds the shared mesh, material and animations ahead of time (while a multiplayer hunt loads),
-## so a friend appearing mid-hunt doesn't make the game stutter.
-static func warm_up() -> void:
-	if _dressed: return
-	var hero: Node = HERO.instantiate()
-	for mi: MeshInstance3D in hero.find_children("*", "MeshInstance3D", true, false):
-		if mi.name == "SuperHero_Male": _prepare(mi)
-	hero.free()
-
-func _mat(c: Color, rough := 0.85) -> StandardMaterial3D:
-	var m := StandardMaterial3D.new(); m.albedo_color = c; m.roughness = rough; return m
-
-func _part(parent: Node3D, mesh: Mesh, pos: Vector3, mat: Material, rot := Vector3.ZERO) -> MeshInstance3D:
-	var mi := MeshInstance3D.new(); mi.mesh = mesh; mi.material_override = mat; mi.position = pos; mi.rotation = rot
-	parent.add_child(mi); return mi
-
-func _cyl(top: float, bottom: float, h: float) -> CylinderMesh:
-	var c := CylinderMesh.new(); c.top_radius = top; c.bottom_radius = bottom; c.height = h; c.radial_segments = 14; c.rings = 1; return c
-
-## A node that follows a bone, holding children placed in the model's rest-pose space (so the rig's bone axes don't matter).
-func _on_bone(bone: String, rest_xf: Transform3D) -> Node3D:
-	var ba := BoneAttachment3D.new(); ba.bone_name = bone; skel.add_child(ba)
-	var holder := Node3D.new(); ba.add_child(holder)
-	holder.transform = skel.get_bone_global_rest(skel.find_bone(bone)).affine_inverse() * rest_xf
-	return holder
+var _bone := {}
+var _saved := {}           # bone -> animated local rotation, put back before the next animation step
+var _held := {}            # item name -> model in the hands (built when first needed)
 
 func _ready() -> void:
 	body = Node3D.new(); add_child(body)
 	model = HERO.instantiate(); model.rotation.y = PI; body.add_child(model)      # the model faces +Z; hunters face -Z
 	skel = model.find_children("*", "Skeleton3D", true, false)[0]
+	anim = model.find_children("*", "AnimationPlayer", true, false)[0]
+	anim.callback_mode_process = AnimationMixer.ANIMATION_CALLBACK_MODE_PROCESS_MANUAL
+	for n in anim.get_animation_list(): anim.get_animation(n).loop_mode = Animation.LOOP_LINEAR
 	for mi: MeshInstance3D in model.find_children("*", "MeshInstance3D", true, false):
 		mi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_ON
 		mi.visibility_range_end = 700.0
-		if mi.name == "SuperHero_Male":
-			_prepare(mi)
-			mi.mesh = _dressed; mi.material_override = _cloth
-		elif mi.name == "Eyebrows":
-			mi.visibility_range_end = 60.0
-	anim = AnimationPlayer.new(); model.add_child(anim)
-	anim.add_animation_library("", _lib)
-	anim.callback_mode_process = AnimationMixer.ANIMATION_CALLBACK_MODE_PROCESS_MANUAL
-	_head = skel.find_bone("Head"); _head_parent = skel.get_bone_parent(_head)
-	_play("Idle", 0.0)
-	# short hair and a beard, skinned to this skeleton
-	for h: PackedScene in HAIR:
-		var hs: Node = h.instantiate()
-		for hm: MeshInstance3D in hs.find_children("*", "MeshInstance3D", true, false):
-			var mi := MeshInstance3D.new(); mi.mesh = hm.mesh; mi.skin = hm.skin
-			skel.add_child(mi); mi.skeleton = NodePath("..")
-			mi.visibility_range_end = 150.0
-			var hmat := hm.mesh.surface_get_material(0)
-			if hmat is BaseMaterial3D:
-				hmat = hmat.duplicate(); hmat.albedo_color = HAIR_TINT
-				mi.material_override = hmat
-		hs.free()
-	# cap brim (the crown is painted on the head) and the rifle slung across the back
-	var orange := _mat(ORANGE, 0.75); var dark := _mat(Color(0.08, 0.08, 0.09), 0.4); var wood := _mat(Color(0.36, 0.22, 0.12), 0.55)
-	var cap := _on_bone("Head", Transform3D(Basis(), Vector3(0, 1.75, 0.0)))
-	var crown := _cyl(0.104, 0.112, 0.07); _part(cap, crown, Vector3(0, 0.005, -0.012), orange)
-	var dome := SphereMesh.new(); dome.radius = 0.104; dome.height = 0.11; dome.radial_segments = 16; dome.rings = 6
-	_part(cap, dome, Vector3(0, 0.04, -0.012), orange)
-	var brim := BoxMesh.new(); brim.size = Vector3(0.17, 0.012, 0.09)
-	_part(cap, brim, Vector3(0, -0.02, 0.12), orange, Vector3(0.14, 0, 0))
-	var sling := Basis.looking_at(Vector3(-0.5, 0.86, 0.0).normalized(), Vector3(0, 0, -1))   # muzzle up over the right shoulder
-	rifle = _on_bone("spine_03", Transform3D(sling, Vector3(0.0, 1.08, -0.2)))
-	var stock := BoxMesh.new(); stock.size = Vector3(0.045, 0.1, 0.42)
-	_part(rifle, stock, Vector3(0, -0.01, 0.2), wood)
-	var fore := BoxMesh.new(); fore.size = Vector3(0.04, 0.05, 0.4)
-	_part(rifle, fore, Vector3(0, 0.0, -0.2), wood)
-	_part(rifle, _cyl(0.011, 0.013, 0.5), Vector3(0, 0.03, -0.58), dark, Vector3(PI / 2.0, 0, 0))
-	_part(rifle, _cyl(0.02, 0.02, 0.28), Vector3(0, 0.09, -0.08), dark, Vector3(PI / 2.0, 0, 0))     # scope
+	for b in ["Hips", "Spine", "Spine1", "Spine2", "Neck", "Head", "RightArm", "RightForeArm", "RightHand", "RightHandMiddle1",
+			"RightHandThumb1", "RightHandIndex1", "RightHandPinky1", "LeftArm", "LeftForeArm", "LeftHand", "LeftHandMiddle1",
+			"LeftHandIndex1", "LeftHandPinky1"]:
+		_bone[b] = skel.find_bone(B + b)
+	_play("rifle_idle", 0.0)
 	tag = Label3D.new(); tag.text = pname; tag.billboard = BaseMaterial3D.BILLBOARD_ENABLED; tag.no_depth_test = true
 	tag.fixed_size = true; tag.pixel_size = 0.0011; tag.font_size = 30; tag.outline_size = 8
 	tag.modulate = Color(1.0, 0.75, 0.45); tag.outline_modulate = Color(0, 0, 0, 0.85); tag.position = Vector3(0, 2.1, 0)
@@ -324,22 +79,26 @@ func _ready() -> void:
 	lamp = SpotLight3D.new(); lamp.light_energy = 6.0; lamp.spot_range = 60.0; lamp.spot_angle = 22.0; lamp.visible = false
 	lamp.position = Vector3(0, 1.6, -0.2); body.add_child(lamp)
 
-func _play(clip: String, blend := 0.25) -> void:
-	if clip == _clip: return
-	_clip = clip; anim.play(clip, blend)
+## Loads the model ahead of time (while a multiplayer hunt loads), so a friend appearing mid-hunt doesn't stutter.
+static func warm_up() -> void:
+	var h: Node = HERO.instantiate(); h.free()
+	var r: Node = RIFLE.instantiate(); r.free()
 
 ## A state update: [x, y, z, yaw, pitch, stance, flags, noise, visibility, scent, item, eye]
 func receive(s: PackedFloat32Array) -> void:
 	_target = Vector3(s[0], s[1], s[2]); _target_yaw = s[3]; pitch = s[4]
-	var st: String = ["stand", "crouch", "prone"][clampi(int(s[5]), 0, 2)]
-	if st != stance: stance = st
+	stance = ["stand", "crouch", "prone"][clampi(int(s[5]), 0, 2)]
 	var f := int(s[6])
 	moving = f & 1 != 0; running = f & 2 != 0; perch = {} if f & 4 != 0 else null
+	aiming = f & AIMING != 0
 	if lamp: lamp.visible = f & 8 != 0
 	noise = s[7]; visibility = s[8]; _scent = s[9]; item = int(s[10]); eye = s[11]
 	if not _has:
 		_has = true; global_position = _target; yaw = _target_yaw; _last_pos = _target
-		_lie = 1.0 if stance == "prone" else 0.0
+		_prone = 1.0 if stance == "prone" else 0.0
+
+func held() -> String:
+	return ITEMS[item - 1] if item >= 1 and item <= ITEMS.size() else ""
 
 func _process(dt: float) -> void:
 	if not _has: return
@@ -357,33 +116,204 @@ func _process(dt: float) -> void:
 	tag.visible = d < 400.0 and d > 1.5
 	tag.text = "%s  %d m" % [pname, int(d)] if d > 40.0 else pname
 
-func _pose(dt: float, dist: float) -> void:
-	var clip := "Idle"
+func _play(clip: String, blend := 0.3) -> void:
+	if clip == _clip: return
+	_clip = clip; anim.play(clip, blend)
+
+func _choose_clip() -> String:
+	var long := held() in LONG_GUNS
 	var mv := _speed > 0.3
+	var aim := aiming and long
 	match stance:
-		"crouch": clip = "Crouch_Fwd" if mv else "Crouch_Idle"
-		"prone": clip = "Pistol_Aim_Neutral"       # arms forward on the rifle, lying flat
-		_:
-			if _speed > 4.4: clip = "Sprint"
-			elif _speed > 2.3: clip = "Jog_Fwd"
-			elif mv: clip = "Walk"
+		"prone": return "prone_aim" if aim else ("prone_forward" if mv else "prone_idle")
+		"crouch":
+			if long: return "rifle_crouch_aim" if aim and not mv else ("rifle_crouch_walk" if mv else "rifle_crouch_idle")
+			return "crouch_walk" if mv else "crouch_idle"
+	if aim and _speed < 1.0: return "rifle_aim"
+	var pre := "rifle_" if long else ""
+	if _speed > 2.4: return pre + "run"
+	if mv: return pre + "walk"
+	return pre + "idle"
+
+func _pose(dt: float, dist: float) -> void:
+	var clip := _choose_clip()
 	_play(clip)
-	anim.speed_scale = clampf(_speed / CLIP_SPEED[clip], 0.55, 1.7) if CLIP_SPEED.has(clip) else 1.0
-	# far away, animate less often (it can't be seen in detail)
+	anim.speed_scale = clampf(_speed / CLIP_SPEED[clip], 0.6, 1.6) if CLIP_SPEED.has(clip) else 1.0
+	body.rotation = Vector3(0.0, yaw, 0.0)
+	# far away, animate less often (it can't be seen in detail); bone adjustments are made only on frames the
+	# animation is applied, because they build on the animated pose
 	_anim_acc += dt
-	if dist < 120.0 or _anim_acc >= 0.1:
+	var near := dist < 120.0
+	if near or _anim_acc >= 0.1:
+		# undo last frame's adjustments first: the animation player skips tracks whose value hasn't changed
+		for b in _saved: skel.set_bone_pose_rotation(b, _saved[b])
+		_saved.clear()
 		anim.advance(_anim_acc); _anim_acc = 0.0
-	# lying down: tip the whole body forward about the feet, then slide it back so the head stays where the player is
-	_lie = move_toward(_lie, 1.0 if stance == "prone" else 0.0, dt * 2.2)
-	var e := _lie * _lie * (3.0 - 2.0 * _lie)
-	body.rotation = Vector3(-PI / 2.0 * e + 0.04 * e, yaw, 0.0)
+		if near: _adjust_bones(dt)
+	# prone: the clips lie forward from the hips, so slide back until the head is over the player's position
+	_prone = move_toward(_prone, 1.0 if stance == "prone" else 0.0, dt * 2.0)
 	var fwd := Vector3(-sin(yaw), 0.0, -cos(yaw))
-	body.position = -fwd * 1.62 * e + Vector3(0, 0.14 * e, 0)
-	# look up/down with the head (and when prone, the head lifts to see ahead)
-	if _head >= 0 and dist < 120.0:
-		var look := clampf(pitch, -0.7, 0.7) * 0.6 + e * 1.05
-		var pg := skel.get_bone_global_pose(_head_parent)
-		var hg := skel.get_bone_global_pose(_head)
-		var nb := Basis(Vector3.RIGHT, -look) * hg.basis
-		skel.set_bone_pose_rotation(_head, (pg.basis.orthonormalized().inverse() * nb.orthonormalized()).get_rotation_quaternion())
-	rifle.visible = item in [1, 2, 3] and stance != "prone"
+	if _prone > 0.0:
+		var head := _world(_bone.Head) - body.global_position
+		var ahead := head.dot(fwd)
+		body.position = body.position.lerp(-fwd * maxf(ahead, 0.0) * _prone, 1.0 - exp(-dt * 8.0))
+	else:
+		body.position = Vector3.ZERO
+	_place_held()
+
+## Skeleton-space position of a bone, in world space.
+func _world(b: int) -> Vector3:
+	return skel.global_transform * skel.get_bone_global_pose(b).origin
+
+func _to_skel_dir(v: Vector3) -> Vector3:
+	return (skel.global_transform.basis.inverse() * v).normalized()
+
+## Rotates a bone (and everything below it) by `rot`, a rotation in skeleton space. Only the bone's local rotation
+## changes (never its position), and the animated value is saved so it can be restored.
+func _rotate_bone(b: int, rot: Basis) -> void:
+	if b < 0: return
+	if not _saved.has(b): _saved[b] = skel.get_bone_pose_rotation(b)
+	var parent := skel.get_bone_parent(b)
+	var pb := skel.get_bone_global_pose(parent).basis.orthonormalized() if parent >= 0 else Basis()
+	var local := Basis(skel.get_bone_pose_rotation(b))
+	skel.set_bone_pose_rotation(b, (pb.inverse() * rot * pb * local).orthonormalized().get_rotation_quaternion())
+	skel.force_update_all_bone_transforms()
+
+## Rotates a bone (and everything below it) about a world axis.
+func _turn_bone(b: int, axis_world: Vector3, angle: float) -> void:
+	if b < 0 or absf(angle) < 1e-4: return
+	_rotate_bone(b, Basis(_to_skel_dir(axis_world), angle))
+
+func _adjust_bones(dt: float) -> void:
+	var right := Vector3(cos(yaw), 0.0, -sin(yaw))
+	var what := held()
+	var p := clampf(pitch, -1.1, 1.1)
+	# look up/down: a long gun is aimed with the shoulders, otherwise mostly the head turns
+	if what in LONG_GUNS and stance != "prone":
+		_turn_bone(_bone.Spine1, right, p * 0.35)
+		_turn_bone(_bone.Spine2, right, p * 0.35)
+		_turn_bone(_bone.Head, right, p * 0.2)
+	else:
+		_turn_bone(_bone.Spine2, right, p * 0.15)
+		_turn_bone(_bone.Head, right, p * (0.55 if stance != "prone" else 0.3))
+	_raise = move_toward(_raise, 1.0 if aiming and what == "binoculars" else 0.0, dt * 3.0)
+	if what == "binoculars" and stance != "prone": _hold_binoculars(right)
+
+# ------------------------------------------------------------ hands
+
+## Two-bone arm IK: puts the wrist on `target` (world) with the elbow bent toward `pole`.
+func _reach(upper: int, lower: int, hand: int, target: Vector3, pole: Vector3) -> void:
+	var s := _world(upper); var e := _world(lower); var h := _world(hand)
+	var l1 := s.distance_to(e); var l2 := e.distance_to(h)
+	var to := target - s
+	var d := clampf(to.length(), 0.05, (l1 + l2) * 0.999)
+	var dir := to.normalized()
+	var a := (l1 * l1 + d * d - l2 * l2) / (2.0 * d)
+	var hgt := sqrt(maxf(l1 * l1 - a * a, 0.0))
+	var bend := (pole - dir * pole.dot(dir)).normalized()
+	var e2 := s + dir * a + bend * hgt
+	_swing(upper, e - s, e2 - s)
+	var e_now := _world(lower); var h_now := _world(hand)
+	_swing(lower, h_now - e_now, (s + dir * d) - e_now)
+
+## Turns a hand so its fingers point along `fingers` and its thumb side (pinky knuckle -> index knuckle) faces `thumb_side`.
+func _orient_hand(hand: int, middle: int, index: int, pinky: int, fingers: Vector3, thumb_side: Vector3) -> void:
+	_swing(hand, _world(middle) - _world(hand), fingers)
+	var axis := fingers.normalized()
+	var cur := _world(index) - _world(pinky); cur -= axis * cur.dot(axis)
+	var want := thumb_side - axis * thumb_side.dot(axis)
+	if cur.length() < 1e-4 or want.length() < 1e-4: return
+	var ang := cur.normalized().signed_angle_to(want.normalized(), axis)
+	_rotate_bone(hand, Basis(_to_skel_dir(axis), ang))
+
+## Rotates bone `b` so that world direction `from` turns onto `to`.
+func _swing(b: int, from: Vector3, to: Vector3) -> void:
+	if from.length() < 1e-5 or to.length() < 1e-5: return
+	var f := _to_skel_dir(from); var t := _to_skel_dir(to)
+	var axis := f.cross(t)
+	if axis.length() < 1e-6: return
+	_rotate_bone(b, Basis(axis.normalized(), f.angle_to(t)))
+
+## Where the binoculars are: at the chest, or at the eyes (blend by _raise). Returns [centre, forward, up].
+func _bino_frame() -> Array:
+	var fwd := Vector3(-sin(yaw), 0.0, -cos(yaw))
+	var right := Vector3(cos(yaw), 0.0, -sin(yaw))
+	var look := fwd.rotated(right, clampf(pitch, -1.0, 1.0))
+	var chest := _world(_bone.Spine2) + fwd * 0.26 - Vector3.UP * 0.1
+	var eyes := _world(_bone.Head) + Vector3.UP * 0.09 + fwd * 0.07 + look * 0.1     # eyepieces just in front of the eyes
+	var t := _raise * _raise * (3.0 - 2.0 * _raise)
+	var f := fwd.rotated(right, -0.45).lerp(look, t).normalized()
+	return [chest.lerp(eyes, t), f, right.cross(f).normalized()]
+
+func _hold_binoculars(right: Vector3) -> void:
+	var fr := _bino_frame()
+	var c: Vector3 = fr[0]; var f: Vector3 = fr[1]; var up: Vector3 = fr[2]
+	# a hand round each barrel: palms facing in, fingers along the barrels, thumbs on top; elbows down and a little out
+	for side in [-1.0, 1.0]:
+		var wrist: Vector3 = c + right * side * 0.068 - f * 0.075 - up * 0.012
+		var pole: Vector3 = Vector3.DOWN + right * side * 0.35 + f * 0.15
+		var fingers: Vector3 = (f + right * -side * 0.25).normalized()
+		if side > 0.0:
+			_reach(_bone.RightArm, _bone.RightForeArm, _bone.RightHand, wrist, pole)
+			_orient_hand(_bone.RightHand, _bone.RightHandMiddle1, _bone.RightHandIndex1, _bone.RightHandPinky1, fingers, up)
+		else:
+			_reach(_bone.LeftArm, _bone.LeftForeArm, _bone.LeftHand, wrist, pole)
+			_orient_hand(_bone.LeftHand, _bone.LeftHandMiddle1, _bone.LeftHandIndex1, _bone.LeftHandPinky1, fingers, up)
+
+func _palm(hand: int, finger: int) -> Vector3:
+	return _world(hand).lerp(_world(finger), 0.55)
+
+func _model_for(what: String) -> Node3D:
+	if _held.has(what): return _held[what]
+	var m: Node3D = null
+	match what:
+		"rifle":
+			m = Node3D.new()
+			var r: Node3D = RIFLE.instantiate()
+			r.rotation_degrees = Vector3(0, 90, 0)          # barrel from +X to -Z
+			r.position = Vector3(0, 0.035, -0.31)           # pistol grip on the origin
+			m.add_child(r)
+			var bullet := r.find_child("bolt_action_rifle_7_62_bullet_54mm", true, false)
+			if bullet: bullet.visible = false
+		"shotgun", "revolver", "compound", "recurve": m = ViewModels.build(what)
+		"binoculars": m = ViewModels.build_binoculars()
+		"call": m = ViewModels.build("call_deer")
+		"spray": m = ViewModels.build("scent_spray")
+	if m:
+		for mi: MeshInstance3D in m.find_children("*", "MeshInstance3D", true, false):
+			mi.layers = 1; mi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_ON
+			mi.visibility_range_end = 150.0
+		add_child(m)
+	_held[what] = m
+	return m
+
+## Puts the held item in the hands (every frame, from the current pose). Models point down -Z with the grip at the origin.
+func _place_held() -> void:
+	var what := held()
+	for k in _held:
+		if _held[k]: _held[k].visible = k == what
+	var m := _model_for(what) if what != "" else null
+	if m == null: return
+	var fwd := Vector3(-sin(yaw), 0.0, -cos(yaw))
+	var origin: Vector3; var f: Vector3; var up := Vector3.UP
+	var rp := _palm(_bone.RightHand, _bone.RightHandMiddle1)
+	var lp := _palm(_bone.LeftHand, _bone.LeftHandMiddle1)
+	match what:
+		"rifle", "shotgun":
+			origin = rp; f = (lp - rp).normalized()
+			if f.dot(fwd) < -0.2 and stance != "prone": f = fwd       # a clip with the hands crossed: keep the muzzle forward
+		"binoculars":
+			var fr := _bino_frame()
+			origin = fr[0]; f = fr[1]; up = fr[2]
+			if stance == "prone": origin = lp.lerp(rp, 0.5); f = fwd
+		"compound", "recurve":
+			origin = lp; f = fwd
+			up = (_world(_bone.LeftHand) - _world(_bone.LeftForeArm)).normalized() * -1.0
+		_:
+			origin = rp; f = (_world(_bone.RightHandMiddle1) - _world(_bone.RightHand)).normalized()
+			up = (_world(_bone.RightHandThumb1) - _world(_bone.RightHand)).normalized()
+	var z := -f
+	var x := up.cross(z)
+	if x.length() < 1e-3: x = Vector3.RIGHT.cross(z)
+	x = x.normalized()
+	m.global_transform = Transform3D(Basis(x, z.cross(x), z), origin)

@@ -309,7 +309,11 @@ func _pack_me() -> PackedFloat32Array:
 	var p: Hunter = m.player
 	var flags := (1 if p.moving else 0) | (2 if p.running else 0) | (4 if p.perch != null else 0) | (8 if p.flashlight.visible else 0)
 	var item := 0
-	if m.weapons: item = ["rifle", "shotgun", "handgun", "bow", "binoculars", "device", "call", "spray"].find(str(m.weapons.current.kind)) + 1
+	if m.weapons:
+		var it: Dictionary = m.weapons.current
+		var key: String = str(it.def.model) if it.kind == "weapon" else str(it.kind)    # weapons by model (rifle, shotgun, bow...)
+		item = RemoteHunter.ITEMS.find(key) + 1
+		if m.weapons.aiming: flags |= RemoteHunter.AIMING
 	return PackedFloat32Array([p.global_position.x, p.global_position.y, p.global_position.z, p.yaw, p.pitch,
 		["stand", "crouch", "prone"].find(p.stance), flags, p.noise, p.visibility, p.scent_factor(), item, p.eye])
 

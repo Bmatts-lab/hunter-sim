@@ -14,9 +14,13 @@ See `README - How to play.txt` (in the zip) for controls, multiplayer and the Ta
 
 1. Install Godot **4.7.2** (standard, not .NET) and put the console exe at
    `tools/godot/Godot_v4.7.2-stable_win64_console.exe` (the export template goes in `tools/godot/templates`).
-2. Import once: `tools\godot\Godot_v4.7.2-stable_win64_console.exe --headless --path project --editor --quit`
-3. Run: `Play Hunter Sim.bat`, or open `project/` in the editor.
-4. Share build: bump `config/version` in `project/project.godot` (and the export preset), then run
+2. The multiplayer hunter (`project/assets/characters/steve/hunter.glb`) is made from Mixamo files, which may not be
+   redistributed, so it isn't in this repository. Sign in at https://www.mixamo.com, download the character "Steve"
+   (FBX, T-pose) and the clips named in `project/tools/build_hunter_glb.py` (FBX, without skin, "In Place" for moving
+   clips) into `downloads/mixamo/`, then run `blender -b --python project/tools/build_hunter_glb.py` (Blender 4.2+).
+3. Import once: `tools\godot\Godot_v4.7.2-stable_win64_console.exe --headless --path project --editor --quit`
+4. Run: `Play Hunter Sim.bat`, or open `project/` in the editor.
+5. Share build: bump `config/version` in `project/project.godot` (and the export preset), then run
    `Build Share Zip.bat`.
 
 Automated tests: `Godot --path project -- autotest [reserve=cascade|granite|northwoods] [scenery|gear|hunt|stuck|lake|avatar|perf] out=<dir>`.

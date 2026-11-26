@@ -2,8 +2,13 @@
 
 Versions follow MAJOR.MINOR.PATCH: PATCH = bug fixes, MINOR = new features/content, MAJOR = 1.0 public release / breaking changes (saves).
 
-## 0.9.1 — 2026-11-26
-- **Other hunters in multiplayer look like hunters now.** Before, a friend's hunter was a bodybuilder with orange and khaki painted on his skin. Now he wears a loose woodland-camo jacket and pants, a padded blaze-orange vest with a zip, leather boots and an orange cap, and has short hair and a beard. The clothes move with every animation (walk, run, crouch, prone).
+## 0.9.2 — 2026-11-26
+- **Other hunters in multiplayer look real now.** A friend's hunter is a realistic, motion-captured character in an olive field jacket, trousers and leather boots, wearing a blaze-orange cap and vest (replacing the old cartoon bodybuilder with painted-on clothes).
+- **He holds what he's holding.** The rifle or shotgun is in both hands and moves with him: carried while walking and running, shouldered when he aims, held crouched and lying prone. Binoculars are held at the chest and raised to his eyes when he's glassing; bows, the revolver, calls and scent spray are in his hand too. His head and shoulders follow where he's looking.
+- Fixed: other players never showed the rifle they were carrying (the game sent "weapon" instead of which weapon).
+
+## 0.9.1 — 2026-11-26 (test build, not released)
+- First attempt at re-dressing the multiplayer hunter; replaced by 0.9.2.
 
 ## 0.9.0 — 2026-11-26
 - **Updates itself.** The main menu now checks the game's GitHub Releases page; when a newer version is out, click "Update now" and it downloads, installs and restarts. Your progress (cash, gear, trophies, settings) is kept, as always.
