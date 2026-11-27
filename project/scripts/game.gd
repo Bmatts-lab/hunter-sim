@@ -7,7 +7,7 @@ const WELCOME_GRANT := 1000
 
 var settings := {"quality": "medium", "sensitivity": 1.0, "volume": 0.8, "fov": 70.0, "day_minutes": 48.0, "start_hour": 5.67,
 	"reserve": "cascade", "head_tracking": false, "ht_port": 4242, "ht_inv_yaw": false, "ht_inv_pitch": false, "vsync": "smooth",
-	"player_name": "", "mp_address": ""}
+	"player_name": "", "mp_address": "", "yards": true}
 var profile := {"cash": 0, "harvests": []}
 var testing := false            # automated test run: uses a throw-away profile and never saves
 var auto_start := false         # set before reloading the scene to travel straight into another reserve
@@ -34,6 +34,32 @@ func _ready() -> void:
 	var cl := OS.get_cmdline_args()
 	if not testing and (cl.has("--rendering-method") or cl.has("--rendering-driver")):
 		set_graphics_mode(running_graphics_mode())
+
+# ------------------------------------------------------------------ distance units
+## The player picks yards (default) or metres in Settings. The game itself always works in metres.
+func yards() -> bool: return bool(settings.get("yards", true))
+func unit() -> String: return "yd" if yards() else "m"
+## A round number in the player's unit (a sight pin, a rifle's zero, a scope mark), in metres.
+func u(n: float) -> float: return n * 0.9144 if yards() else n
+## A measured distance in metres, as text in the player's unit: "142 yd".
+func dist(m: float) -> String: return "%d %s" % [roundi(m * 1.0936 if yards() else m), unit()]
+## Wind speed (m/s) as text: mph with yards, m/s with metres.
+func wind_speed(ms: float) -> String: return ("%d mph" % roundi(ms * 2.237)) if yards() else ("%.1f m/s" % ms)
+## Muzzle velocity (m/s) as text: feet per second with yards.
+func velocity(ms: float) -> String: return ("%d fps" % roundi(ms * 3.281)) if yards() else ("%d m/s" % roundi(ms))
+## Store text: "{100}" is a round distance in the player's unit ("100 yd"); "35 m" is a real distance, converted.
+var _re_unit := RegEx.create_from_string("\\{(\\d+)\\}")
+var _re_m := RegEx.create_from_string("(\\d[\\d,]*) m\\b")
+func text(s: String) -> String:
+	for mt in _re_unit.search_all(s): s = s.replace(mt.get_string(), "%s %s" % [mt.get_string(1), unit()])
+	if not yards(): return s
+	var out := ""; var at := 0
+	for mt in _re_m.search_all(s):
+		var v := float(mt.get_string(1).replace(",", "")) * 1.0936
+		var r := roundi(v / 5.0) * 5 if v >= 50.0 else roundi(v)
+		var t := str(r) if r < 1000 else "%d,%03d" % [r / 1000, r % 1000]
+		out += s.substr(at, mt.get_start() - at) + t + " yd"; at = mt.get_end()
+	return out + s.substr(at)
 
 ## V-Sync: "smooth" (mailbox: no tearing, and no drop to 30 fps when a frame runs long), "off", or "classic" (strict 60/30).
 const VSYNC_MODES := {"smooth": DisplayServer.VSYNC_MAILBOX, "off": DisplayServer.VSYNC_DISABLED, "classic": DisplayServer.VSYNC_ENABLED}
@@ -95,6 +121,7 @@ func _bind_inputs() -> void:
 		"run": KEY_SHIFT, "crouch": KEY_C, "prone": KEY_Z, "reload": KEY_R, "interact": KEY_E,
 		"device": KEY_M, "device_alt": KEY_TAB, "pause": KEY_ESCAPE, "flashlight": KEY_F, "ammo_type": KEY_X, "chat": KEY_T,
 		"slot_1": KEY_1, "slot_2": KEY_2, "slot_3": KEY_3, "slot_4": KEY_4, "slot_5": KEY_5, "slot_6": KEY_6, "slot_7": KEY_7, "slot_8": KEY_8,
+		"slot_9": KEY_9, "slot_10": KEY_0, "thermal": KEY_V,
 	}
 	for action in keys:
 		if not InputMap.has_action(action): InputMap.add_action(action)

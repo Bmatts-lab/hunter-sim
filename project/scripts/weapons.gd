@@ -10,7 +10,15 @@ const VIEW := {   # model kind -> [hip position, hip rotation, aimed position, a
 	"revolver": [Vector3(0.17, -0.15, -0.42), Vector3(0.05, 0.08, 0), Vector3(0, -0.002, -0.42), Vector3.ZERO],
 	"compound": [Vector3(-0.2, -0.12, -0.55), Vector3(0, 0.12, 0.3), Vector3(-0.06, -0.06, -0.62), Vector3(0, 0, 0.05)],
 	"recurve": [Vector3(-0.2, -0.12, -0.55), Vector3(0, 0.12, 0.4), Vector3(-0.05, -0.05, -0.62), Vector3(0, 0, 0.25)],
+	# v0.10 guns: the models' sight line is on y = 0 (see ViewModels._gun), so the aimed pose is straight ahead
+	"ar15": [Vector3(0.15, -0.15, -0.12), Vector3(0, 0.05, 0), Vector3(0, 0, 0.02), Vector3.ZERO],
+	"r700": [Vector3(0.16, -0.15, -0.14), Vector3(0, 0.05, 0), Vector3(0, 0, 0.0), Vector3.ZERO],
+	"lever": [Vector3(0.16, -0.15, -0.12), Vector3(0, 0.05, 0), Vector3(0, 0, 0.0), Vector3.ZERO],
+	"muzzle": [Vector3(0.16, -0.14, -0.12), Vector3(0, 0.05, 0), Vector3(0, 0, 0.0), Vector3.ZERO],
+	"xbow": [Vector3(0.15, -0.15, -0.1), Vector3(0, 0.05, 0), Vector3(0, 0, 0.02), Vector3.ZERO],
 }
+## Guns that are cycled by hand (a bolt or lever sound after each shot).
+const HAND_CYCLED := ["rifle", "r700", "lever", "shotgun"]
 
 signal fired(origin: Vector3, loud: float)
 signal hit(info: Dictionary)
@@ -42,6 +50,8 @@ var draw := 0.0                  # bow draw 0..1
 var hold_t := 0.0                # seconds at full draw
 var use_t := 0.0                 # call / spray raise animation
 var steady := 1.0                # shooting sticks etc.
+var bipod := false               # owns a bipod: steadier prone and crouched with rifles and the crossbow
+var thermal := false             # the scope / monocular is showing the thermal picture (toggled with T)
 var _zero := {}
 var models := []                 # view model per item (or null)
 var flash: OmniLight3D
@@ -71,13 +81,16 @@ func rebuild() -> void:
 			items.append(it)
 	items.append({"kind": "binoculars", "id": "binoculars", "name": "Binoculars", "zoom": 8.0})
 	items.append({"kind": "device", "id": "scout", "name": "Scout"})
-	for cid in ["call_deer", "call_elk", "call_turkey"]:
-		if Game.owns(cid): items.append({"kind": "call", "id": cid, "name": {"call_deer": "Deer Call", "call_elk": "Elk Call", "call_turkey": "Turkey Call"}[cid]})
+	for cid in ["call_deer", "call_elk", "call_turkey", "call_predator", "ecaller"]:
+		if Game.owns(cid): items.append({"kind": "call", "id": cid, "name": {"call_deer": "Deer Call", "call_elk": "Elk Call", "call_turkey": "Turkey Call",
+			"call_predator": "Predator Call", "ecaller": "E-Caller"}[cid]})
 	if Game.uses("scent_spray") > 0: items.append({"kind": "spray", "id": "scent_spray", "name": "Scent Spray"})
 	for it in items:
 		var m: Node3D = null
 		match it.kind:
-			"weapon": m = _rifle_model(it.def) if it.def.model == "rifle" else ViewModels.build(it.def.model)
+			"weapon":
+				m = _rifle_model(it.def) if it.def.model == "rifle" else ViewModels.build(it.def.model)
+				if it.def.has("tint") and it.def.model != "rifle": ViewModels.tint(m, it.def.tint)
 			"binoculars": m = ViewModels.build_binoculars()
 			"call", "spray": m = ViewModels.build(it.id)
 		if m: add_child(m); m.visible = false
@@ -85,10 +98,16 @@ func rebuild() -> void:
 	index = 0
 	for i in items.size():
 		if items[i].get("id", "") == keep: index = i
+	reloading = 0.0; cooldown = 0.0; _auto_reload_t = 0.0
 	scope_zoom = clampf(scope_zoom, scope_range()[0], scope_range()[1])
 	changed.emit()
 
+## Zoom range of the scope on the gun in hand: guns with their own optic keep it; the bolt rifles take the best
+## scope you own.
 func scope_range() -> Array:
+	var def: Dictionary = current.get("def", {}) if current else {}
+	if def.get("own_scope", false): return def.zoom
+	if Game.owns("scope_pro"): return [5.0, 25.0]
 	return [4.0, 16.0] if Game.owns("scope_lr") else [3.0, 9.0]
 
 func bino_range() -> Array:
@@ -150,14 +169,40 @@ func pins() -> Array:
 	var it: Dictionary = current
 	if it.kind != "weapon" or not it.def.has("pins"): return []
 	var out := []
-	var a0 := zero_angle(it, it.def.pins[0])
-	for d in it.def.pins: out.append([d, zero_angle(it, d) - a0])
+	var a0 := zero_angle(it, Game.u(it.def.pins[0]))
+	for d in it.def.pins: out.append([d, zero_angle(it, Game.u(d)) - a0])
 	return out
+
+## Holdover marks under a scope's crosshair: [[distance in the player's unit, angle below the crosshair], ...].
+## Worked out from the loaded ammunition, so they are right for whatever is in the magazine.
+func holds() -> Array:
+	var it: Dictionary = current
+	if it.kind != "weapon" or not it.def.has("holds"): return []
+	var out := []
+	var a0 := zero_angle(it, Game.u(it.def.zero))
+	for d in it.def.holds: out.append([d, zero_angle(it, Game.u(d)) - a0])
+	return out
+
+var _auto_reload_t := 0.0        # single-shot guns start reloading on their own after the shot
 
 func select(i: int) -> void:
 	if i < 0 or i >= items.size() or i == index: return
 	index = i; aiming = false; reloading = 0.0; draw = 0.0; hold_t = 0.0; use_t = 0.0
+	_auto_reload_t = 0.4 if _empty_single(current) else 0.0
 	if audio: audio.ui_click()
+
+## Can this item show a thermal picture? Any scoped gun with the thermal scope, or the binoculars with the monocular.
+func has_thermal(it: Dictionary) -> bool:
+	if it.kind == "binoculars": return Game.owns("thermal_mono")
+	return it.kind == "weapon" and it.def.has("zoom") and Game.owns("thermal_scope")
+
+## Looking through a thermal optic right now (thermal switched on, fully aimed through it).
+func thermal_view() -> bool:
+	return thermal and aim_blend > 0.92 and has_thermal(current)
+
+## A single-shot gun (muzzleloader, crossbow) with nothing in it: it reloads itself when taken in hand.
+func _empty_single(it: Dictionary) -> bool:
+	return it.kind == "weapon" and it.def.get("auto_reload", false) and it.mag <= 0
 
 func reload() -> void:
 	var it: Dictionary = current
@@ -176,7 +221,11 @@ func cycle_ammo() -> void:
 	changed.emit()
 
 func stance_sway() -> float:
-	return 0.22 if player.stance == "prone" else (0.55 if player.stance == "crouch" else 1.0)
+	var s := 0.22 if player.stance == "prone" else (0.55 if player.stance == "crouch" else 1.0)
+	var def: Dictionary = current.get("def", {}) if current and current.kind == "weapon" else {}
+	if bipod and def.get("kind", "") in ["rifle", "crossbow"] and def.get("model", "") != "muzzle":
+		s *= 0.4 if player.stance == "prone" else (0.7 if player.stance == "crouch" else 1.0)
+	return s
 
 func update(dt: float, active: bool) -> void:
 	var it: Dictionary = current
@@ -209,6 +258,7 @@ func update(dt: float, active: bool) -> void:
 	breath = clampf(breath + (-dt / 6.0 if holding else dt / 4.0), 0.0, 1.0)
 	sway_t += dt * (1.0 + exertion * 1.5)
 	var rest := steady if not player.moving and player.stance != "prone" else 1.0
+	if def.get("kind", "") == "crossbow": rest *= 0.9
 	var fatigue := 1.0 + clampf((hold_t - float(def.get("hold", 99.0))) / 3.0, 0.0, 1.0) * 3.5 if is_bow else 1.0
 	var amp: float = (def.sway if it.kind == "weapon" else 0.5) * stance_sway() * rest * fatigue * (1.0 + exertion * 2.5) * (0.15 if holding else 1.0) * 0.0018
 	if not scoped: amp *= 2.2       # open sights and bows wander more in the hand (no magnification hides it)
@@ -230,8 +280,14 @@ func update(dt: float, active: bool) -> void:
 				if it.mag < def.magazine and have > 1 and not Input.is_action_pressed("fire"): reloading = def.reload_time
 			else:
 				it.mag += mini(def.magazine - it.mag, have)
+	if _auto_reload_t > 0.0:
+		_auto_reload_t -= dt
+		if _auto_reload_t <= 0.0 and it.kind == "weapon" and it.def.get("auto_reload", false): reload()
 	if active and Input.is_action_just_pressed("reload"): reload()
 	if active and Input.is_action_just_pressed("ammo_type"): cycle_ammo()
+	if active and Input.is_action_just_pressed("thermal") and has_thermal(it):
+		thermal = not thermal
+		if audio: audio.ui_click()
 	if active and Input.is_action_just_pressed("fire"):
 		if it.kind == "weapon":
 			if is_bow:
@@ -301,23 +357,27 @@ func _fire(it: Dictionary) -> void:
 		var slop := 0.03 if def.has("zoom") else 0.018
 		dir = (dir + Vector3(randf_range(-slop, slop), randf_range(-slop, slop), randf_range(-slop, slop))).normalized()
 	var right := dir.cross(Vector3.UP).normalized()
-	dir = dir.rotated(right, zero_angle(it, def.zero))
+	dir = dir.rotated(right, zero_angle(it, Game.u(def.zero)))
 	var v0 := muzzle_vel(it)
 	var spread: float = am.get("spread", 0.0)
 	for k in int(am.get("pellets", 1)):
 		var d := dir
 		if spread > 0.0: d = (d + Vector3(randfn(0.0, spread), randfn(0.0, spread), randfn(0.0, spread))).normalized()
-		projectiles.append({"pos": origin, "start": origin, "vel": d * v0, "v0": v0, "drag": am.drag, "life": 3.0 if def.kind != "bow" else 7.0,
-			"power": am.power * def.get("power_mul", 1.0), "cut": am.get("cut", 1.0), "weapon": it.id, "arrow": def.kind == "bow"})
+		var shaft: bool = def.kind in ["bow", "crossbow"]
+		projectiles.append({"pos": origin, "start": origin, "vel": d * v0, "v0": v0, "drag": am.drag, "life": 7.0 if shaft else 3.0,
+			"power": am.power * def.get("power_mul", 1.0), "cut": am.get("cut", 1.0), "weapon": it.id, "arrow": shaft})
 	recoil += def.recoil * (0.5 if player.stance == "prone" else 1.0)
 	if def.kind == "bow":
 		draw = 0.0; hold_t = 0.0
+		if audio: audio.bow_shot()
+	elif def.kind == "crossbow":
 		if audio: audio.bow_shot()
 	else:
 		flash.light_energy = 6.0
 		if audio:
 			audio.gunshot(def.pitch, def.db)
-			if def.kind in ["rifle", "shotgun"]: audio.bolt_cycle(0.8 if def.kind == "shotgun" else 1.0)
+			if def.model in HAND_CYCLED: audio.bolt_cycle(0.8 if def.kind == "shotgun" else 1.0)
+	if def.get("auto_reload", false) and it.mag <= 0: _auto_reload_t = def.cycle_time
 	fired.emit(origin, def.loud)
 
 func _update_projectiles(dt: float) -> void:

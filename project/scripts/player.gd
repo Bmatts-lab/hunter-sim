@@ -120,11 +120,11 @@ func tick(dt: float) -> void:
 		var off := Vector2(p.x - c.x, p.z - c.z).limit_length(0.75)
 		p = Vector3(c.x + off.x, c.y, c.z + off.y)
 	else:
-		# slope: slower uphill, impassable cliffs
+		# slope: a little slower up steep hills (running suffers more than walking), only real cliffs stop you
 		var ahead: float = world.height_at(p.x + wish.x * 1.5, p.z + wish.z * 1.5) - world.height_at(p.x, p.z)
 		var grade := ahead / 1.5
-		if grade > 0.15: speed *= clampf(1.0 - (grade - 0.15) * 1.4, 0.15, 1.0)
-		if grade > 0.95: speed = 0.0
+		if grade > 0.25: speed *= clampf(1.0 - (grade - 0.25) * (0.75 if want_run else 0.5), 0.5 if want_run else 0.6, 1.0)
+		if grade > 1.1: speed = 0.0
 		var target := wish * speed
 		var a := 1.0 - exp(-dt * 9.0)
 		vel.x = lerpf(vel.x, target.x, a); vel.z = lerpf(vel.z, target.z, a)

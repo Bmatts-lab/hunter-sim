@@ -35,6 +35,7 @@ var hotbar: HBoxContainer
 var weapon_name: Label
 var ammo: Label
 var crosshair: ColorRect
+var thermal_rect: ColorRect      # the heat picture, under the scope ring
 var scope: ScopeOverlay
 var binos: ScopeOverlay
 var zoom_lbl: Label
@@ -130,7 +131,9 @@ func _build_hud() -> void:
 	hud = Control.new(); hud.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT); hud.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	hud.visible = false
 	root.add_child(hud)
-	scope = ScopeOverlay.new(); scope.mode = 0; hud.add_child(scope)
+	thermal_rect = ColorRect.new(); thermal_rect.set_anchors_preset(Control.PRESET_FULL_RECT); thermal_rect.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	thermal_rect.material = Thermal.screen_material(); thermal_rect.visible = false; hud.add_child(thermal_rect)
+	scope = ScopeOverlay.new(); scope.mode = 0; scope.hud = self; hud.add_child(scope)
 	bow_sight = BowSight.new(); bow_sight.hud = self; hud.add_child(bow_sight)
 	binos = ScopeOverlay.new(); binos.mode = 1; hud.add_child(binos)
 	zoom_lbl = _label("", 15, MUTED); zoom_lbl.set_anchors_and_offsets_preset(Control.PRESET_BOTTOM_RIGHT, Control.PRESET_MODE_MINSIZE, 110); _grow(zoom_lbl, Control.PRESET_BOTTOM_RIGHT); hud.add_child(zoom_lbl)
@@ -191,7 +194,7 @@ func set_hotbar(items: Array, index: int) -> void:
 			var sb := StyleBoxFlat.new(); sb.bg_color = PANEL; sb.border_color = ACCENT; sb.set_border_width_all(1); sb.border_width_bottom = 3
 			p.add_theme_stylebox_override("panel", sb)
 		var v := VBoxContainer.new(); p.add_child(v)
-		v.add_child(_label(str(i + 1), 12, ACCENT))
+		v.add_child(_label(str((i + 1) % 10), 12, ACCENT))
 		var n := _label(it.name, 13, Color.WHITE if i == index else MUTED)
 		v.add_child(n)
 		hotbar.add_child(p)
@@ -237,10 +240,12 @@ func _process_inner(dt: float) -> void:
 	bow_sight.visible = is_bow and ws.draw > 0.2
 	status_lbl.text = state.get("status", "")
 	zoom_lbl.visible = scope.visible
-	zoom_lbl.text = "%.1fx%s" % [ws.scope_zoom, "  ·  holding breath" if ws.holding else ""]
+	zoom_lbl.text = "%.1fx%s%s" % [ws.scope_zoom, "  ·  holding breath" if ws.holding else "", "  ·  THERMAL" if ws.thermal_view() else ("  ·  V: thermal" if ws.has_thermal(it) else "")]
+	thermal_rect.visible = ws.thermal_view()
+	if thermal_rect.visible: thermal_rect.material.set_shader_parameter("t", float(Time.get_ticks_msec() % 100000) * 0.001)
 	range_lbl.visible = binos.visible
 	var rmax: int = 1500 if Game.owns("binos_rf") else 300
-	var rtxt: String = "---" if state.bino_range <= 0 else (("%d m" % state.bino_range) if state.bino_range <= rmax else "beyond %d m" % rmax)
+	var rtxt: String = "---" if state.bino_range <= 0 else (Game.dist(state.bino_range) if state.bino_range <= rmax else "beyond " + Game.dist(rmax))
 	range_lbl.text = rtxt + (("\n" + state.bino_id) if state.get("bino_id", "") != "" else "")
 	if binos.visible:
 		zoom_lbl.visible = true; zoom_lbl.text = "%.0fx" % ws.current.zoom
@@ -308,7 +313,7 @@ func render_log() -> void:
 	var t := "[table=5][cell][b]Species[/b]  [/cell][cell][b]Weight[/b]  [/cell][cell][b]Score[/b]  [/cell][cell][b]Distance[/b]  [/cell][cell][b]Paid[/b][/cell]"
 	for i in range(hs.size() - 1, -1, -1):
 		var h: Dictionary = hs[i]
-		t += "[cell]%s (%s)  [/cell][cell]%.1f kg  [/cell][cell]%s  [/cell][cell]%d m  [/cell][cell]$%d[/cell]" % [h.species, h.sex, h.weight, str(h.score), int(h.distance), int(h.pay)]
+		t += "[cell]%s (%s)  [/cell][cell]%.1f kg  [/cell][cell]%s  [/cell][cell]%s  [/cell][cell]$%d[/cell]" % [h.species, h.sex, h.weight, str(h.score), Game.dist(h.distance), int(h.pay)]
 	log_box.text = t + "[/table]"
 
 func _controls_text() -> String:
@@ -335,8 +340,8 @@ func _build_harvest() -> void:
 func show_harvest(info: Dictionary) -> void:
 	var t := "[font_size=26][b]%s[/b][/font_size]\n\n" % info.species
 	t += "[table=2]"
-	for pair in [["SEX", info.sex], ["WEIGHT", "%.1f kg" % info.weight], ["TROPHY SCORE", info.score_text], ["SHOT DISTANCE", "%d m" % int(info.distance)],
-			["SHOTS TAKEN", str(info.shots)], ["TRACKED", "%d m" % int(info.tracked)]]:
+	for pair in [["SEX", info.sex], ["WEIGHT", "%.1f kg" % info.weight], ["TROPHY SCORE", info.score_text], ["SHOT DISTANCE", Game.dist(info.distance)],
+			["SHOTS TAKEN", str(info.shots)], ["TRACKED", Game.dist(info.tracked)]]:
 		t += "[cell][color=#a9b2aa][font_size=12]%s[/font_size][/color]\n[font_size=20]%s[/font_size]          [/cell]" % pair
 	t += "[/table]\n\n[color=#a9b2aa]Hit: %s\nTaken with: %s[/color]\n\n" % [info.organs, info.get("weapon", "")]
 	t += "[font_size=26][color=#7fc46a]+$%d[/color][/font_size]\n[color=#a9b2aa][font_size=13]%s[/font_size][/color]" % [info.pay, info.notes]
@@ -411,6 +416,10 @@ func _build_menu() -> void:
 	show_note.call()
 	menu_settings.add_child(_row("Graphics mode (if the game crashes or looks wrong, try Older PCs)", gm))
 	menu_settings.add_child(gnote)
+	var un := OptionButton.new(); un.add_item("Yards"); un.add_item("Metres")
+	un.selected = 0 if Game.yards() else 1
+	un.item_selected.connect(func(i): Game.settings.yards = i == 0; Game.save_settings(); settings_changed.emit())
+	menu_settings.add_child(_row("Distances (rangefinder, sight pins, scope marks)", un))
 	menu_settings.add_child(_row("Mouse sensitivity", _slider(0.2, 3.0, Game.settings.sensitivity, func(x): Game.settings.sensitivity = x; Game.save_settings())))
 	menu_settings.add_child(_row("Volume", _slider(0.0, 1.0, Game.settings.volume, func(x): Game.settings.volume = x; Game.save_settings())))
 	menu_settings.add_child(_row("Field of view", _slider(55.0, 90.0, Game.settings.fov, func(x): Game.settings.fov = x; Game.save_settings(); settings_changed.emit())))
@@ -672,12 +681,12 @@ func _render_shop() -> void:
 		var h := HBoxContainer.new(); h.add_theme_constant_override("separation", 16); card.add_child(h)
 		var info := VBoxContainer.new(); info.size_flags_horizontal = Control.SIZE_EXPAND_FILL; h.add_child(info)
 		info.add_child(_label(it.name, 18))
-		var d := _label(it.desc, 13, MUTED); d.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART; d.custom_minimum_size = Vector2(380, 0); info.add_child(d)
+		var d := _label(Game.text(it.desc), 13, MUTED); d.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART; d.custom_minimum_size = Vector2(380, 0); info.add_child(d)
 		if kind == "ammo": info.add_child(_label("Box of %d  ·  you have %d" % [it.box, Game.ammo(id)], 13, Color(0.75, 0.85, 1.0)))
 		elif kind == "uses": info.add_child(_label("You have %d uses" % Game.uses(id), 13, Color(0.75, 0.85, 1.0)))
 		elif kind == "weapon":
 			var am: Dictionary = Catalog.AMMO[it.ammo[0]]
-			info.add_child(_label("Magazine %d  ·  %s  ·  %d m/s" % [it.magazine, am.name, int(it.get("vel", am.vel))], 12, Color(0.75, 0.85, 1.0)))
+			info.add_child(_label("Magazine %d  ·  %s  ·  %s" % [it.magazine, am.name, Game.velocity(it.get("vel", am.vel))], 12, Color(0.75, 0.85, 1.0)))
 		if it.has("stats"):
 			var sv := VBoxContainer.new(); sv.size_flags_vertical = Control.SIZE_SHRINK_CENTER; h.add_child(sv)
 			for s in it.stats: sv.add_child(_stat_bar(s, it.stats[s]))
@@ -715,7 +724,7 @@ func _render_loadout() -> void:
 	for id in Catalog.AMMO: at += "%s:  %d      " % [Catalog.AMMO[id].short, Game.ammo(id)]
 	loadout_box.add_child(_label(at, 15))
 	loadout_box.add_child(_label("Always with you", 20, ACCENT))
-	var gear := ["Binoculars (%s)" % ("10x42 rangefinder" if Game.owns("binos_rf") else "8x, ranging to 300 m"), "Scout handheld", "Rifle scope: %s" % ("4-16x long range" if Game.owns("scope_lr") else "3-9x")]
+	var gear := ["Binoculars (%s)" % ("10x42 rangefinder" if Game.owns("binos_rf") else "8x, ranging to " + Game.dist(300)), "Scout handheld", "Rifle scope: %s" % ("4-16x long range" if Game.owns("scope_lr") else "3-9x")]
 	for id in ["call_deer", "call_elk", "camo_forest", "ghillie", "boots_soft", "sticks"]:
 		if Game.owns(id): gear.append(Catalog.GEAR[id].name)
 	if Game.uses("scent_spray") > 0: gear.append("Scent eliminator × %d" % Game.uses("scent_spray"))
@@ -735,12 +744,12 @@ func _render_trophies() -> void:
 	var t := "[font_size=20][color=#e8a33d]Best of each species[/color][/font_size]\n\n[table=5]"
 	for sp in best:
 		var h: Dictionary = best[sp]
-		t += "[cell][b]%s[/b]   [/cell][cell]%s   [/cell][cell]%.1f kg   [/cell][cell]score %s   [/cell][cell]%d m[/cell]" % [sp, h.sex, h.weight, str(h.score), int(h.distance)]
+		t += "[cell][b]%s[/b]   [/cell][cell]%s   [/cell][cell]%.1f kg   [/cell][cell]score %s   [/cell][cell]%s[/cell]" % [sp, h.sex, h.weight, str(h.score), Game.dist(h.distance)]
 	t += "[/table]\n\n[font_size=20][color=#e8a33d]Harvest log[/color][/font_size]   %d animals · $%s earned\n\n[table=6]" % [hs.size(), _money(total)]
 	t += "[cell][b]Species[/b]   [/cell][cell][b]Sex[/b]   [/cell][cell][b]Weight[/b]   [/cell][cell][b]Score[/b]   [/cell][cell][b]Shot[/b]   [/cell][cell][b]Paid[/b][/cell]"
 	for i in range(hs.size() - 1, maxi(-1, hs.size() - 41), -1):
 		var h: Dictionary = hs[i]
-		t += "[cell]%s   [/cell][cell]%s   [/cell][cell]%.1f kg   [/cell][cell]%s   [/cell][cell]%d m   [/cell][cell]$%d[/cell]" % [h.species, h.sex, h.weight, str(h.score), int(h.distance), int(h.pay)]
+		t += "[cell]%s   [/cell][cell]%s   [/cell][cell]%.1f kg   [/cell][cell]%s   [/cell][cell]%s   [/cell][cell]$%d[/cell]" % [h.species, h.sex, h.weight, str(h.score), Game.dist(h.distance), int(h.pay)]
 	trophy_box.text = t + "[/table]"
 
 func _render_travel() -> void:
@@ -815,7 +824,7 @@ class WindRose extends Control:
 		draw_colored_polygon(pts, Color(0.62, 0.83, 1.0))
 		draw_circle(c, 4, Color.WHITE)
 		var font := get_theme_default_font()
-		var t := "Wind %.1f m/s" % s.wind.speed
+		var t := "Wind " + Game.wind_speed(s.wind.speed)
 		var w := font.get_string_size(t, HORIZONTAL_ALIGNMENT_LEFT, -1, 12).x
 		draw_string(font, Vector2(c.x - w / 2.0, 114), t, HORIZONTAL_ALIGNMENT_LEFT, -1, 12, Color(0.75, 0.78, 0.75))
 
@@ -839,8 +848,24 @@ class StanceIcon extends Control:
 				draw_line(Vector2(29, 43), Vector2(10, 44), col, w, true); draw_line(Vector2(10, 44), Vector2(2, 46), col, w, true)
 				draw_line(Vector2(27, 43), Vector2(37, 48), col, w, true)
 
+## Labels for marks that sit too close together to label in place (bow pins, scope holdover marks): the labels
+## stack in a column at x_text, at least 17 px apart and centred on the marks, each joined to its mark by a thin line.
+static func callouts(ci: CanvasItem, font: Font, pts: Array, labels: Array, colors: Array, x_text: float) -> void:
+	var ys := []
+	for i in pts.size(): ys.append(maxf(pts[i].y, ys[i - 1] + 17.0) if i > 0 else pts[i].y)
+	var shift := 0.0
+	for i in pts.size(): shift += (ys[i] - pts[i].y) / pts.size()
+	for i in pts.size():
+		var y: float = ys[i] - shift
+		var a: Vector2 = pts[i] + Vector2(24, 0); var b := Vector2(x_text - 6, y)
+		ci.draw_polyline(PackedVector2Array([a, Vector2(a.x + 10, a.y), b]), Color(0, 0, 0, 0.75), 2.5, true)
+		ci.draw_polyline(PackedVector2Array([a, Vector2(a.x + 10, a.y), b]), Color(colors[i], 0.8), 1.0, true)
+		ci.draw_string_outline(font, Vector2(x_text, y + 5), labels[i], HORIZONTAL_ALIGNMENT_LEFT, -1, 15, 4, Color(0, 0, 0, 0.85))
+		ci.draw_string(font, Vector2(x_text, y + 5), labels[i], HORIZONTAL_ALIGNMENT_LEFT, -1, 15, colors[i])
+
 class ScopeOverlay extends Control:
 	var mode := 0   # 0 = rifle scope, 1 = binoculars
+	var hud
 	var _bino_mat: ShaderMaterial
 	func _ready() -> void:
 		set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT); mouse_filter = Control.MOUSE_FILTER_IGNORE; visible = false
@@ -856,6 +881,7 @@ class ScopeOverlay extends Control:
 			draw_line(Vector2(c.x - r, c.y), Vector2(c.x - gap, c.y), black, thick); draw_line(Vector2(c.x + gap, c.y), Vector2(c.x + r, c.y), black, thick)
 			draw_line(Vector2(c.x, c.y + gap), Vector2(c.x, c.y + r), black, thick); draw_line(Vector2(c.x, c.y - r), Vector2(c.x, c.y - gap), black, thick)
 			draw_line(Vector2(c.x - gap, c.y), Vector2(c.x + gap, c.y), black, thin); draw_line(Vector2(c.x, c.y - gap), Vector2(c.x, c.y + gap), black, thin)
+			_holdover(c, r, thin)
 		else:
 			# smooth twin-circle mask drawn by a shader (replaces the old jagged scanline mask)
 			if _bino_mat == null:
@@ -882,6 +908,34 @@ class ScopeOverlay extends Control:
 					var lo: float = spans[0][0]; var hi: float = spans[-1][1]
 					draw_rect(Rect2(0, y, lo, step), black); draw_rect(Rect2(hi, y, size.x - hi, step), black)
 				y += step
+	## Holdover marks on the lower post: one bar per distance, where to put on the animal at that range
+	## (worked out from the loaded ammunition and the zoom, so they're right at any magnification).
+	func _holdover(c: Vector2, r: float, thin: float) -> void:
+		if hud == null or hud.state.is_empty(): return
+		var holds: Array = hud.state.get("holds", [])
+		if holds.is_empty(): return
+		var k := (size.y * 0.5) / tan(deg_to_rad(float(hud.state.get("fov", 70.0))) * 0.5)
+		var font := get_theme_default_font()
+		var ink := Color(0, 0, 0)
+		var pts := []; var lbls := []; var cols := []
+		var gap_px := INF; var last_y := c.y
+		for i in holds.size():
+			var y: float = c.y + tan(holds[i][1]) * k
+			if y > c.y + r * 0.9: break
+			gap_px = minf(gap_px, y - last_y); last_y = y
+			pts.append(Vector2(c.x, y)); lbls.append(str(int(holds[i][0]))); cols.append(Color(1, 1, 1, 0.95))
+		var zero: int = int(hud.state.get("zero", 0))
+		var note := "Zero %d %s · marks in %s" % [zero, Game.unit(), "yards" if Game.yards() else "metres"]
+		if pts.size() and gap_px >= 3.0:
+			for i in pts.size():
+				var w := r * (0.05 - 0.007 * i)
+				draw_line(pts[i] - Vector2(w, 0), pts[i] + Vector2(w, 0), ink, thin * 1.6)
+			HUD.callouts(self, font, pts, lbls, cols, c.x + r * 0.16)
+		elif pts.size():
+			note = "Zoom in to see the holdover marks · zero %d %s" % [zero, Game.unit()]
+		draw_string_outline(font, Vector2(c.x - r * 0.42, c.y + r * 0.82), note, HORIZONTAL_ALIGNMENT_CENTER, r * 0.84, 13, 4, Color(0, 0, 0, 0.7))
+		draw_string(font, Vector2(c.x - r * 0.42, c.y + r * 0.82), note, HORIZONTAL_ALIGNMENT_CENTER, r * 0.84, 13, Color(1, 1, 1, 0.8))
+
 	func _ring(c: Vector2, r_in: float, r_out: float, col: Color) -> void:
 		var n := 96
 		for i in n:
@@ -984,16 +1038,17 @@ class MapView extends Control:
 		if s.waypoint != null:
 			var w := _to_px(s.waypoint.x, s.waypoint.z)
 			draw_polyline(PackedVector2Array([w + Vector2(0, -9), w + Vector2(7, 0), w + Vector2(0, 9), w + Vector2(-7, 0), w + Vector2(0, -9)]), ACCENT, 3.0)
-			draw_string(font, w + Vector2(10, -8), "%d m" % int(Vector2(s.waypoint.x - pp.x, s.waypoint.z - pp.z).length()), HORIZONTAL_ALIGNMENT_LEFT, -1, 13)
+			draw_string(font, w + Vector2(10, -8), Game.dist(Vector2(s.waypoint.x - pp.x, s.waypoint.z - pp.z).length()), HORIZONTAL_ALIGNMENT_LEFT, -1, 13)
 		var c := _to_px(pp.x, pp.z)
 		var a := deg_to_rad(s.heading)
 		var arrow := PackedVector2Array([Vector2(0, -11), Vector2(7, 8), Vector2(0, 4), Vector2(-7, 8)])
 		for i in arrow.size(): arrow[i] = c + arrow[i].rotated(a)
 		draw_colored_polygon(arrow, Color.WHITE); arrow.append(arrow[0]); draw_polyline(arrow, Color.BLACK, 2.0)
-		var bar := 100.0 if zoom >= 2.5 else 200.0
+		var bar_n := 100.0 if zoom >= 2.5 else 200.0
+		var bar := Game.u(bar_n)
 		draw_rect(Rect2(10, side - 30, 150, 22), Color(0, 0, 0, 0.6))
 		draw_rect(Rect2(16, side - 18, bar / _mpp(), 3), Color.WHITE)
-		draw_string(font, Vector2(22 + bar / _mpp(), side - 13), "%d m" % int(bar), HORIZONTAL_ALIGNMENT_LEFT, -1, 12)
+		draw_string(font, Vector2(22 + bar / _mpp(), side - 13), "%d %s" % [int(bar_n), Game.unit()], HORIZONTAL_ALIGNMENT_LEFT, -1, 12)
 		draw_rect(Rect2(side - 170, side - 120, 160, 110), Color(0, 0, 0, 0.6))
 		var ly := side - 100.0
 		for item in [["You", Color.WHITE], ["Waypoint", ACCENT], ["Your harvests", Color(0.85, 0.33, 0.31)], ["Tracks read / trail", Color(1.0, 0.6, 0.15)], ["Water", Color(0.2, 0.36, 0.44)]]:
@@ -1016,11 +1071,13 @@ class BowSight extends Control:
 		var cols := [Color(0.35, 1.0, 0.35), Color(1.0, 0.9, 0.25), Color(1.0, 0.35, 0.25), Color(0.35, 1.0, 0.35)]
 		if pins.size() > 1:
 			draw_arc(c + Vector2(0, tan(pins[-1][1]) * k * 0.5), tan(pins[-1][1]) * k * 0.5 + 34.0, 0, TAU, 64, Color(0, 0, 0, 0.75), 5.0)
+		var pts := []; var lbls := []; var pc := []
 		for i in pins.size():
 			var p := c + Vector2(0, tan(pins[i][1]) * k)
 			if pins.size() > 1:
-				draw_line(p + Vector2(4, 0), p + Vector2(30, 0), Color(0, 0, 0, 0.8), 2.0)
+				draw_line(p + Vector2(4, 0), p + Vector2(22, 0), Color(0, 0, 0, 0.8), 2.0)
 				draw_circle(p, 3.2, cols[i % 4])
-				draw_string(font, p + Vector2(36, 4), "%d" % int(pins[i][0]), HORIZONTAL_ALIGNMENT_LEFT, -1, 11, Color(1, 1, 1, 0.7))
+				pts.append(p); lbls.append("%d %s" % [int(pins[i][0]), Game.unit()]); pc.append(cols[i % 4])
 			else:
 				draw_arc(p, 9.0, 0, TAU, 24, Color(1, 1, 1, 0.5), 1.5)
+		if pts.size(): HUD.callouts(self, font, pts, lbls, pc, c.x + 70.0)

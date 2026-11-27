@@ -133,9 +133,10 @@ class Screen extends Control:
 		for i in arrow.size(): arrow[i] = c + arrow[i].rotated(a)
 		draw_colored_polygon(arrow, Color.WHITE)
 		draw_rect(Rect2(r.position.x + 6, r.end.y - 22, 70, 16), Color(0, 0, 0, 0.6))
-		var bar := 50.0 if R < 150 else 100.0
+		var bar_n := 50.0 if R < 150 else 100.0
+		var bar := Game.u(bar_n)
 		draw_line(Vector2(r.position.x + 10, r.end.y - 10), Vector2(r.position.x + 10 + bar * k, r.end.y - 10), Color.WHITE, 2.0)
-		_txt(Vector2(r.position.x + 14 + bar * k, r.end.y - 9), "%d m" % int(bar), 11, Color.WHITE)
+		_txt(Vector2(r.position.x + 14 + bar * k, r.end.y - 9), "%d %s" % [int(bar_n), Game.unit()], 11, Color.WHITE)
 		_txt(Vector2(r.end.x - 24, r.position.y + 18), "N", 15, Color.WHITE)
 
 	func _tracks(s: Dictionary, r: Rect2) -> void:
@@ -154,12 +155,12 @@ class Screen extends Control:
 			draw_arc(c, 52, 0, TAU, 40, DIM, 2.0)
 			var dir := Vector2(0, -44).rotated(deg_to_rad(brg))
 			draw_line(c, c + dir, HOT, 4.0); draw_circle(c + dir, 6, HOT)
-			_txt(Vector2(10, y + 140), "Prints %d m away" % int(sqrt(bd)), 16)
+			_txt(Vector2(10, y + 140), "Prints %s away" % Game.dist(sqrt(bd)), 16)
 			var age: float = (tr.clock - tr.stamp[best]) * 60.0
 			_txt(Vector2(10, y + 162), ("Fresh (%d min)" % int(age)) if age < 60.0 else ("%.1f hours old" % (age / 60.0)), 14, DIM)
 			y += 180
 		else:
-			_txt(Vector2(10, y + 10), "No prints within 40 m.", 15, DIM)
+			_txt(Vector2(10, y + 10), "No prints within %s." % Game.dist(40), 15, DIM)
 			_txt(Vector2(10, y + 30), "Try meadows, timber edges", 14, DIM)
 			_txt(Vector2(10, y + 48), "and near water.", 14, DIM)
 			y += 70
@@ -186,7 +187,7 @@ class Screen extends Control:
 		_txt(Vector2(10, y), "CONDITIONS", 15, HOT); y += 30
 		var from := fposmod(rad_to_deg(wind.angle) + 180.0, 360.0)
 		var names := ["N", "NE", "E", "SE", "S", "SW", "W", "NW"]
-		_txt(Vector2(10, y), "Wind %.1f m/s from %s" % [wind.speed, names[int(round(from / 45.0)) % 8]], 16); y += 24
+		_txt(Vector2(10, y), "Wind %s from %s" % [Game.wind_speed(wind.speed), names[int(round(from / 45.0)) % 8]], 16); y += 24
 		var c := Vector2(size.x / 2.0, y + 58)
 		draw_arc(c, 50, 0, TAU, 40, DIM, 2.0)
 		var rel := deg_to_rad(rad_to_deg(wind.angle) - s.heading)

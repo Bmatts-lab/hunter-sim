@@ -35,6 +35,7 @@ func _ready() -> void:
 	streams.thwack = _noise(0.12, 700.0, 0.9, 0.001, 0.1)
 	streams.hiss = _hiss()
 	streams.crackle = _crackle()
+	streams.distress = _distress()
 	chorus = _loop_player("amb_dawn")
 	stream_loop = _loop_player("amb_stream")
 	gust = AudioStreamPlayer.new(); gust.stream = streams.wind_gust; gust.volume_db = -20.0; add_child(gust)
@@ -127,6 +128,27 @@ func _blow() -> AudioStreamWAV:
 	return _wav(out)
 
 # ------------------------------------------------------------ playback
+## The electronic predator caller playing where it sits (loud: it carries a long way at night).
+func ecaller_at(pos: Vector3) -> void: play_at("distress", pos, 2.0, 1200.0, 0.0, 60.0, rng.randf_range(0.97, 1.03))
+
+## A cottontail in distress: a run of shrill, wavering cries, each sliding up then down, with breathy rasp.
+func _distress() -> AudioStreamWAV:
+	var out := PackedFloat32Array()
+	var ph := 0.0; var t_all := 0.0
+	for k in 6:
+		var dur := rng.randf_range(0.32, 0.5); var gap := rng.randf_range(0.12, 0.3)
+		var n := int(dur * RATE)
+		var f0 := rng.randf_range(1700.0, 2100.0)
+		for i in n:
+			var u := float(i) / n
+			var f := f0 * (1.0 + 0.32 * sin(u * PI)) * (1.0 + 0.03 * sin(t_all * TAU * 24.0))      # rise and fall, with a quaver
+			ph += TAU * f / RATE; t_all += 1.0 / RATE
+			var env := pow(sin(u * PI), 0.6) * (0.85 + 0.15 * sin(t_all * TAU * 9.0))
+			var v := sin(ph) * 0.55 + sin(ph * 2.0) * 0.25 + sin(ph * 3.0) * 0.12 + (rng.randf() * 2.0 - 1.0) * 0.12
+			out.append(v * env * 0.75)
+		for i in int(gap * RATE): out.append(0.0); t_all += 1.0 / RATE
+	return _wav(out)
+
 func play(name: String, db := 0.0, pitch := 1.0) -> void:
 	var p := AudioStreamPlayer.new(); p.stream = streams[name]; p.volume_db = db; p.pitch_scale = pitch
 	add_child(p); p.play(); p.finished.connect(p.queue_free)
@@ -157,6 +179,7 @@ func fire_at(pos: Vector3) -> AudioStreamPlayer3D:
 func blow_call(id: String) -> void:
 	if id == "call_elk": play("elk_bugle_%d" % (rng.randi() % 5), -4.0, 1.04)
 	elif id == "call_turkey": play("turkey", -4.0, 1.05)
+	elif id == "call_predator": play("distress", -5.0, rng.randf_range(0.95, 1.05))
 	else: play("elk_mew_%d" % (rng.randi() % 2), -7.0, 1.45)
 func dry_fire() -> void: play("dry", -6.0)
 func reload() -> void:
@@ -183,6 +206,8 @@ func alarm(key: String, pos: Vector3) -> void:
 		"elk": play_at("elk_mew_%d" % (rng.randi() % 2), pos, -6.0, 500.0, 0.0, 30.0, 0.82)
 		"bear": play_at("snort", pos, -8.0, 200.0, 0.0, 14.0, 0.6)
 		"turkey": play_at("grouse", pos, -8.0, 200.0, 0.0, 14.0, 1.15)
+		"coyote": play_at("fox_1", pos, -6.0, 400.0, 0.0, 25.0, 0.8)
+		"fox": play_at("fox_1", pos, -8.0, 300.0, 0.0, 18.0)
 
 ## An animal bounding away through the brush: a few quiet, quick footfalls.
 func flee_steps(key: String, pos: Vector3) -> void:
@@ -198,6 +223,8 @@ func animal_call(kind: String, pos: Vector3) -> void:
 		"mew": play_at("elk_mew_%d" % (rng.randi() % 2), pos, -8.0, 400.0, 0.0, 30.0)
 		"bleat": play_at("elk_mew_%d" % (rng.randi() % 2), pos, -12.0, 250.0, 0.0, 22.0, 1.45)
 		"gobble": play_at("turkey", pos, -5.0, 600.0, 0.0, 45.0)
+		"yip": play_at("coyote", pos, -3.0, 1800.0, 0.0, 140.0, rng.randf_range(0.95, 1.08))
+		"bark": play_at("fox_%d" % (rng.randi() % 2), pos, -6.0, 700.0, 0.0, 45.0)
 
 ## water_near: 0..1, how close the hunter is to a shore (stream sound only plays near water).
 func update(dt: float, wind_speed: float, daylight: float, pos := Vector3.ZERO, hour := 12.0, water_near := 0.0) -> void:

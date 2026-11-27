@@ -12,8 +12,9 @@ class_name RemoteHunter
 const HERO := preload("res://assets/characters/steve/hunter.glb")
 const RIFLE := preload("res://assets/polyhaven/models/bolt_action_rifle_7_62/bolt_action_rifle_7_62_2k.gltf")
 ## what a player can hold, as sent over the network (index + 1; 0 = nothing)
-const ITEMS := ["rifle", "shotgun", "revolver", "compound", "recurve", "binoculars", "device", "call", "spray"]
-const LONG_GUNS := ["rifle", "shotgun"]
+const ITEMS := ["rifle", "shotgun", "revolver", "compound", "recurve", "binoculars", "device", "call", "spray",
+	"ar15", "r700", "lever", "muzzle", "xbow"]          # new entries go on the end (the index is what is sent)
+const LONG_GUNS := ["rifle", "shotgun", "ar15", "r700", "lever", "muzzle", "xbow"]
 const AIMING := 16                     # state flag: looking through the scope / binoculars or drawing the bow
 # rough ground speed each clip was captured at (m/s), so feet don't skate
 const CLIP_SPEED := {"walk": 1.45, "rifle_walk": 1.4, "run": 3.9, "rifle_run": 3.7, "crouch_walk": 1.0,
@@ -114,7 +115,7 @@ func _process(dt: float) -> void:
 	_pose(dt, d)
 	# name tag: readable at a distance, hidden very far away or when the camera is right on top of it
 	tag.visible = d < 400.0 and d > 1.5
-	tag.text = "%s  %d m" % [pname, int(d)] if d > 40.0 else pname
+	tag.text = "%s  %s" % [pname, Game.dist(d)] if d > 40.0 else pname
 
 func _play(clip: String, blend := 0.3) -> void:
 	if clip == _clip: return
@@ -276,6 +277,7 @@ func _model_for(what: String) -> Node3D:
 			var bullet := r.find_child("bolt_action_rifle_7_62_bullet_54mm", true, false)
 			if bullet: bullet.visible = false
 		"shotgun", "revolver", "compound", "recurve": m = ViewModels.build(what)
+		"ar15", "r700", "lever", "muzzle", "xbow": m = Node3D.new(); m.add_child(load(ViewModels.SK + what + ".glb").instantiate())   # grip on the origin
 		"binoculars": m = ViewModels.build_binoculars()
 		"call": m = ViewModels.build("call_deer")
 		"spray": m = ViewModels.build("scent_spray")
@@ -299,7 +301,7 @@ func _place_held() -> void:
 	var rp := _palm(_bone.RightHand, _bone.RightHandMiddle1)
 	var lp := _palm(_bone.LeftHand, _bone.LeftHandMiddle1)
 	match what:
-		"rifle", "shotgun":
+		"rifle", "shotgun", "ar15", "r700", "lever", "muzzle", "xbow":
 			origin = rp; f = (lp - rp).normalized()
 			if f.dot(fwd) < -0.2 and stance != "prone": f = fwd       # a clip with the hands crossed: keep the muzzle forward
 		"binoculars":

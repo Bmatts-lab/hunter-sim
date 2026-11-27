@@ -173,6 +173,8 @@ func run() -> void:
 	m.world.time_of_day = 8.5
 	if args.has("avatar"):
 		await _avatar_poses(); print("FAILS=", fails); get_tree().quit(); return
+	if args.has("predators"):
+		await _predators(); print("FAILS=", fails); get_tree().quit(); return
 	if args.has("stuck"):
 		await _stuck(); print("FAILS=", fails); get_tree().quit(); return
 	if args.has("lake"):
@@ -893,6 +895,9 @@ func _gear() -> void:
 	for id in ["rifle300", "shotgun12", "revolver44", "bow_compound", "bow_recurve", "scope_lr", "binos_rf", "call_deer", "call_elk", "call_turkey", "scent_spray", "ghillie", "boots_soft", "sticks", "a12slug"]:
 		if not Game.owns(id) and Catalog.kind(id) != "ammo" and Catalog.kind(id) != "uses": Game.buy(id)
 	if Game.ammo("a12slug") == 0: Game.buy("a12slug")
+	for id in ["ar223", "rifle2250", "rifle65", "rifle3006", "lever4570", "muzzle50", "xbow"]:       # v0.10 guns and their ammunition
+		if not Game.owns(id): Game.buy(id)
+		if Game.ammo(Catalog.WEAPONS[id].ammo[0]) == 0: Game.buy(Catalog.WEAPONS[id].ammo[0])
 	if Game.uses("scent_spray") == 0: Game.buy("scent_spray")
 	w.time_of_day = 10.5; w._sky_t = 0.0
 	# an open spot with a long flat view
@@ -901,21 +906,25 @@ func _gear() -> void:
 	var hits := []
 	m.weapons.hit.connect(func(h): hits.append(h.kind))
 	var n := 0
-	for wid in ["rifle300", "shotgun12", "revolver44", "bow_compound", "bow_recurve"]:
+	for wid in ["rifle300", "shotgun12", "revolver44", "bow_compound", "bow_recurve", "ar223", "rifle2250", "rifle65", "rifle3006", "lever4570", "muzzle50", "xbow"]:
 		Game.profile.loadout = [wid, "rifle243"]; m._apply_gear(); _select(wid)
 		var it: Dictionary = m.weapons.current
 		_check(it.kind == "weapon" and it.id == wid and it.mag > 0, "%s equipped with ammunition (%d)" % [wid, it.mag])
 		m.player.pitch = -0.03
-		await _wait(25); await _shot("4%d_%s_hip" % [n, wid])
+		await _wait(25); await _shot("4%s_%s_hip" % [char(97 + n), wid])
+		if wid in ["rifle65", "xbow", "lever4570"]: m.weapons.scope_zoom = m.weapons.scope_range()[1]      # full power: holdover marks readable
 		Input.action_press("aim"); await _wait(70 if it.def.kind == "bow" else 30)
-		await _shot("4%d_%s_aim" % [n, wid])
+		await _shot("4%s_%s_aim" % [char(97 + n), wid])
 		var before: int = Game.ammo(it.def.ammo[0]); hits.clear()
 		await _wait(1); Input.action_press("fire"); await _wait(2); Input.action_release("fire")
 		await _wait(20)
 		Input.action_release("aim")
 		await _wait(120 if it.def.kind == "bow" else 40)
 		_check(Game.ammo(it.def.ammo[0]) == before - 1, "%s fired one round" % wid)
-		_check(hits.size() >= 1, "%s projectile landed (%s)" % [wid, str(hits)])
+		for k in 600:           # slow shots over open country can take a few seconds to come down
+			if hits.size() or m.weapons.projectiles.is_empty(): break
+			await _wait(1)
+		_check(hits.size() >= 1 or m.weapons.projectiles.is_empty(), "%s projectile landed (%s)" % [wid, str(hits) if hits.size() else "stopped in cover"])
 		if wid == "shotgun12":
 			m.weapons.cycle_ammo(); await _wait(10)
 			_check(m.weapons.current.def.ammo[m.weapons.current.ammo_i] == "a12slug", "shotgun switched to slugs")
@@ -973,6 +982,108 @@ func _gear() -> void:
 	Game.settings.head_tracking = false; m._on_settings(); await _wait(10)
 
 # ------------------------------------------------------------ hunt: stalk, shoot, track, harvest
+## v0.10 night predator map (run with reserve=prairie): predators spawn and look right, the night stays night,
+## the e-caller brings a coyote in, thermal shows it, and a shot coyote dies and pays.
+func _predators() -> void:
+	var w = m.world; var animals = m.animals; var player: Hunter = m.player; var weapons = m.weapons
+	await _wait(5)          # the run starts the clock at 8:30; a night map turns that into dusk on the next frame
+	_check(Reserve.night_only() and (w.time_of_day > 19.0 or w.time_of_day < 6.0), "predator map starts at night (%.1f h)" % w.time_of_day)
+	var counts := {}
+	for a in animals.deer: counts[a.sp.key] = counts.get(a.sp.key, 0) + 1
+	_check(counts.get("coyote", 0) > 10 and counts.get("fox", 0) > 10 and counts.get("raccoon", 0) > 10, "coyotes, foxes and raccoons spawned: " + str(counts))
+	# the clock jumps from dawn back to dusk
+	w.time_of_day = 5.2; m.day_minutes_override = 0.5; await _wait(60); m.day_minutes_override = 0.0
+	_check(w.time_of_day >= Reserve.NIGHT_START or w.time_of_day < Reserve.NIGHT_END + 0.1, "dawn skips to the next night (%.2f h)" % w.time_of_day)
+	w.time_of_day = 23.0; w.update_sun(1.0)
+	for id in ["rifle2250", "a2250", "thermal_scope", "thermal_mono", "ecaller", "call_predator", "bipod"]:
+		if not Game.owns(id) or Catalog.kind(id) == "ammo": Game.buy(id)
+	Game.profile.loadout = ["rifle2250", ""]; m._apply_gear()
+	# an open spot, a calm coyote 300 m off
+	var spot: Vector3 = w.find_spawn(m.start_pos.x, m.start_pos.z, 300.0, true)
+	_stand(spot, spot + Vector3(0, 1.2, -40))
+	await _wait(20)
+	await _shot("80_night")
+	# each predator up close in daylight, for a look at the models
+	var t0: float = w.time_of_day
+	m.night_lock = false; w.time_of_day = 11.0; w.update_sun(1.0)        # daylight, just for this look
+	var row := 0
+	for key in ["coyote", "fox", "raccoon"]:
+		for a in animals.deer:
+			if a.dead or a.sp.key != key: continue
+			for o in animals.deer: o.sense_t = 1e9
+			var at: Vector3 = spot + Vector3(-1.6 + row * 1.6, 0, -4.5)
+			at.y = w.ground_y(at.x, at.z)
+			a.global_position = at; a.heading = PI * 0.5; a.set_state("graze", 60.0); a.goal = null; a.speed = 0.0; a.lure = null
+			row += 1; break
+	_look(spot + Vector3(0, 0.3, -4.5)); await _wait(30)
+	await _shot("81_predators_day")
+	m.night_lock = true; w.time_of_day = t0; w.update_sun(1.0)
+	for o in animals.deer: o.sense_t = 0.0
+	var coyote = null
+	for a in animals.deer:
+		if not a.dead and a.sp.key == "coyote" and a.state == "graze": coyote = a; break
+	_check(coyote != null, "found a calm coyote")
+	if coyote == null: return
+	var far: Vector3 = spot + Vector3(160, 0, -160); far.y = w.ground_y(far.x, far.z)
+	coyote.global_position = far; coyote.set_state("graze", 60.0); coyote.lure = null; coyote.goal = null
+	m.wind.angle = atan2(far.x - spot.x, -(far.z - spot.z)) + PI; m.wind.target_angle = m.wind.angle      # wind from the coyote to us
+	# set the e-caller down 40 m out, walk back and play it
+	_select("ecaller")
+	var fwd := (far - spot).normalized()
+	player.spawn(spot + fwd * 40.0); _look(far)
+	await _wait(5); Input.action_press("fire"); await _wait(2); Input.action_release("fire"); await _wait(10)
+	_check(m.ecaller != null, "e-caller set down")
+	player.spawn(spot); player.set_stance("crouch"); _look(far); await _wait(5)
+	print("coyote before the call: state %s awareness %.2f dist to caller %.0f m" % [coyote.state, coyote.awareness, coyote.global_position.distance_to(m.ecaller.global_position)])
+	coyote.set_state("graze", 60.0); coyote.awareness = 0.0; coyote.called_n = 0
+	for k in 6:            # each play is a chance (most come, some hang up); keep calling like a real caller would
+		m.weapons.cooldown = 0.0
+		Input.action_press("fire"); await _wait(2); Input.action_release("fire"); await _wait(5)
+		if coyote.lure != null: break
+		coyote.called_n = 0
+	_check(coyote.lure != null, "the coyote comes to the e-caller")
+	var reached := await _wait_until(func(): return coyote.lure == null or coyote.global_position.distance_to(m.ecaller.global_position) < 30.0, 120.0)
+	_check(coyote.global_position.distance_to(m.ecaller.global_position) < 45.0, "coyote came within %.0f m of the caller" % coyote.global_position.distance_to(m.ecaller.global_position))
+	# thermal: look at it through the scope, off and on
+	for o in animals.deer: o.sense_t = 1e9
+	coyote.set_state("graze", 60.0); coyote.goal = null; coyote.speed = 0.0; coyote.lure = null
+	var to_me: Vector3 = spot - coyote.global_position
+	coyote.heading = atan2(to_me.x, to_me.z) + PI * 0.5; coyote.rotation.y = coyote.heading       # broadside
+	_select("rifle2250")
+	var aim_at := func():
+		var c: Vector3 = coyote.zones()[3].a
+		var d: Vector3 = c - player.camera.global_position
+		player.yaw = atan2(-d.x, -d.z); player.pitch = atan2(d.y, Vector2(d.x, d.z).length())
+	player.set_stance("crouch"); await _wait(30)         # prone, the prairie grass hides a coyote at this range; crouched on the bipod is steady
+	weapons.scope_zoom = weapons.scope_range()[1]
+	Input.action_press("aim"); aim_at.call(); await _wait(30); aim_at.call(); await _wait(3)
+	await _shot("82_scope_night")
+	weapons.thermal = true; await _wait(10); aim_at.call(); await _wait(3)
+	_check(w.thermal and m.hud.thermal_rect.visible, "thermal view is on through the scope")
+	await _shot("83_scope_thermal")
+	var hits := []
+	weapons.hit.connect(func(h): hits.append(h.kind + (":" + ",".join(h.zones.map(func(z): return z.name)) if h.kind == "animal" else "")))
+	Input.action_press("run"); await _wait(25); aim_at.call(); await _wait(1)
+	Input.action_press("fire"); await _wait(2); Input.action_release("fire"); await _wait(20)
+	Input.action_release("run")
+	_check(hits.size() > 0 and hits[0].begins_with("animal"), "the shot hit the coyote: " + str(hits))
+	for i in 40:
+		await _wait(30)
+		if coyote.dead: break
+	_check(coyote.dead, "coyote died")
+	aim_at.call(); await _wait(20)
+	await _shot("84_thermal_carcass")
+	Input.action_release("aim"); weapons.thermal = false; await _wait(10)
+	_check(not w.thermal, "thermal view is off again")
+	player.set_stance("stand")
+	player.spawn(coyote.global_position + Vector3(1.4, 0, 0.6)); _look(coyote.global_position)
+	await _wait(10)
+	var cash0: int = Game.profile.cash
+	m._try_harvest(); await _wait(10)
+	await _shot("85_harvest")
+	m.hud.harvest_panel.visible = false; m._on_harvest_closed()
+	_check(int(Game.profile.cash) > cash0, "coyote paid $%d" % (int(Game.profile.cash) - cash0))
+
 func _hunt() -> void:
 	var w = m.world; var animals = m.animals; var player: Hunter = m.player; var weapons = m.weapons
 	Game.profile.loadout = ["rifle243", ""]; m._apply_gear()

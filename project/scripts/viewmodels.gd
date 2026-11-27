@@ -40,8 +40,11 @@ static func build(kind: String) -> Node3D:
 		"revolver": return finish(_revolver_real() if _has("revolver") else _revolver())
 		"compound": return finish(_compound_real() if _has("compound") else _bow(true))
 		"recurve": return finish(_recurve_real() if _has("recurve") else _bow(false))
+		"ar15", "r700", "lever", "muzzle", "xbow": return finish(_gun(kind))
 		"call_turkey": return finish(_turkey_call())
 		"call_deer": return finish(_deer_call())
+		"call_predator": return finish(_predator_call())
+		"ecaller": return finish(_ecaller(true))
 		"call_elk": return finish(_elk_call())
 		"scent_spray": return finish(_spray())
 	return Node3D.new()
@@ -172,6 +175,35 @@ static func _deer_call() -> Node3D:
 	cyl(r, 0.004, 0.004, 0.002, Vector3(0, 0.043, 0.008), mat(Color(0, 0, 0), 1.0), "y", 8)
 	return r
 
+## Rabbit-distress mouth call: a short wooden barrel and a black reed mouthpiece.
+static func _predator_call() -> Node3D:
+	var r := Node3D.new()
+	cyl(r, 0.012, 0.015, 0.085, Vector3(0, 0, -0.02), wood(Color(0.55, 0.36, 0.2)), "z", 18)
+	cyl(r, 0.009, 0.011, 0.035, Vector3(0, 0, 0.04), mat(Color(0.04, 0.04, 0.04), 0.45), "z", 16)
+	cyl(r, 0.0155, 0.0155, 0.006, Vector3(0, 0, -0.064), mat(Color(0.75, 0.6, 0.3), 0.4, 0.8), "z", 18)
+	return r
+
+## Electronic predator caller: a camo speaker box with a grille and a stubby aerial (in the hand: the remote).
+static func _ecaller(remote: bool) -> Node3D:
+	var r := Node3D.new()
+	var camo := mat(Color(0.3, 0.29, 0.2), 0.8); var black := mat(Color(0.03, 0.03, 0.03), 0.5)
+	if remote:
+		box(r, Vector3(0.05, 0.1, 0.022), Vector3.ZERO, black)
+		box(r, Vector3(0.04, 0.03, 0.002), Vector3(0, 0.028, -0.012), mat(Color(0.2, 0.35, 0.25), 0.2, 0.0))   # screen
+		for k in 4: cyl(r, 0.006, 0.006, 0.004, Vector3(-0.012 + (k % 2) * 0.024, -0.01 - (k / 2) * 0.02, -0.012), mat(Color(0.5, 0.5, 0.5), 0.5), "z", 10)
+		cyl(r, 0.003, 0.003, 0.05, Vector3(0.018, 0.07, 0), black, "y", 8)
+		return r
+	box(r, Vector3(0.22, 0.17, 0.12), Vector3(0, 0.085, 0), camo)
+	cyl(r, 0.065, 0.065, 0.006, Vector3(0, 0.085, -0.061), black, "z", 28)
+	for k in 5: box(r, Vector3(0.12, 0.004, 0.002), Vector3(0, 0.06 + k * 0.012, -0.065), mat(Color(0.12, 0.12, 0.1), 0.6))
+	cyl(r, 0.003, 0.003, 0.18, Vector3(0.09, 0.26, 0.03), black, "y", 8)
+	return r
+
+static func ecaller_unit() -> Node3D:
+	var r := _ecaller(false)
+	for mi in r.find_children("*", "MeshInstance3D", true, false): mi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_ON
+	return r
+
 static func _elk_call() -> Node3D:
 	var r := Node3D.new()
 	var camo := mat(Color(0.2, 0.22, 0.14), 0.75)
@@ -218,6 +250,32 @@ static func build_binoculars() -> Node3D:
 
 # ------------------------------------------------------------ scanned / modelled weapons (Sketchfab, see CREDITS.md)
 const SK := "res://assets/sketchfab/"
+## v0.10 guns (tools/build_guns_glb.py): muzzle toward -Z, origin on the grip. Lifted so the sight line (scope centre,
+## or the open sights' front blade) is on y = 0, with the grip SIGHT_AHEAD in front of the eye.
+const SIGHT_H := {"ar15": 0.1451, "r700": 0.0372, "lever": 0.0734, "muzzle": 0.044, "xbow": 0.0568}
+const SIGHT_AHEAD := {"ar15": 0.3, "r700": 0.33, "lever": 0.3, "muzzle": 0.27, "xbow": 0.32}
+## Open sights: the notch and the blade are at different heights, so the gun is tipped until the line through them
+## is level. [rear sight (forward of the grip, height), front blade (forward, height)]
+const OPEN_SIGHTS := {"muzzle": [Vector2(0.21, 0.064), Vector2(0.86, 0.0327)]}
+static func _gun(n: String) -> Node3D:
+	var r := Node3D.new(); var m: Node3D = load(SK + n + ".glb").instantiate()
+	if OPEN_SIGHTS.has(n):
+		var rs: Vector2 = OPEN_SIGHTS[n][0]; var fs: Vector2 = OPEN_SIGHTS[n][1]
+		m.rotation.x = atan2(rs.y - fs.y, fs.x - rs.x)                # muzzle up a touch
+		var notch := m.transform.basis * Vector3(0, rs.y, -rs.x)
+		m.position = Vector3(0, -notch.y, -SIGHT_AHEAD[n])
+	else:
+		m.position = Vector3(0, -SIGHT_H[n], -SIGHT_AHEAD[n])
+	r.add_child(m); return r
+
+## Recolours a gun (variants that share a model: a lighter or browner stock).
+static func tint(root: Node3D, c: Color) -> void:
+	for mi: MeshInstance3D in root.find_children("*", "MeshInstance3D", true, false):
+		for si in mi.mesh.get_surface_count():
+			var m = mi.get_active_material(si)
+			if m is BaseMaterial3D:
+				m = m.duplicate(); m.albedo_color = m.albedo_color * c; mi.set_surface_override_material(si, m)
+
 static func _has(n: String) -> bool:
 	return ResourceLoader.exists(SK + n + ".glb")
 

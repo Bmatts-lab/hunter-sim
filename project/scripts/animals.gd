@@ -14,6 +14,10 @@ const DOE_SCENE := preload("res://assets/sketchfab/doe.glb")
 const ELK_SCENE := preload("res://assets/sketchfab/elk.glb")
 const BEAR_SCENE := preload("res://assets/sketchfab/bear.glb")
 const TURKEY_SCENE := preload("res://assets/sketchfab/turkey.glb")
+## Night predators (v0.10, the predator map). Non-commercial demo models: see CREDITS.md, replace before selling.
+const FOX_SCENE := preload("res://assets/noncommercial/fox.glb")
+const COYOTE_SCENE := preload("res://assets/noncommercial/coyote.glb")
+const RACCOON_SCENE := preload("res://assets/noncommercial/raccoon.glb")
 const TURKEY_WALK := "Turkey Armature|Turkey Walking Feathers Down"
 const TURKEY_STRUT := "Turkey Armature|Turkey Walking Feathers Spread"
 ## "base" picks the model, animations and voice; variants differ in size, coat, senses and value.
@@ -39,11 +43,36 @@ const SPECIES := {
 	"grizzly": {"key": "grizzly", "base": "bear", "name": "Grizzly Bear", "male": "Boar", "female": "Sow", "base_pay": 1500, "head": "RigHead_021", "tough": 2.1,
 		"weight_m": [190.0, 360.0], "weight_f": [130.0, 210.0], "scale": [1.0, 1.3], "zone": 1.2, "offset_z": 0.0, "eye_h": 1.1, "tint": Color(0.55, 0.4, 0.27),
 		"walk": 1.1, "trot": 3.5, "run": 11.5, "sight": 85.0, "hearing": 1.1, "smell": 220.0, "group": 1.0, "male_ratio": 0.5, "print": 1.9},
+	"coyote": {"key": "coyote", "base": "coyote", "name": "Coyote", "male": "Male", "female": "Female", "base_pay": 120, "head": "Head_08", "tough": 0.5,
+		"weight_m": [11.0, 18.0], "weight_f": [9.0, 15.0], "scale": [0.56, 0.66], "zone": 0.72, "offset_z": 0.0, "eye_h": 0.52, "tint": Color(0.95, 0.82, 0.62),
+		"walk": 1.2, "trot": 3.4, "run": 12.0, "sight": 170.0, "hearing": 1.35, "smell": 260.0, "group": 2.0, "male_ratio": 0.5, "print": 0.55},
+	"fox": {"key": "fox", "base": "fox", "name": "Red Fox", "male": "Dog fox", "female": "Vixen", "base_pay": 90, "head": "Head_08", "tough": 0.35,
+		"weight_m": [4.5, 7.5], "weight_f": [3.5, 6.0], "scale": [0.9, 1.08], "zone": 0.38, "offset_z": 0.0, "eye_h": 0.38,
+		"walk": 1.0, "trot": 3.0, "run": 11.0, "sight": 130.0, "hearing": 1.45, "smell": 220.0, "group": 1.0, "male_ratio": 0.5, "print": 0.4},
+	"raccoon": {"key": "raccoon", "base": "raccoon", "name": "Raccoon", "male": "Boar", "female": "Sow", "base_pay": 55, "head": "Head_M_032", "tough": 0.3,
+		"weight_m": [6.0, 12.0], "weight_f": [5.0, 9.0], "scale": [0.9, 1.15], "zone": 0.45, "offset_z": 0.0, "eye_h": 0.25,
+		"walk": 0.6, "trot": 1.8, "run": 4.5, "sight": 55.0, "hearing": 1.0, "smell": 170.0, "group": 1.0, "male_ratio": 0.5, "print": 0.35},
 	"turkey": {"key": "turkey", "base": "turkey", "name": "Wild Turkey", "male": "Tom", "female": "Hen", "base_pay": 110, "head": "Head_020", "tough": 0.4,
 		"weight_m": [7.5, 11.5], "weight_f": [3.6, 5.4], "scale": [0.82, 1.08], "model_scale": 235.0, "zone": 0.4, "offset_z": 0.0, "eye_h": 0.75,
 		"walk": 0.8, "trot": 2.4, "run": 6.5, "sight": 175.0, "hearing": 1.25, "smell": 12.0, "group": 8.0, "male_ratio": 0.35, "print": 0.55},
 }
-const SCENES := {"deer": DOE_SCENE, "elk": ELK_SCENE, "bear": BEAR_SCENE, "turkey": TURKEY_SCENE}
+const SCENES := {"deer": DOE_SCENE, "elk": ELK_SCENE, "bear": BEAR_SCENE, "turkey": TURKEY_SCENE, "coyote": COYOTE_SCENE, "fox": FOX_SCENE,
+	"raccoon": RACCOON_SCENE}
+## Animals with only a few clips (no death clip: they tip over). walk: paced to the ground speed (pace = m/s at
+## speed_scale 1 and size 1); idle: standing still (idle_hold: freeze that clip at this time); alert: watching
+## something; voice: the call clip; turn/shift: brings a model exported off to one side to the origin, facing +Z;
+## bones: the skeleton's neck/chest/spine/pelvis (the head comes from the species).
+const SIMPLE := {
+	"coyote": {"walk": "Wolf|Wolf_WalkFast_F", "pace": 2.1, "idle": "Wolf|Wolf_Howl", "idle_hold": 0.0, "alert": "Wolf|Wolf_Howl", "voice": "Wolf|Wolf_Howl",
+		"bones": {"neck": "Neck1_05", "chest": "Chest_04", "spine": "Spine1_02", "pelvis": "Pelvis_00"}},
+	"fox": {"walk": "Fox|Fox_WalkFast_F", "pace": 1.5, "idle": "Fox|Fox_Stand", "alert": "Fox|Fox_Stand", "voice": "Fox|Fox_Howl",
+		"bones": {"neck": "Neck1_05", "chest": "Chest_04", "spine": "Spine1_02", "pelvis": "Pelvis_00"}},
+	"raccoon": {"walk": "Racoon_Walk", "pace": 0.62, "idle": "Racoon_Idle", "alert": "Racoon_StandUp-Idle", "voice": "",
+		"turn": 29.0, "shift": Vector3(-4.44, 0.0, 4.75),
+		"bones": {"neck": "Neck_M_029", "chest": "Chest_M_014", "spine": "Spine1_M_013", "pelvis": "Root_M_01"}},
+}
+## Small, quick animals: simulated in detail and animated at full rate only within a shorter range.
+const SMALL := ["turkey", "coyote", "fox", "raccoon"]
 var targets := {}              # species key -> head count for the current reserve
 
 var world
@@ -87,6 +116,13 @@ func _prepare_assets() -> void:
 		_set_loops(map)
 		m.queue_free()
 	native_speed["turkey"] = {TURKEY_WALK: 0.62, TURKEY_STRUT: 0.62}
+	for b in SIMPLE:
+		native_speed[b] = {SIMPLE[b].walk: SIMPLE[b].pace}
+		var pm: Node3D = SCENES[b].instantiate()
+		var pap: AnimationPlayer = pm.find_children("*", "AnimationPlayer", true, false)[0]
+		for an in pap.get_animation_list():      # the voice clip plays once; everything else loops
+			pap.get_animation(an).loop_mode = Animation.LOOP_NONE if an == SIMPLE[b].voice and an != SIMPLE[b].idle else Animation.LOOP_LINEAR
+		pm.free()
 	var tk: Node3D = TURKEY_SCENE.instantiate()
 	var tap: AnimationPlayer = tk.find_children("*", "AnimationPlayer", true, false)[0]
 	for an in tap.get_animation_list(): tap.get_animation(an).loop_mode = Animation.LOOP_LINEAR
@@ -112,9 +148,9 @@ static func _orient_model(m: Node3D, offset_z := BODY_OFFSET_Z) -> void:
 
 const BODY_OFFSET_Z := 0.28
 ## Half-width of each species' body for collisions (scaled by the animal's size).
-const BODY_R := {"deer": 0.26, "elk": 0.4, "bear": 0.4, "turkey": 0.16}
+const BODY_R := {"deer": 0.26, "elk": 0.4, "bear": 0.4, "turkey": 0.16, "coyote": 0.14, "fox": 0.1, "raccoon": 0.12}
 ## Room a herd member needs where it is placed (spine half-length + width).
-const SPAWN_CLEAR := {"deer": 1.4, "elk": 2.1, "bear": 1.6, "turkey": 0.6}
+const SPAWN_CLEAR := {"deer": 1.4, "elk": 2.1, "bear": 1.6, "turkey": 0.6, "coyote": 0.9, "fox": 0.6, "raccoon": 0.6}
 static var _normalized_keys := {}
 
 ## The doe's clips disagree on the root bone (Walk is exported flipped 180°) and carry root motion.
@@ -243,17 +279,19 @@ static func need_at(hr: float) -> String:
 
 ## The hunter blew a game call at `pos`: some calm animals of that kind come to look.
 func on_call(id: String, pos: Vector3) -> int:
-	var base: String = {"call_deer": "deer", "call_elk": "elk", "call_turkey": "turkey"}.get(id, "deer")
-	var reach: float = {"deer": 200.0, "elk": 450.0, "turkey": 350.0}[base]
+	var base: String = {"call_deer": "deer", "call_elk": "elk", "call_turkey": "turkey", "call_predator": "predator", "ecaller": "predator"}.get(id, "deer")
+	var reach: float = {"deer": 200.0, "elk": 450.0, "turkey": 350.0, "predator": 600.0 if id == "ecaller" else 400.0}[base]
 	var n := 0
 	for a in deer:
-		if a.dead or a.sp.base != base or a.state != "graze": continue
+		if a.dead or a.state != "graze": continue
+		if a.sp.base != base and not (base == "predator" and a.sp.base in ["coyote", "fox"]): continue
 		var d: float = a.global_position.distance_to(pos)
 		if d > reach: continue
 		a.called_n += 1
 		if d < 22.0:
 			a.awareness = minf(1.0, a.awareness + 0.45); a.threat = pos; continue    # a call from right here is suspicious
 		var chance := 0.55 if base == "deer" else (0.8 if a.male else (0.35 if base == "elk" else 0.0))
+		if base == "predator": chance = 0.75 if a.sp.base == "coyote" else 0.6           # a free meal: both sexes come
 		if a.called_n > 3: chance *= 0.25                                          # call-shy
 		if rng.randf() < chance:
 			a.come_to(pos); n += 1
@@ -314,7 +352,7 @@ func update(dt: float, player: Hunter, wind, others := []) -> void:
 	_frame += 1
 	for i in deer.size():
 		var d = deer[i]
-		var far_r: float = 350.0 if d.sp.base == "turkey" else 700.0
+		var far_r: float = 350.0 if d.sp.base in SMALL else 700.0
 		var d2: float = d.global_position.distance_squared_to(player_pos)
 		for o in others: d2 = minf(d2, d.global_position.distance_squared_to(o.global_position))     # the nearest hunter decides
 		var far: bool = d2 > far_r * far_r
@@ -419,7 +457,7 @@ func on_net_event(kind: String, nid: int, data) -> void:
 
 func _update_puppets(dt: float) -> void:
 	for d in deer:
-		var far_r: float = 350.0 if d.sp.base == "turkey" else 700.0
+		var far_r: float = 350.0 if d.sp.base in SMALL else 700.0
 		var far: bool = d.global_position.distance_squared_to(player_pos) > far_r * far_r and not d.dead
 		d.set_far(far)
 		d.puppet_tick(dt, far)
@@ -531,6 +569,14 @@ class Deer extends Node3D:
 		for b in ["RigNeck1_019", "RigChest_013", "RigSpine1_011", "RigPelvis_02"]:
 			bones[b] = sk.find_bone(b)
 		bones["RigHead_00"] = sk.find_bone(sp.head)
+		if SIMPLE.has(sp.base):
+			var bm: Dictionary = SIMPLE[sp.base].bones
+			bones["RigNeck1_019"] = sk.find_bone(bm.neck); bones["RigChest_013"] = sk.find_bone(bm.chest)
+			bones["RigSpine1_011"] = sk.find_bone(bm.spine); bones["RigPelvis_02"] = sk.find_bone(bm.pelvis)
+			var sc: Dictionary = SIMPLE[sp.base]
+			if sc.has("turn"):
+				model.rotation_degrees.y = sc.turn
+				model.position = Basis(Vector3.UP, deg_to_rad(sc.turn)) * sc.shift
 		_measure_body()
 		if sp.base == "turkey":
 			bones["RigNeck1_019"] = sk.find_bone("Nexk.001_017"); bones["RigChest_013"] = sk.find_bone("Back.002_015")
@@ -558,7 +604,7 @@ class Deer extends Node3D:
 		global_position = pos
 		state_t = rnd.randf() * 10.0
 		sense_t = rnd.randf() * 0.3
-		_play(TURKEY_WALK if sp.base == "turkey" else "Stand_Eating_01")
+		_play(TURKEY_WALK if sp.base == "turkey" else (SIMPLE[sp.base].idle if SIMPLE.has(sp.base) else "Stand_Eating_01"))
 		ap.seek(rnd.randf() * 1.7, true)
 
 	func _add_antlers() -> void:
@@ -589,6 +635,7 @@ class Deer extends Node3D:
 		get:
 			if sp.base == "turkey": return snappedf(weight_kg * (5.0 if male else 3.0), 0.1)
 			if sp.base == "bear": return snappedf(weight_kg * 1.1, 0.1)
+			if SIMPLE.has(sp.base): return snappedf(weight_kg * 1.5, 0.1)          # predators: scored on the pelt (body size)
 			if sp.base == "elk": return snappedf(points * 14.0 + antler_size * 90.0 + weight_kg * 0.2, 0.1) if male else snappedf(weight_kg * 0.35, 0.1)
 			if male: return snappedf(points * 9.0 + antler_size * 60.0 + weight_kg * 0.35, 0.1)
 			return snappedf(weight_kg * 0.6, 0.1)
@@ -607,8 +654,10 @@ class Deer extends Node3D:
 		visible = not far
 		ap.active = not far
 
+	var howl_t := 0.0          # coyotes and foxes: seconds left of a howl / bark (plays the voice clip)
+
 	func _play(n: String, blend := 0.3) -> void:
-		if not ap.has_animation(n): n = "Stand_Breathing_01"
+		if not ap.has_animation(n): n = SIMPLE[sp.base].idle if SIMPLE.has(sp.base) else "Stand_Breathing_01"
 		if n == cur_anim: return
 		cur_anim = n
 		ap.play(n, blend)
@@ -618,7 +667,7 @@ class Deer extends Node3D:
 		var r: float = BODY_R.get(sp.base, 0.3) * scale_f
 		body_r = r
 		var head_i: int = bones.get("RigHead_00", -1); var tail_i: int = bones.get("RigPelvis_02", -1)
-		if head_i < 0 or tail_i < 0 or sp.base == "turkey":
+		if head_i < 0 or tail_i < 0 or sp.base == "turkey" or sp.base == "raccoon":
 			body_front = 0.25 * scale_f; body_back = 0.2 * scale_f; return
 		var to_me := global_transform.affine_inverse() * sk.global_transform
 		var hz: float = (to_me * sk.get_bone_global_rest(head_i).origin).z
@@ -681,7 +730,9 @@ class Deer extends Node3D:
 		var ang := absf(rel)
 		if ang < 2.6:
 			var head_down := cur_anim == "Stand_Eating_01" or resting
-			var rng_s: float = sp.sight * player.visibility * (1.4 if state == "alert" else 1.0) * (0.45 if head_down else 1.0)
+			# in the dark: predators keep most of their eyesight, everything else loses most of it
+			var night_eyes: float = lerpf(0.75 if SIMPLE.has(sp.base) else 0.45, 1.0, world.daylight)
+			var rng_s: float = sp.sight * player.visibility * night_eyes * (1.4 if state == "alert" else 1.0) * (0.45 if head_down else 1.0)
 			if d < rng_s and not world.terrain_blocks_sight(eye, p_eye):
 				var cover: int = world.sight_blockers(eye, p_eye)
 				var veg: float = world.density_at(pp.x, pp.z) * 0.5 if player.stance != "stand" else 0.0
@@ -739,6 +790,8 @@ class Deer extends Node3D:
 			if z.type == "brain" or z.type == "spine": instant = true
 			if z.type == "leg": leg_hits += 1
 			bleed_rate += z.bleed * energy * cut / float(sp.tough)
+			# small predators: a body-cavity hit from a bullet with plenty of punch for their size drops them there
+			if SIMPLE.has(sp.base) and z.type == "organ" and cut <= 1.0 and energy / float(sp.tough) >= 1.1: instant = true
 		if instant: die(true); return
 		flee_from = from
 		set_state("wounded", 0.0)
@@ -755,7 +808,7 @@ class Deer extends Node3D:
 		ap.speed_scale = 1.0
 		# animals far from the hunter animate at a reduced, manual rate; a carcass must play its fall normally
 		_anim_lod = false; ap.callback_mode_process = AnimationMixer.ANIMATION_CALLBACK_MODE_PROCESS_IDLE; ap.active = true
-		if sp.base == "turkey":         # no death clip: the bird stops and tips over
+		if sp.base == "turkey" or SIMPLE.has(sp.base):         # no death clip: it stops and tips over
 			ap.pause()
 			var tw := create_tween()
 			tw.tween_property(pivot, "rotation:z", 1.45, 0.35); tw.parallel().tween_property(pivot, "position:y", 0.1 * scale_f, 0.35)
@@ -766,6 +819,7 @@ class Deer extends Node3D:
 	func tick(dt: float, far: bool) -> void:
 		if dead: return
 		state_t -= dt
+		if howl_t > 0.0: howl_t -= dt
 		var target_speed := 0.0
 		var turn_to = null
 		if bleed_rate > 0.0:
@@ -790,13 +844,17 @@ class Deer extends Node3D:
 					elif sp.base == "turkey":
 						call_t = rnd.randf_range(60.0, 170.0) if rut else rnd.randf_range(250.0, 600.0)
 						if male: mgr.called.emit(self, "gobble")
+					elif sp.base in ["coyote", "fox"]:
+						call_t = rnd.randf_range(180.0, 600.0)
+						if speed < 0.2: howl_t = 3.0 if sp.base == "coyote" else 2.0
+						mgr.called.emit(self, "yip" if sp.base == "coyote" else "bark")
 					else: call_t = 9999.0
 				if lure != null:
 					lure_t -= dt; goal = lure
 					if lure_t < 0.0: lure = null; goal = null
 				elif sp.base != "bear": _routine(dt)
 				if goal != null and not resting:
-					target_speed = sp.walk * (1.0 if lure != null else 0.6); turn_to = goal
+					target_speed = (sp.trot if lure != null and SIMPLE.has(sp.base) and sp.base != "raccoon" else sp.walk * (1.0 if lure != null else 0.6)); turn_to = goal      # predators come to a call at a trot
 					if Vector2(goal.x - global_position.x, goal.z - global_position.z).length() < 2.0:
 						goal = null
 						if lure != null: lure = null; state_t = 20.0 + rnd.randf() * 25.0      # arrived: stand and look for the caller
@@ -881,7 +939,7 @@ class Deer extends Node3D:
 		if far: return
 		# animation LOD: deer beyond 150 m update their skeleton at a quarter rate
 		var dist_p := global_position.distance_to(mgr.player_pos)
-		var lod := dist_p > (45.0 if sp.base == "turkey" else 150.0)
+		var lod := dist_p > (45.0 if sp.base in SMALL else 150.0)
 		if lod != _anim_lod:
 			_anim_lod = lod
 			ap.callback_mode_process = AnimationMixer.ANIMATION_CALLBACK_MODE_PROCESS_MANUAL if lod else AnimationMixer.ANIMATION_CALLBACK_MODE_PROCESS_IDLE
@@ -924,6 +982,17 @@ class Deer extends Node3D:
 			n = TURKEY_STRUT if male and state == "graze" and s < 1.0 and (get_instance_id() / 7) % 3 != 0 else TURKEY_WALK
 			_play(n, 0.4)
 			ap.speed_scale = clampf(s / (0.62 * scale_f), 0.0, 3.6) if s > 0.08 else 0.0
+			return
+		if SIMPLE.has(sp.base):
+			var sc: Dictionary = SIMPLE[sp.base]
+			if s > 0.08: n = sc.walk
+			elif howl_t > 0.0 and sc.voice != "": n = sc.voice
+			else: n = sc.alert if state == "alert" else sc.idle
+			_play(n, 0.3)
+			var hold: bool = n == sc.idle and sc.has("idle_hold")
+			if n == sc.walk: ap.speed_scale = clampf(s / (sc.pace * scale_f), 0.3, 4.0)
+			else: ap.speed_scale = 0.0 if hold else 1.0
+			if hold and absf(ap.current_animation_position - float(sc.idle_hold)) > 0.05: ap.seek(float(sc.idle_hold), true)
 			return
 		if bedded or (resting and s < 0.15): n = "Lying_Breathing_01"
 		elif s < 0.15: n = "Stand_Eating_01" if state == "graze" else ("Stand_Idle_02" if state == "alert" else "Stand_Breathing_01")

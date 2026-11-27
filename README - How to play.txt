@@ -1,4 +1,4 @@
-HUNTER SIM v0.9.2 - early access
+HUNTER SIM v0.10.0 - early access
 ================================
 (Version shown bottom-right of the main menu. Changes per version: CHANGELOG.md)
 
@@ -30,6 +30,7 @@ Reserves (pick one on the main menu, or travel from any lodge)
   Cascade Valley       Pacific Northwest coast: black-tailed deer, Roosevelt elk, black bear, wild turkey
   Granite Peaks        Rocky Mountain high country: mule deer, Rocky Mountain elk, grizzly and black bear
   Loon Lake Lowlands   Northwoods lake country: white-tailed deer, black bear, elk, wild turkey
+  Coyote Creek         High plains at night (always night): coyote, red fox, raccoon. Bring a light or thermal.
 
 Controls
   W A S D      move                 Shift   run (or hold breath when aiming)
@@ -37,7 +38,8 @@ Controls
   Right mouse  aim (scope, sights, binoculars) - with a bow: hold to draw
   Left mouse   fire - release the arrow - blow a call - use an item
   Mouse wheel  scope / binocular zoom       R   reload       X   shotgun: buckshot <-> slugs
-  1 to 8       pick an item from the belt at the bottom of the screen
+  V            thermal on/off (with a thermal scope or monocular, while looking through it)
+  1 to 9, 0    pick an item from the belt at the bottom of the screen
   E            harvest an animal, read tracks, enter the lodge or a camp, climb a tower
   M or Tab     map (zoom with wheel, drag to pan, click = waypoint)
   F            flashlight           Esc     pause / settings
@@ -50,8 +52,14 @@ Lodge, camps and towers
   - Hunting towers (squares on the map): press E at the ladder. Animals see and smell you less up there.
 
 Gear that matters
-  - .243 rifle is right for deer and turkey. Elk and bear want the .300 Magnum.
-  - Shotgun, revolver and bows are close-range. Bows are nearly silent and pay a bonus.
+  - .243 rifle is right for deer and turkey. Elk and bear want the .300 Magnum, .30-06 or 6.5 Creedmoor.
+  - .223 AR-15 and .22-250 are predator guns: fast and flat, too light for deer.
+  - Shotgun, revolver, .45-70 lever gun and bows are close-range. Bows are nearly silent and pay a bonus.
+  - Crossbow: scoped, quiet, cocks itself after each shot. Muzzleloader: one shot, then a 9-second reload.
+  - Every shot drops. Scopes have holdover marks under the crosshair (labelled 200, 300...): put the mark for
+    the range on the animal. Bow pins are labelled 20/30/40/50 yd. Settings > Distances switches yards/metres.
+  - Predator calls: the mouth call works where you stand. The e-caller: left click to set it down, walk off
+    50-100 yd crosswind, left click again to play it from the remote (left click beside it picks it up).
   - Camo, quiet boots, shooting sticks, a longer scope and rangefinder binoculars work as soon as you own them.
   - Calls: select one, left click, then stay still. Scent spray hides your scent for five minutes.
 

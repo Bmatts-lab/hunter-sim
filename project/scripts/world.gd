@@ -190,6 +190,8 @@ func update_sun(dt := 0.0, wind = null) -> void:
 	env.volumetric_fog_density = (0.0012 + 0.0045 * mist + 0.001 * overcast + golden * 0.0015) * fogk
 	var haze: Color = air.haze
 	env.fog_light_color = haze.lerp(Color(0.95, 0.68, 0.48), golden * 0.55).lerp(Color(0.6, 0.63, 0.67), overcast * 0.5) * lerpf(0.035, 1.0, daylight)
+	if thermal:                     # heat, not light: the same flat picture by day or night
+		env.ambient_light_energy = 1.0; sun.light_energy = 0.0; sun.shadow_enabled = false
 
 # ---------------------------------------------------------------- terrain
 func _tex(path: String) -> ImageTexture:
@@ -516,6 +518,23 @@ func push_bodies(p: Vector3, radius: float) -> Vector3:
 	return p
 
 var compat := false             # running on the OpenGL (compatibility) renderer
+var thermal := false            # a thermal optic is in use: flat grey light, black sky, no fog (see Thermal)
+var _saved_env := {}
+
+func set_thermal(on: bool) -> void:
+	if on == thermal: return
+	thermal = on
+	if on:
+		_saved_env = {"bg": env.background_mode, "bgc": env.background_color, "amb": env.ambient_light_source, "ambc": env.ambient_light_color,
+			"fog": env.fog_enabled, "vfog": env.volumetric_fog_enabled, "sun_shadow": sun.shadow_enabled}
+		env.background_mode = Environment.BG_COLOR; env.background_color = Color(0.02, 0.02, 0.02)
+		env.ambient_light_source = Environment.AMBIENT_SOURCE_COLOR; env.ambient_light_color = Color(0.55, 0.55, 0.55)
+		env.fog_enabled = false; env.volumetric_fog_enabled = false
+	else:
+		env.background_mode = _saved_env.bg; env.background_color = _saved_env.bgc
+		env.ambient_light_source = _saved_env.amb; env.ambient_light_color = _saved_env.ambc
+		env.fog_enabled = _saved_env.fog; env.volumetric_fog_enabled = _saved_env.vfog; sun.shadow_enabled = _saved_env.sun_shadow
+	update_sun(0.0)
 const COMPAT_LOOK := {"brightness": 0.9, "saturation": 1.12, "fog": 0.0003}
 var prof := {}                  # accumulated query times (us) for the test's performance report
 func collide_trees(pos: Vector3, radius: float, top_feet := -INF) -> Vector3:

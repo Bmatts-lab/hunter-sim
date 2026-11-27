@@ -102,6 +102,7 @@ func _build() -> void:
 	world.progress.connect(func(t): hud.loading.text = "%s  ·  %s…" % [Reserve.cfg.name, t])
 	await world.build(Game.settings.quality)
 	world.time_of_day = float(Game.settings.start_hour)
+	if Reserve.night_only(): world.time_of_day = 21.0
 	world.update_sun(1.0)
 	hud.loading.text = "%s  ·  Releasing the game…" % Reserve.cfg.name
 	await get_tree().process_frame
@@ -147,6 +148,7 @@ func _apply_gear() -> void:
 	player.vis_mul = 0.6 if Game.owns("ghillie") else (0.8 if Game.owns("camo_forest") else 1.0)
 	player.noise_mul = 0.72 if Game.owns("boots_soft") else 1.0
 	weapons.steady = 0.6 if Game.owns("sticks") else 1.0
+	weapons.bipod = Game.owns("bipod")
 	weapons.rebuild()
 	hud.set_hotbar(weapons.items, weapons.index)
 
@@ -196,7 +198,7 @@ func _unhandled_input(e: InputEvent) -> void:
 		elif e.is_action_pressed("flashlight"): player.flashlight.visible = not player.flashlight.visible
 		elif e.is_action_pressed("interact"): _interact()
 		else:
-			for i in 8:
+			for i in 10:
 				if e.is_action_pressed("slot_%d" % (i + 1)):
 					weapons.select(i); hud.set_hotbar(weapons.items, weapons.index)
 
@@ -226,6 +228,9 @@ func _process(dt: float) -> void:
 	if sim:
 		var hrs := dt * 24.0 / ((day_minutes_override if day_minutes_override > 0.0 else float(Game.settings.day_minutes)) * 60.0)
 		world.time_of_day = fmod(world.time_of_day + hrs, 24.0)
+		if night_lock and Reserve.night_only() and world.time_of_day > Reserve.NIGHT_END and world.time_of_day < Reserve.NIGHT_START:
+			world.time_of_day = Reserve.NIGHT_START      # night maps: dawn never comes, the next night begins
+			hud.show_toast("Dawn would break here, but the predators bed down: a new night begins.", 5.0)
 		animals.tracks.clock += hrs
 		wind.update(dt)
 		var _t := Time.get_ticks_usec()
@@ -238,6 +243,7 @@ func _process(dt: float) -> void:
 		player.tick(dt)
 		_t = _p("player", _t)
 		weapons.update(dt, playing and not hud.chat_open)
+		_update_thermal()
 		_t = _p("weapons", _t)
 		animals.update(dt, player, wind, net.remote_hunters() if net.is_host else [])
 		_t = _p("animals", _t)
@@ -276,7 +282,7 @@ func _process(dt: float) -> void:
 	if Game.settings.head_tracking and not ht.receiving(): status.append("Head tracking: waiting for OpenTrack")
 	hud.state = {"heading": player.heading_deg(), "wind": wind, "time": world.time_of_day, "player": player, "weapons": weapons,
 		"cash": Game.profile.cash, "prompt": prompt, "waypoint": waypoint, "bino_range": bino_range, "bino_id": bino_id, "lodge": start_pos,
-		"tracks": animals.tracks, "heard": heard, "clock": animals.tracks.clock, "aim_px": aim_px, "pins": weapons.pins(), "fov": cam.fov,
+		"tracks": animals.tracks, "heard": heard, "clock": animals.tracks.clock, "aim_px": aim_px, "pins": weapons.pins(), "holds": weapons.holds(), "zero": weapons.current.def.get("zero", 0) if weapons.current.kind == "weapon" else 0, "fov": cam.fov,
 		"status": "\n".join(status), "points": world.structures.points, "weather": world.weather_text(), "friends": _friends()}
 	var dev = weapons.device
 	var hold: bool = weapons.current.kind == "device"
@@ -330,20 +336,46 @@ func _on_spooked(a, cause: String) -> void:
 	msg_cool = 5.0
 	var why: String = {"scent": "caught your scent on the wind", "sight": "saw you", "sound": "heard you"}.get(cause, "sensed you")
 	var tip: String = {"scent": "Approach with the wind in your face.", "sight": "Stay low, use cover, and move while its head is down.", "sound": "Slow down: walk or crouch when you are close."}.get(cause, "")
-	hud.show_toast("%s spooked: it %s  (%d m, %s)\n%s" % [a.sp.name, why, int(dist), _bearing_name(a.global_position), tip], 7.0)
+	hud.show_toast("%s spooked: it %s  (%s, %s)\n%s" % [a.sp.name, why, Game.dist(dist), _bearing_name(a.global_position), tip], 7.0)
 
 func _on_called(a, kind: String) -> void:
 	var dist: float = a.global_position.distance_to(player.global_position)
-	var reach: float = {"bugle": 900.0, "mew": 300.0, "bleat": 170.0, "gobble": 450.0}[kind]
+	var reach: float = {"bugle": 900.0, "mew": 300.0, "bleat": 170.0, "gobble": 450.0, "yip": 1500.0, "bark": 600.0}[kind]
 	if dist > reach: return
 	sfx.animal_call(kind, a.global_position)
-	var what: String = {"bugle": "Elk bugle", "mew": "Elk cow call", "bleat": "Deer bleat", "gobble": "Turkey gobble"}[kind]
+	var what: String = {"bugle": "Elk bugle", "mew": "Elk cow call", "bleat": "Deer bleat", "gobble": "Turkey gobble", "yip": "Coyotes yipping", "bark": "Fox barking"}[kind]
 	heard = {"text": what, "x": a.global_position.x, "z": a.global_position.z, "at": animals.tracks.clock}
 	if msg_cool <= 0.0:
 		msg_cool = 20.0
 		hud.show_toast("%s heard to the %s" % [what, _bearing_name(a.global_position)], 4.0)
 
 ## A game call was blown or the scent spray used.
+var ecaller: Node3D = null          # the e-caller's speaker, once it's been set down
+var _thermal_on := false
+var night_lock := true              # night-only maps keep the clock at night (tests switch it off for a daylight look)
+
+## Thermal optics: the world switches to the heat picture while the hunter looks through one (see Thermal).
+func _update_thermal() -> void:
+	var on: bool = weapons.thermal_view()
+	if on != _thermal_on:
+		_thermal_on = on
+		world.set_thermal(on)
+		for a in animals.deer: Thermal.mark(a, Thermal.hot_material() if on and not a.dead else null)
+		for rh in net.remote_hunters(): Thermal.mark(rh, Thermal.hot_material() if on else null)
+	if on:
+		# carcasses cool over about half an hour of game time
+		for a in animals.deer:
+			if a.dead and a.visible:
+				var since: float = (animals.tracks.clock - float(a.get_meta("died_clock", animals.tracks.clock))) * 60.0
+				if not a.has_meta("died_clock"): a.set_meta("died_clock", animals.tracks.clock)
+				var heat := clampf(1.0 - since / 30.0, 0.0, 1.0)
+				var cur: float = a.get_meta("heat_shown", -1.0)
+				if absf(cur - heat) > 0.05: a.set_meta("heat_shown", heat); Thermal.mark(a, Thermal.hot_material(heat))
+			elif not a.dead and a.visible and a.get_meta("thermal_marked", false) == false:
+				a.set_meta("thermal_marked", true); Thermal.mark(a, Thermal.hot_material())
+	else:
+		for a in animals.deer: if a.has_meta("thermal_marked"): a.remove_meta("thermal_marked")
+
 func _on_used(id: String) -> void:
 	if id == "scent_spray":
 		Game.profile.uses[id] = Game.uses(id) - 1
@@ -353,12 +385,29 @@ func _on_used(id: String) -> void:
 		hud.show_toast("Scent eliminator applied: your scent carries a third as far for 5 minutes", 4.0)
 		if Game.uses(id) <= 0: _apply_gear()
 		return
-	sfx.blow_call(id)
-	player.call_noise = 0.7
+	var at := player.global_position
+	if id == "ecaller":
+		# the speaker: set it down where you stand, walk off, then play it from the remote; use it beside the speaker to pick it up
+		if ecaller == null:
+			ecaller = ViewModels.ecaller_unit(); world.add_child(ecaller)
+			var f := -player.global_transform.basis.z; f.y = 0.0; f = f.normalized()
+			var p := player.global_position + f * 1.2
+			ecaller.global_position = Vector3(p.x, world.ground_y(p.x, p.z), p.z); ecaller.rotation.y = player.rotation.y
+			hud.show_toast("E-caller set down. Walk off 50 to 100 %s, crosswind, and play it from the remote." % Game.unit(), 6.0)
+			return
+		if ecaller.global_position.distance_to(player.global_position) < 3.0:
+			ecaller.queue_free(); ecaller = null
+			hud.show_toast("You pick up the e-caller.", 3.0)
+			return
+		at = ecaller.global_position
+		sfx.ecaller_at(at)
+	else:
+		sfx.blow_call(id)
+		player.call_noise = 0.7
 	if net.is_client():
-		net.send_call(id, player.global_position)
+		net.send_call(id, at)
 		hud.show_toast("You call. Stay still, watch downwind, and give it a few minutes.", 4.0); return
-	var n: int = animals.on_call(id, player.global_position)
+	var n: int = animals.on_call(id, at)
 	hud.show_toast("You call. Stay still, watch downwind, and give it a few minutes." if n > 0 else "You call. Nothing nearby seems to answer.", 4.0)
 
 func _range_to_target() -> int:
@@ -486,12 +535,14 @@ func _try_harvest() -> void:
 	for w in a.wounds: if not organs.has(w): organs.append(w)
 	var vital := organs.any(func(o): return o in ["Heart", "Lungs", "Brain", "Spine", "Neck"])
 	var clean: bool = vital and a.shots_taken <= 1
-	var pay: float = a.sp.base_pay + a.trophy_score * 6.0
+	var pay: float = a.sp.base_pay * 0.75 + a.trophy_score * 3.0       # v0.10: about half the old payout
 	var notes := []
 	var wid: String = a.get_meta("weapon", "rifle243")
 	var wdef: Dictionary = Catalog.WEAPONS.get(wid, Catalog.WEAPONS["rifle243"])
 	if clean: pay *= 1.25; notes.append("Clean one-shot kill +25%")
 	if wdef.kind == "bow": pay *= 1.2; notes.append("Archery harvest +20%")
+	elif wdef.kind == "crossbow": pay *= 1.1; notes.append("Crossbow harvest +10%")
+	elif wid == "muzzle50": pay *= 1.15; notes.append("Muzzleloader harvest +15%")
 	elif wdef.kind == "handgun": pay *= 1.1; notes.append("Handgun harvest +10%")
 	if organs.has("Stomach"): pay *= 0.85; notes.append("Gut shot, meat damage −15%")
 	if a.shots_taken > 2: pay *= 0.9; notes.append("Multiple shots −10%")

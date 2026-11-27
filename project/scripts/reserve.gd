@@ -5,7 +5,7 @@ class_name Reserve
 ## Call Reserve.select(id) before using anything else; every function then answers for that reserve.
 
 const SIZE := 2048.0
-const ORDER := ["cascade", "granite", "northwoods"]
+const ORDER := ["cascade", "granite", "northwoods", "prairie"]
 const DEFS := {
 	"cascade": {
 		"name": "Cascade Valley", "region": "Pacific Northwest coast",
@@ -59,7 +59,28 @@ const DEFS := {
 		"tint": {"meadow": Color(0.98, 0.98, 0.74), "meadow2": Color(1.0, 0.9, 0.66), "forest": Color(0.8, 0.77, 0.7), "wet": Color(0.66, 0.64, 0.58)},
 		"air": {"fog": 0.8, "haze": Color(0.66, 0.72, 0.78), "clouds": 0.6, "temp": 6.0},
 	},
+	"prairie": {
+		"name": "Coyote Creek", "region": "High plains ranch country · night",
+		"blurb": "Rolling shortgrass prairie, a winding creek, stock ponds and pine draws. Always night: call in coyotes, foxes and raccoons.",
+		"seed": 6619, "sea": false, "creek": false, "night": true,
+		"river": [140.0, 0.0025, 0.3, 50.0, 0.008, 1.1], "river_from": -99999.0, "river_name": "Coyote Creek",
+		"relief": [10.0, 24.0, 16.0, 46.0], "valley_w": 1.4, "valley_pow": 0.6, "dry_ground": 1.0, "ridge_pow": 2.0, "snowline": 9999.0, "treeline": 900.0, "forest": -0.42,
+		"lakes": [
+			{"name": "Windmill Tank", "x": 420.0, "z": -300.0, "rx": 46.0, "rz": 36.0},
+			{"name": "Cattle Pond", "x": -480.0, "z": 350.0, "rx": 56.0, "rz": 42.0},
+			{"name": "Mud Hole", "x": -300.0, "z": -560.0, "rx": 32.0, "rz": 26.0}],
+		"places": [["Badger Draw", 520.0, 180.0, false], ["Sage Flat", -560.0, -120.0, false], ["Coyote Creek", 0.0, 700.0, true]],
+		"species": {"coyote": 34, "fox": 26, "raccoon": 30},
+		"grass": {"base": Color(0.12, 0.10, 0.05), "tip": Color(0.62, 0.55, 0.30), "dry": Color(0.72, 0.62, 0.36), "dry_amount": 0.65},
+		"tint": {"meadow": Color(1.0, 0.92, 0.66), "meadow2": Color(1.0, 0.86, 0.6), "forest": Color(0.86, 0.8, 0.7), "wet": Color(0.74, 0.7, 0.62)},
+		"air": {"fog": 0.5, "haze": Color(0.55, 0.6, 0.7), "clouds": 0.35, "temp": 2.0},
+	},
 }
+
+## Maps hunted at night only: the clock runs from dusk to just before dawn, then goes back to dusk.
+const NIGHT_START := 19.75
+const NIGHT_END := 5.25
+static func night_only() -> bool: return bool(cfg.get("night", false))
 
 static var id := "cascade"
 static var cfg: Dictionary = DEFS["cascade"]
@@ -158,6 +179,11 @@ static func trails() -> Array:
 			var bog := _spline([_rt(-430.0), Vector2(360, -470), Vector2(430, -425), Vector2(520, -432), Vector2(610, -470), Vector2(700, -420), Vector2(720, -300), Vector2(700, -80)])
 			var loon := _spline([_rt(330.0), Vector2(river_x(335.0), 336.0), Vector2(river_x(340.0) - 150.0, 350.0), Vector2(-260, 390), Vector2(-400, 400), Vector2(-470, 470)])
 			return [{"name": "River Trail", "pts": river}, {"name": "Loon Portage", "pts": portage}, {"name": "Pike Lake Spur", "pts": pike}, {"name": "Bog Trail", "pts": bog}, {"name": "Little Loon Trail", "pts": loon}]
+	if id == "prairie":
+		var tank := _spline([_rt(-200.0), Vector2(river_trail_x(-215.0) + 80.0, -240.0), Vector2(330, -260), Vector2(375, -255)])
+		var pond := _spline([_rt(300.0), Vector2(river_x(305.0), 306.0), Vector2(river_x(310.0) - 130.0, 318.0), Vector2(-330, 330), Vector2(-415, 335)])
+		var draw := _spline([_rt(120.0), Vector2(300, 150), Vector2(420, 175), Vector2(520, 180), Vector2(640, 150)])
+		return [{"name": "Creek Trail", "pts": river}, {"name": "Tank Trail", "pts": tank}, {"name": "Pond Trail", "pts": pond}, {"name": "Badger Draw Trail", "pts": draw}]
 	var lake := _spline([_rt(120.0), Vector2(330, 195), Vector2(440, 235), Vector2(560, 232), Vector2(690, 262), Vector2(770, 215), Vector2(820, 150)])
 	var coast := _spline([_rt(-80.0), Vector2(river_x(-85.0), -88.0), Vector2(river_x(-90.0) - 150.0, -105.0), Vector2(-350, -185),
 		Vector2(-500, -300), Vector2(-545, -430), Vector2(-640, -420), Vector2(-715, -470), Vector2(-735, -560), Vector2(-730, -660)])
@@ -175,6 +201,7 @@ static func camps() -> Array:
 	match id:
 		"granite": return [["Tarn Camp", -440.0, 285.0], ["Lookout Camp", 742.0, -168.0]]
 		"northwoods": return [["Pike Lake Camp", 478.0, 146.0], ["Little Loon Camp", -452.0, 455.0]]
+		"prairie": return [["Windmill Camp", 478.0, -222.0], ["Cattle Pond Camp", -398.0, 286.0]]
 	return [["Heron Lake Camp", 585.0, 216.0], ["Driftwood Camp", -712.0, -640.0]]
 
 ## Hunting tower hints: [x, z]. The game moves each to the nearest open, level spot.
@@ -182,6 +209,7 @@ static func towers() -> Array:
 	match id:
 		"granite": return [Vector2(-300, 620), Vector2(330, 120), Vector2(-180, -80), Vector2(420, 640)]
 		"northwoods": return [Vector2(-200, 180), Vector2(330, -250), Vector2(240, 560), Vector2(-640, 120)]
+		"prairie": return [Vector2(300, 100), Vector2(-250, -80), Vector2(-150, 520), Vector2(220, -560)]
 	return [Vector2(380, -120), Vector2(-300, 60), Vector2(300, 560), Vector2(-250, -500)]
 
 ## Flattened building pads: [x, z, radius]

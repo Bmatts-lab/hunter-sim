@@ -14,6 +14,22 @@
 - "Turkey (Rigged)" by Dreaming In Alternation 27 — CC BY 4.0 — https://sketchfab.com/3d-models/eb134287d1b548bb86148f6fb0c50352
 Models were resized, re-oriented and re-coloured for the game; mule deer, white-tailed deer, Rocky Mountain elk and grizzly are size and coat variants of the WildMesh doe, elk and bear.
 
+- "AR-15 style rifle" by SpatialNeglect (@jeandiz) — CC BY 4.0 — https://sketchfab.com/3d-models/50d33435445e439c95e3b36e9d4bd798
+- "Remington Model 700 BDL" by 8sianDude (@haoliu95) — CC BY 4.0 — https://sketchfab.com/3d-models/09c6c23bde8547b1880d76d6b95cd481
+- "Marlin 30-30 Lever Action Rifle" by Yasmany Batista (@Yazz_ll) — CC BY 4.0 — https://sketchfab.com/3d-models/b75f67e50c1e4d1987323b81b4df66bc
+- "Plains Precussion Rifle" by soidev — CC BY 4.0 — https://sketchfab.com/3d-models/fcf3e49cbee341dcbdc03292ced28020
+- "Low-Poly Compound Crossbow" by TastyTony — CC BY 4.0 — https://sketchfab.com/3d-models/1f99819559d94b38a7430cd6b533cf82
+The v0.10 guns were re-oriented, scaled to real length and re-textured at 2K by tools/build_guns_glb.py (the lever
+action's muzzle can and the muzzleloader's spare parts and accessories were removed).
+
+## Non-commercial models (must be replaced before the game is sold)
+These are used with the creators' permission for non-commercial use only (CC BY-NC). They live in
+assets/noncommercial/. Before any paid release (itch.io, Steam) they must be swapped for commercially licensed
+models (the matching WildMesh 3D fox, wolf and raccoon are sold on Fab and Patreon).
+- "FOX - Realistic 3D Model (DEMO FREE)" by WildMesh 3D — CC BY-NC 4.0 — https://sketchfab.com/3d-models/83b1b144712c43d282d90c2fb15ba450 (red fox)
+- "WOLF - Realistic 3D Model (DEMO FREE)" by WildMesh 3D — CC BY-NC 4.0 — https://sketchfab.com/3d-models/8840b859a566485c874a27b1731e1db8 (scaled and re-coloured as the coyote)
+- "Low poly raccoon (Procyon lotor)" by Natural History Museum of Los Angeles County (@NHMLA) — CC BY-NC-SA 4.0 — https://sketchfab.com/3d-models/0e494f866fc24ab3ae2d8fe02b1d6110
+
 ## Mixamo (Adobe)
 - Multiplayer hunter: the "Steve" character and motion-capture animations (rifle idle/walk/run/aim, crouched and prone
   rifle clips, idle, walk, run, crouch) from Mixamo — https://www.mixamo.com — used under Adobe's Mixamo terms, which allow

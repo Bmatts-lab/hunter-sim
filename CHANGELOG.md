@@ -2,6 +2,18 @@
 
 Versions follow MAJOR.MINOR.PATCH: PATCH = bug fixes, MINOR = new features/content, MAJOR = 1.0 public release / breaking changes (saves).
 
+## 0.10.0 — 2026-11-27
+- **New night map: Coyote Creek.** Rolling high-plains prairie with a creek, stock ponds and pine draws, and it is always night. Hunt coyotes, red foxes and raccoons. Coyotes yip and foxes bark in the dark.
+- **Thermal optics.** A thermal rifle scope and a thermal monocular in the store. Press V while looking through one: warm animals glow white against a cold grey world, and a carcass slowly cools.
+- **Predator calls.** A rabbit-distress mouth call, and an electronic caller you set down, walk away from and play from the remote, so predators come to the speaker instead of you.
+- **Seven new guns.** AR-15 (.223, semi-auto), .22-250 varmint rifle, 6.5 Creedmoor, .30-06, .45-70 lever action, .50 cal muzzleloader and a scoped compound crossbow, each with its own ammunition.
+- **More gear.** A 5-25x precision scope and a bipod (much steadier lying prone).
+- **Holdover marks in every scope.** Tick marks under the crosshair labelled with the range (200, 300, 400...), worked out from the actual bullet and right at any zoom. Bow pins are labelled with their range.
+- **Yards.** Distances are shown in yards by default (rangefinder, map, pins, scope marks, harvest card), with wind in mph and bullet speed in fps. Settings > Distances switches back to metres.
+- **Harder to buy everything.** Harvest pay is roughly halved and store prices are up about 60%, with lots more to buy.
+- **Hills are easier to climb.** Steep slopes slow you a little instead of a lot; only near-cliffs stop you.
+- Belt slots 9 and 0 for the extra items.
+
 ## 0.9.2 — 2026-11-26
 - **Other hunters in multiplayer look real now.** A friend's hunter is a realistic, motion-captured character in an olive field jacket, trousers and leather boots, wearing a blaze-orange cap and vest (replacing the old cartoon bodybuilder with painted-on clothes).
 - **He holds what he's holding.** The rifle or shotgun is in both hands and moves with him: carried while walking and running, shouldered when he aims, held crouched and lying prone. Binoculars are held at the chest and raised to his eyes when he's glassing; bows, the revolver, calls and scent spray are in his hand too. His head and shoulders follow where he's looking.
