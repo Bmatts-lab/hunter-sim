@@ -18,7 +18,9 @@ func _ready() -> void:
 	_bind_inputs()
 	settings.merge(_load(SETTINGS_PATH), true)
 	if testing:
-		profile = {"cash": 50000, "harvests": [], "owned": ["rifle243", "binoculars", "scout"], "ammo": {"a243": 24}, "uses": {}, "loadout": ["rifle243", ""], "v": 2}
+		profile = {"cash": 50000, "harvests": [], "owned": ["rifle243", "binoculars", "scout"], "ammo": {"a243": 24}, "uses": {}, "loadout": ["rifle243", ""], "v": 3}
+		if OS.get_cmdline_user_args().has("old_save"):        # test the 0.10 cash adjustment on a pre-0.10 save
+			profile.v = 2; profile.cash = 25300; _migrate()
 		settings.head_tracking = false
 		for a in OS.get_cmdline_user_args():
 			if a.begins_with("reserve="): settings.reserve = a.substr(8)
@@ -105,9 +107,19 @@ func set_graphics_mode(mode: String) -> void:
 	cf.save(GRAPHICS_PATH)
 
 ## Older saves (and brand-new ones) get the starter kit and a one-time grant to spend at the outfitter.
+## v3 (0.10): harvests pay about a third of what they did, so cash saved under the old pay is divided by 3 once.
 func _migrate() -> void:
-	if int(profile.get("v", 0)) >= 2: return
-	profile.v = 2
+	var v := int(profile.get("v", 0))
+	if v == 2:
+		var before := int(profile.get("cash", 0))
+		profile.cash = int(round(before / 3.0))
+		profile.v = 3
+		if before > 0:
+			profile.notice = "Hunter Sim 0.10 economy: harvests now pay less and the store costs more, so the cash you saved under the old pay was rescaled once, from $%s to $%s. Everything you own is kept." % [HUD._money(before), HUD._money(profile.cash)]
+		save_profile()
+		return
+	if v >= 3: return
+	profile.v = 3
 	profile.cash = int(profile.get("cash", 0)) + WELCOME_GRANT
 	profile.owned = ["rifle243", "binoculars", "scout"]
 	profile.ammo = {"a243": 24}

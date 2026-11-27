@@ -363,6 +363,7 @@ func _build_menu() -> void:
 	title.add_child(_label("HUNTER", 64)); title.add_child(_label(" SIM", 64, ACCENT))
 	sub_lbl = _label("", 16, MUTED); sub_lbl.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER; v.add_child(sub_lbl)
 	_build_update_box(v)
+	_build_notice_box(v)
 	v.add_child(Control.new())
 	picked_reserve = Reserve.id
 	menu_main = VBoxContainer.new(); menu_main.add_theme_constant_override("separation", 10); v.add_child(menu_main)
@@ -553,6 +554,22 @@ var upd_box: PanelContainer
 var upd_lbl: Label
 var upd_btn: Button
 var upd_bar: ProgressBar
+
+## A one-time message from the save (e.g. the 0.10 cash rescale), with an OK button that clears it.
+var notice_box: PanelContainer
+func _build_notice_box(parent: Control) -> void:
+	notice_box = PanelContainer.new()
+	var sb := StyleBoxFlat.new(); sb.bg_color = Color(0.2, 0.17, 0.1, 0.92); sb.set_corner_radius_all(4); sb.set_content_margin_all(10)
+	sb.border_color = ACCENT; sb.set_border_width_all(1)
+	notice_box.add_theme_stylebox_override("panel", sb)
+	var h := HBoxContainer.new(); h.add_theme_constant_override("separation", 10); notice_box.add_child(h)
+	var lbl := _label(str(Game.profile.get("notice", "")), 15); lbl.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	lbl.size_flags_horizontal = Control.SIZE_EXPAND_FILL; h.add_child(lbl)
+	var ok := Button.new(); ok.text = "OK"; ok.size_flags_vertical = Control.SIZE_SHRINK_CENTER; h.add_child(ok)
+	ok.pressed.connect(func():
+		Game.profile.erase("notice"); Game.save_profile(); notice_box.visible = false)
+	notice_box.visible = str(Game.profile.get("notice", "")) != ""
+	parent.add_child(notice_box)
 
 ## A strip under the title: "Update available: vX  [Update now]", a progress bar while downloading, or nothing.
 func _build_update_box(parent: Control) -> void:

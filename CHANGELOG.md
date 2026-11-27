@@ -2,6 +2,9 @@
 
 Versions follow MAJOR.MINOR.PATCH: PATCH = bug fixes, MINOR = new features/content, MAJOR = 1.0 public release / breaking changes (saves).
 
+## 0.10.2 — 2026-11-27
+- **Saved cash is rescaled once for the new economy.** Cash saved under the old, higher pay is divided by 3 the first time you start 0.10.2, so the new guns and gear have to be earned. Everything you own is kept, and a message on the main menu shows the before and after.
+
 ## 0.10.1 — 2026-11-27
 Everything from 0.10.0 below, plus:
 - **Bobcats on Coyote Creek.** 14 bobcats join the coyotes, foxes and raccoons. They are rarer, silent, slower and warier to come to a call (they stalk in at a walk), and pay a little more. They walk, run, feed and look around, glow on thermal, and leave round cat tracks with no claw marks.
