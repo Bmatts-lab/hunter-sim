@@ -61,7 +61,7 @@ const DEFS := {
 	},
 	"prairie": {
 		"name": "Coyote Creek", "region": "High plains ranch country · night",
-		"blurb": "Rolling shortgrass prairie, a winding creek, stock ponds and pine draws. Always night: call in coyotes, foxes and raccoons.",
+		"blurb": "Rolling shortgrass prairie, a winding creek, stock ponds and pine draws. Always night: call in coyotes, foxes, bobcats and raccoons.",
 		"seed": 6619, "sea": false, "creek": false, "night": true,
 		"river": [140.0, 0.0025, 0.3, 50.0, 0.008, 1.1], "river_from": -99999.0, "river_name": "Coyote Creek",
 		"relief": [10.0, 24.0, 16.0, 46.0], "valley_w": 1.4, "valley_pow": 0.6, "dry_ground": 1.0, "ridge_pow": 2.0, "snowline": 9999.0, "treeline": 900.0, "forest": -0.42,
@@ -70,7 +70,7 @@ const DEFS := {
 			{"name": "Cattle Pond", "x": -480.0, "z": 350.0, "rx": 56.0, "rz": 42.0},
 			{"name": "Mud Hole", "x": -300.0, "z": -560.0, "rx": 32.0, "rz": 26.0}],
 		"places": [["Badger Draw", 520.0, 180.0, false], ["Sage Flat", -560.0, -120.0, false], ["Coyote Creek", 0.0, 700.0, true]],
-		"species": {"coyote": 34, "fox": 26, "raccoon": 30},
+		"species": {"coyote": 34, "fox": 26, "raccoon": 30, "bobcat": 14},
 		"grass": {"base": Color(0.12, 0.10, 0.05), "tip": Color(0.62, 0.55, 0.30), "dry": Color(0.72, 0.62, 0.36), "dry_amount": 0.65},
 		"tint": {"meadow": Color(1.0, 0.92, 0.66), "meadow2": Color(1.0, 0.86, 0.6), "forest": Color(0.86, 0.8, 0.7), "wet": Color(0.74, 0.7, 0.62)},
 		"air": {"fog": 0.5, "haze": Color(0.55, 0.6, 0.7), "clouds": 0.35, "temp": 2.0},

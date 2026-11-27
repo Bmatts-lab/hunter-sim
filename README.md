@@ -1,7 +1,7 @@
 # Hunter Sim
 
 An open-world hunting simulator: four reserves (Pacific Northwest coast, Rocky Mountain high country,
-Northwoods lakes, and a night-only high-plains predator map), deer, elk, bear, turkey, coyote, fox and raccoon with sight, hearing and smell, tracking, calls, a lodge and
+Northwoods lakes, and a night-only high-plains predator map), deer, elk, bear, turkey, coyote, fox, bobcat and raccoon with sight, hearing and smell, tracking, calls, a lodge and
 outfitter, and co-op multiplayer for up to 8 hunters. Made with Godot 4.7 and Terrain3D.
 
 ## Play

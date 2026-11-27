@@ -18,6 +18,7 @@ const TURKEY_SCENE := preload("res://assets/sketchfab/turkey.glb")
 const FOX_SCENE := preload("res://assets/noncommercial/fox.glb")
 const COYOTE_SCENE := preload("res://assets/noncommercial/coyote.glb")
 const RACCOON_SCENE := preload("res://assets/noncommercial/raccoon.glb")
+const BOBCAT_SCENE := preload("res://assets/sketchfab/bobcat.glb")           # CC BY (see CREDITS.md)
 const TURKEY_WALK := "Turkey Armature|Turkey Walking Feathers Down"
 const TURKEY_STRUT := "Turkey Armature|Turkey Walking Feathers Spread"
 ## "base" picks the model, animations and voice; variants differ in size, coat, senses and value.
@@ -52,12 +53,15 @@ const SPECIES := {
 	"raccoon": {"key": "raccoon", "base": "raccoon", "name": "Raccoon", "male": "Boar", "female": "Sow", "base_pay": 55, "head": "Head_M_032", "tough": 0.3,
 		"weight_m": [6.0, 12.0], "weight_f": [5.0, 9.0], "scale": [0.9, 1.15], "zone": 0.45, "offset_z": 0.0, "eye_h": 0.25,
 		"walk": 0.6, "trot": 1.8, "run": 4.5, "sight": 55.0, "hearing": 1.0, "smell": 170.0, "group": 1.0, "male_ratio": 0.5, "print": 0.35},
+	"bobcat": {"key": "bobcat", "base": "bobcat", "name": "Bobcat", "male": "Tom", "female": "Queen", "base_pay": 165, "head": "spine.006_010", "tough": 0.45,
+		"weight_m": [8.0, 15.0], "weight_f": [5.5, 10.0], "scale": [0.31, 0.38], "zone": 1.1, "offset_z": 0.0, "eye_h": 0.42, "tint": Color(1.0, 0.86, 0.7),
+		"walk": 0.8, "trot": 2.2, "run": 11.0, "sight": 165.0, "hearing": 1.4, "smell": 110.0, "group": 1.0, "male_ratio": 0.5, "print": 0.45},
 	"turkey": {"key": "turkey", "base": "turkey", "name": "Wild Turkey", "male": "Tom", "female": "Hen", "base_pay": 110, "head": "Head_020", "tough": 0.4,
 		"weight_m": [7.5, 11.5], "weight_f": [3.6, 5.4], "scale": [0.82, 1.08], "model_scale": 235.0, "zone": 0.4, "offset_z": 0.0, "eye_h": 0.75,
 		"walk": 0.8, "trot": 2.4, "run": 6.5, "sight": 175.0, "hearing": 1.25, "smell": 12.0, "group": 8.0, "male_ratio": 0.35, "print": 0.55},
 }
 const SCENES := {"deer": DOE_SCENE, "elk": ELK_SCENE, "bear": BEAR_SCENE, "turkey": TURKEY_SCENE, "coyote": COYOTE_SCENE, "fox": FOX_SCENE,
-	"raccoon": RACCOON_SCENE}
+	"raccoon": RACCOON_SCENE, "bobcat": BOBCAT_SCENE}
 ## Animals with only a few clips (no death clip: they tip over). walk: paced to the ground speed (pace = m/s at
 ## speed_scale 1 and size 1); idle: standing still (idle_hold: freeze that clip at this time); alert: watching
 ## something; voice: the call clip; turn/shift: brings a model exported off to one side to the origin, facing +Z;
@@ -70,9 +74,13 @@ const SIMPLE := {
 	"raccoon": {"walk": "Racoon_Walk", "pace": 0.62, "idle": "Racoon_Idle", "alert": "Racoon_StandUp-Idle", "voice": "",
 		"turn": 29.0, "shift": Vector3(-4.44, 0.0, 4.75),
 		"bones": {"neck": "Neck_M_029", "chest": "Chest_M_014", "spine": "Spine1_M_013", "pelvis": "Root_M_01"}},
+	# bobcat: exported facing +X with its feet 0.86 below the origin; it has a run clip and an eating clip
+	"bobcat": {"walk": "metarig|walk", "pace": 1.95, "run": "metarig|run", "run_pace": 7.5, "run_from": 2.6, "idle": "metarig|idle",
+		"graze": "metarig|eating", "alert": "metarig|idle_001", "voice": "", "turn": -90.0, "shift": Vector3(-0.24, 0.86, 0.0),
+		"bones": {"neck": "spine.005_09", "chest": "spine.003_07", "spine": "spine.001_05", "pelvis": "spine_01"}},
 }
 ## Small, quick animals: simulated in detail and animated at full rate only within a shorter range.
-const SMALL := ["turkey", "coyote", "fox", "raccoon"]
+const SMALL := ["turkey", "coyote", "fox", "raccoon", "bobcat"]
 var targets := {}              # species key -> head count for the current reserve
 
 var world
@@ -118,6 +126,7 @@ func _prepare_assets() -> void:
 	native_speed["turkey"] = {TURKEY_WALK: 0.62, TURKEY_STRUT: 0.62}
 	for b in SIMPLE:
 		native_speed[b] = {SIMPLE[b].walk: SIMPLE[b].pace}
+		if SIMPLE[b].has("run"): native_speed[b][SIMPLE[b].run] = SIMPLE[b].run_pace
 		var pm: Node3D = SCENES[b].instantiate()
 		var pap: AnimationPlayer = pm.find_children("*", "AnimationPlayer", true, false)[0]
 		for an in pap.get_animation_list():      # the voice clip plays once; everything else loops
@@ -148,9 +157,9 @@ static func _orient_model(m: Node3D, offset_z := BODY_OFFSET_Z) -> void:
 
 const BODY_OFFSET_Z := 0.28
 ## Half-width of each species' body for collisions (scaled by the animal's size).
-const BODY_R := {"deer": 0.26, "elk": 0.4, "bear": 0.4, "turkey": 0.16, "coyote": 0.14, "fox": 0.1, "raccoon": 0.12}
+const BODY_R := {"deer": 0.26, "elk": 0.4, "bear": 0.4, "turkey": 0.16, "coyote": 0.14, "fox": 0.1, "raccoon": 0.12, "bobcat": 0.12}
 ## Room a herd member needs where it is placed (spine half-length + width).
-const SPAWN_CLEAR := {"deer": 1.4, "elk": 2.1, "bear": 1.6, "turkey": 0.6, "coyote": 0.9, "fox": 0.6, "raccoon": 0.6}
+const SPAWN_CLEAR := {"deer": 1.4, "elk": 2.1, "bear": 1.6, "turkey": 0.6, "coyote": 0.9, "fox": 0.6, "raccoon": 0.6, "bobcat": 0.7}
 static var _normalized_keys := {}
 
 ## The doe's clips disagree on the root bone (Walk is exported flipped 180°) and carry root motion.
@@ -284,14 +293,14 @@ func on_call(id: String, pos: Vector3) -> int:
 	var n := 0
 	for a in deer:
 		if a.dead or a.state != "graze": continue
-		if a.sp.base != base and not (base == "predator" and a.sp.base in ["coyote", "fox"]): continue
+		if a.sp.base != base and not (base == "predator" and a.sp.base in ["coyote", "fox", "bobcat"]): continue
 		var d: float = a.global_position.distance_to(pos)
 		if d > reach: continue
 		a.called_n += 1
 		if d < 22.0:
 			a.awareness = minf(1.0, a.awareness + 0.45); a.threat = pos; continue    # a call from right here is suspicious
 		var chance := 0.55 if base == "deer" else (0.8 if a.male else (0.35 if base == "elk" else 0.0))
-		if base == "predator": chance = 0.75 if a.sp.base == "coyote" else 0.6           # a free meal: both sexes come
+		if base == "predator": chance = {"coyote": 0.75, "fox": 0.6}.get(a.sp.base, 0.45)   # a free meal: both sexes come; bobcats are warier
 		if a.called_n > 3: chance *= 0.25                                          # call-shy
 		if rng.randf() < chance:
 			a.come_to(pos); n += 1
@@ -854,7 +863,7 @@ class Deer extends Node3D:
 					if lure_t < 0.0: lure = null; goal = null
 				elif sp.base != "bear": _routine(dt)
 				if goal != null and not resting:
-					target_speed = (sp.trot if lure != null and SIMPLE.has(sp.base) and sp.base != "raccoon" else sp.walk * (1.0 if lure != null else 0.6)); turn_to = goal      # predators come to a call at a trot
+					target_speed = (sp.trot if lure != null and SIMPLE.has(sp.base) and sp.base != "raccoon" else sp.walk * (1.0 if lure != null else 0.6)); turn_to = goal      # predators come to a call at a trot (a bobcat's "trot" is a slow stalk)
 					if Vector2(goal.x - global_position.x, goal.z - global_position.z).length() < 2.0:
 						goal = null
 						if lure != null: lure = null; state_t = 20.0 + rnd.randf() * 25.0      # arrived: stand and look for the caller
@@ -985,12 +994,14 @@ class Deer extends Node3D:
 			return
 		if SIMPLE.has(sp.base):
 			var sc: Dictionary = SIMPLE[sp.base]
-			if s > 0.08: n = sc.walk
+			if s > 0.08: n = sc.run if sc.has("run") and s > sc.run_from else sc.walk
 			elif howl_t > 0.0 and sc.voice != "": n = sc.voice
-			else: n = sc.alert if state == "alert" else sc.idle
+			elif state == "alert": n = sc.alert
+			else: n = sc.graze if sc.has("graze") and state == "graze" and posmod(int(home.x * 13.0 + home.z * 7.0) + Time.get_ticks_msec() / 9000, 2) == 0 else sc.idle      # feed and look up by turns
 			_play(n, 0.3)
 			var hold: bool = n == sc.idle and sc.has("idle_hold")
 			if n == sc.walk: ap.speed_scale = clampf(s / (sc.pace * scale_f), 0.3, 4.0)
+			elif sc.has("run") and n == sc.run: ap.speed_scale = clampf(s / (sc.run_pace * scale_f), 0.5, 2.5)
 			else: ap.speed_scale = 0.0 if hold else 1.0
 			if hold and absf(ap.current_animation_position - float(sc.idle_hold)) > 0.05: ap.seek(float(sc.idle_hold), true)
 			return

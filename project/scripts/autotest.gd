@@ -664,6 +664,13 @@ func _mp_client() -> void:
 	_check(m.animals.puppets and m.animals.deer.size() > 50, "guest: animals are the host's puppets (%d)" % m.animals.deer.size())
 	_check(m.day_minutes_override > 0.0, "guest: time and weather follow the host")
 	await _wait(60)
+	var kinds := {}; var bob_anims := {}
+	for a in m.animals.deer:
+		kinds[a.sp.key] = kinds.get(a.sp.key, 0) + 1
+		if a.sp.key == "bobcat": bob_anims[a.cur_anim] = bob_anims.get(a.cur_anim, 0) + 1
+	print("guest: species ", kinds, " bobcat clips ", bob_anims)
+	if Reserve.cfg.get("night", false):
+		_check(kinds.get("bobcat", 0) > 5 and not bob_anims.has(""), "guest: bobcats arrived and animate (%s)" % str(bob_anims))
 	var host_h = m.net.peers.get(1, {}).get("hunter")
 	_check(host_h != null, "guest: the host's hunter is visible")
 	if host_h:
@@ -990,7 +997,7 @@ func _predators() -> void:
 	_check(Reserve.night_only() and (w.time_of_day > 19.0 or w.time_of_day < 6.0), "predator map starts at night (%.1f h)" % w.time_of_day)
 	var counts := {}
 	for a in animals.deer: counts[a.sp.key] = counts.get(a.sp.key, 0) + 1
-	_check(counts.get("coyote", 0) > 10 and counts.get("fox", 0) > 10 and counts.get("raccoon", 0) > 10, "coyotes, foxes and raccoons spawned: " + str(counts))
+	_check(counts.get("coyote", 0) > 10 and counts.get("fox", 0) > 10 and counts.get("raccoon", 0) > 10 and counts.get("bobcat", 0) > 5, "coyotes, foxes, raccoons and bobcats spawned: " + str(counts))
 	# the clock jumps from dawn back to dusk
 	w.time_of_day = 5.2; m.day_minutes_override = 0.5; await _wait(60); m.day_minutes_override = 0.0
 	_check(w.time_of_day >= Reserve.NIGHT_START or w.time_of_day < Reserve.NIGHT_END + 0.1, "dawn skips to the next night (%.2f h)" % w.time_of_day)
@@ -1007,16 +1014,67 @@ func _predators() -> void:
 	var t0: float = w.time_of_day
 	m.night_lock = false; w.time_of_day = 11.0; w.update_sun(1.0)        # daylight, just for this look
 	var row := 0
-	for key in ["coyote", "fox", "raccoon"]:
+	for key in ["coyote", "fox", "raccoon", "bobcat"]:
 		for a in animals.deer:
 			if a.dead or a.sp.key != key: continue
 			for o in animals.deer: o.sense_t = 1e9
-			var at: Vector3 = spot + Vector3(-1.6 + row * 1.6, 0, -4.5)
+			var at: Vector3 = spot + Vector3(-2.4 + row * 1.6, 0, -5.0)
 			at.y = w.ground_y(at.x, at.z)
 			a.global_position = at; a.heading = PI * 0.5; a.set_state("graze", 60.0); a.goal = null; a.speed = 0.0; a.lure = null
 			row += 1; break
-	_look(spot + Vector3(0, 0.3, -4.5)); await _wait(30)
+	_look(spot + Vector3(0, 0.3, -5.0)); await _wait(30)
 	await _shot("81_predators_day")
+	var bob = null
+	for a in animals.deer:
+		if not a.dead and a.sp.key == "bobcat" and a.global_position.distance_to(spot) < 8.0: bob = a; break
+	if bob != null:
+		player.spawn(bob.global_position + Vector3(2.0, 0, 1.4)); _look(bob.global_position + Vector3(0, 0.25, 0)); await _wait(20)
+		await _shot("81b_bobcat_day")
+		bob.goal = bob.global_position + Vector3(-12, 0, 0); bob.resting = false; await _wait(40)
+		_look(bob.global_position + Vector3(0, 0.25, 0)); await _wait(2)
+		await _shot("81c_bobcat_walk")
+		# shoot it broadside from 30 m: the vitals must sit inside the body
+		bob.goal = null; bob.speed = 0.0; bob.set_state("graze", 60.0)
+		# a spot 30 m off with a clear standing view of its chest
+		var from: Vector3 = bob.global_position + Vector3(0, 0, 30.0)
+		for k in 16:
+			var p: Vector3 = bob.global_position + Vector3(sin(k * TAU / 16.0), 0, cos(k * TAU / 16.0)) * 30.0
+			player.spawn(p); player.set_stance("stand"); await _wait(2)
+			var cp: Vector3 = player.camera.global_position; var ch: Vector3 = bob.zones()[4].a
+			var clear := 99.0
+			for i in range(4, 95):
+				var q := cp.lerp(ch, i / 100.0)
+				clear = minf(clear, q.y - w.height_at(q.x, q.z))
+			if clear > 0.2 and w.segment_tree_hit(cp, ch) < 0.0: from = p; break
+		var to_hunter: Vector3 = from - bob.global_position
+		bob.heading = atan2(to_hunter.x, to_hunter.z) + PI * 0.5; bob.rotation.y = bob.heading      # broadside
+		player.spawn(from); player.set_stance("stand"); _select("rifle2250")
+		var aim_bob := func():
+			var c: Vector3 = bob.zones()[4].a
+			var d: Vector3 = c - player.camera.global_position
+			player.yaw = atan2(-d.x, -d.z); player.pitch = atan2(d.y, Vector2(d.x, d.z).length())
+		weapons.scope_zoom = weapons.scope_range()[1]
+		Input.action_press("aim"); aim_bob.call(); await _wait(30); aim_bob.call(); await _wait(3)
+		await _shot("81d_bobcat_scope")
+		var bhits := []
+		var on_hit := func(h): bhits.append(h.kind + (":" + ",".join(h.zones.map(func(z): return z.name)) if h.kind == "animal" else ""))
+		weapons.hit.connect(on_hit)
+		Input.action_press("run"); await _wait(25); aim_bob.call(); await _wait(1)
+		Input.action_press("fire"); await _wait(2); Input.action_release("fire"); await _wait(20)
+		Input.action_release("run"); Input.action_release("aim")
+		weapons.hit.disconnect(on_hit)
+		_check(bhits.size() > 0 and bhits[0].contains("Lungs"), "bobcat lung shot hit its lungs: " + str(bhits))
+		for i in 20:
+			await _wait(30)
+			if bob.dead: break
+		_check(bob.dead, "bobcat died")
+		player.spawn(bob.global_position + Vector3(1.4, 0, 0.6)); _look(bob.global_position); await _wait(10)
+		var bc0: int = Game.profile.cash
+		m._try_harvest(); await _wait(10)
+		await _shot("81e_bobcat_harvest")
+		m.hud.harvest_panel.visible = false; m._on_harvest_closed()
+		_check(int(Game.profile.cash) > bc0, "bobcat paid $%d" % (int(Game.profile.cash) - bc0))
+		player.spawn(spot); await _wait(5)
 	m.night_lock = true; w.time_of_day = t0; w.update_sun(1.0)
 	for o in animals.deer: o.sense_t = 0.0
 	var coyote = null
@@ -1047,7 +1105,26 @@ func _predators() -> void:
 	# thermal: look at it through the scope, off and on
 	for o in animals.deer: o.sense_t = 1e9
 	coyote.set_state("graze", 60.0); coyote.goal = null; coyote.speed = 0.0; coyote.lure = null
-	var to_me: Vector3 = spot - coyote.global_position
+	# where it stopped may be just behind a rise from where we sat (the ground really is in the way then):
+	# shift to a spot with a clear line to its chest, like a hunter would
+	var heart: Vector3 = coyote.zones()[3].a
+	var shoot_from := spot
+	for d in [0.0, 80.0, 60.0, 100.0, 45.0]:
+		var found := false
+		for k in (1 if d == 0.0 else 16):
+			var p: Vector3 = spot if d == 0.0 else coyote.global_position + Vector3(sin(k * TAU / 16.0), 0, cos(k * TAU / 16.0)) * d
+			p.y = w.ground_y(p.x, p.z)
+			var eye: Vector3 = p + Vector3(0, 1.0, 0)
+			var clear := 99.0
+			for i in range(4, 96):
+				var q := eye.lerp(heart, i / 100.0)
+				clear = minf(clear, q.y - w.height_at(q.x, q.z))
+			if clear > 0.25 and w.find_spawn(p.x, p.z, 1.0, true).distance_to(p) < 1.0:
+				shoot_from = p; found = true; break
+		if found: break
+	if shoot_from != spot: print("moved to a spot with a clear shot, %.0f m from the coyote" % shoot_from.distance_to(coyote.global_position))
+	player.spawn(shoot_from); player.set_stance("crouch")
+	var to_me: Vector3 = shoot_from - coyote.global_position
 	coyote.heading = atan2(to_me.x, to_me.z) + PI * 0.5; coyote.rotation.y = coyote.heading       # broadside
 	_select("rifle2250")
 	var aim_at := func():
@@ -1062,10 +1139,21 @@ func _predators() -> void:
 	_check(w.thermal and m.hud.thermal_rect.visible, "thermal view is on through the scope")
 	await _shot("83_scope_thermal")
 	var hits := []
+	var hit_pts := []
+	weapons.hit.connect(func(h): hit_pts.append([h.point, h.dist]))
 	weapons.hit.connect(func(h): hits.append(h.kind + (":" + ",".join(h.zones.map(func(z): return z.name)) if h.kind == "animal" else "")))
 	Input.action_press("run"); await _wait(25); aim_at.call(); await _wait(1)
+	var aimed_pos: Vector3 = coyote.global_position
 	Input.action_press("fire"); await _wait(2); Input.action_release("fire"); await _wait(20)
 	Input.action_release("run")
+	if hits.size() == 0 or not hits[0].begins_with("animal"):
+		var c0: Vector3 = player.camera.global_position; var c1: Vector3 = coyote.zones()[3].a
+		var worst := -99.0; var worst_d := 0.0
+		for k in 200:
+			var q := c0.lerp(c1, k / 200.0)
+			var g: float = w.height_at(q.x, q.z) - q.y
+			if g > worst: worst = g; worst_d = q.distance_to(c0)
+		print("MISS debug: hit points %s cam %s target %s dist %.1f; ground highest vs sight line %.3f m at %.1f m; sway %.4f; coyote speed %.2f state %s moved %.2f m since the aim; stance %s" % [str(hit_pts), str(c0), str(c1), c0.distance_to(c1), worst, worst_d, weapons.stance_sway(), coyote.speed, coyote.state, coyote.global_position.distance_to(aimed_pos), player.stance])
 	_check(hits.size() > 0 and hits[0].begins_with("animal"), "the shot hit the coyote: " + str(hits))
 	for i in 40:
 		await _wait(30)
@@ -1092,7 +1180,7 @@ func _hunt() -> void:
 	for k in Reserve.cfg.species:
 		if AnimalManager.SPECIES[k].base == "deer": deer_key = k
 	# find a calm deer with an open line of sight and set up 55 m away, crosswind
-	var target = null; var spot := Vector3.ZERO
+	var cands := []
 	for d in animals.deer:
 		if d.dead or d.sp.key != deer_key or w.density_at(d.global_position.x, d.global_position.z) > 0.15: continue
 		for k in 16:
@@ -1102,11 +1190,23 @@ func _hunt() -> void:
 			var tgt: Vector3 = d.global_position + Vector3(0, 0.45, 0)    # low chest: the whole vital area must be in view
 			# segment_tree_hit covers trunks, saplings and rocks, so a clear result means a clear lane
 			if w.height_at(x, z) > 1.0 and w.density_at(x, z) < 0.2 and not w.terrain_blocks_sight(eye, tgt) and w.segment_tree_hit(eye, tgt) < 0.0:
-				target = d; spot = Vector3(x, 0, z); break
-		if target: break
+				cands.append([d, Vector3(x, 0, z)])
+		if cands.size() >= 12: break
+	for o in animals.deer: o.sense_t = 1e9
+	# stand at each candidate in turn until the real view (standing eye height, slope and all) to the heart is clear
+	var target = null; var spot := Vector3.ZERO
+	for c in cands:
+		player.spawn(c[1]); player.set_stance("stand"); await _wait(3)
+		var cam_p: Vector3 = player.camera.global_position
+		var heart0: Vector3 = c[0].zones()[3].a
+		var clear := 99.0
+		for i in range(4, 97):
+			var q := cam_p.lerp(heart0, i / 100.0)
+			clear = minf(clear, q.y - w.height_at(q.x, q.z))
+		if clear > 0.2 and w.segment_tree_hit(cam_p, heart0) < 0.0:
+			target = c[0]; spot = c[1]; break
 	if target == null:
 		_check(false, "found an open-ground deer"); return
-	for o in animals.deer: o.sense_t = 1e9
 	target.resting = false; target.set_state("graze", 60.0); target.goal = null; target.speed = 0.0; target.awareness = 0.0
 	m.wind.angle = atan2(target.global_position.x - spot.x, -(target.global_position.z - spot.z)) + PI  # wind blowing from deer to hunter
 	m.wind.target_angle = m.wind.angle
@@ -1129,6 +1229,8 @@ func _hunt() -> void:
 	aim_at.call(); await _wait(30); aim_at.call(); await _wait(2)
 	await _shot("52_scope")
 	var hits := []
+	var hit_pts := []
+	weapons.hit.connect(func(h): hit_pts.append([h.point, h.dist]))
 	weapons.hit.connect(func(h): hits.append(h.kind + (":" + ",".join(h.zones.map(func(z): return z.name)) if h.kind == "animal" else "")))
 	Input.action_press("run"); await _wait(25)        # hold breath to steady the crosshair
 	aim_at.call(); await _wait(1)

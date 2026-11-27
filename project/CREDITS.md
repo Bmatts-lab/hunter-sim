@@ -19,6 +19,7 @@ Models were resized, re-oriented and re-coloured for the game; mule deer, white-
 - "Marlin 30-30 Lever Action Rifle" by Yasmany Batista (@Yazz_ll) — CC BY 4.0 — https://sketchfab.com/3d-models/b75f67e50c1e4d1987323b81b4df66bc
 - "Plains Precussion Rifle" by soidev — CC BY 4.0 — https://sketchfab.com/3d-models/fcf3e49cbee341dcbdc03292ced28020
 - "Low-Poly Compound Crossbow" by TastyTony — CC BY 4.0 — https://sketchfab.com/3d-models/1f99819559d94b38a7430cd6b533cf82
+- "lynx" by Paleo Modelist (@victory_) — CC BY 4.0 — https://sketchfab.com/3d-models/aff6767399cf4daca1a82b43ccaa1252 (sized and re-coloured as the bobcat)
 The v0.10 guns were re-oriented, scaled to real length and re-textured at 2K by tools/build_guns_glb.py (the lever
 action's muzzle can and the muzzleloader's spare parts and accessories were removed).
 

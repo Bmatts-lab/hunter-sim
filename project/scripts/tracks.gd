@@ -127,6 +127,7 @@ func inspect(i: int, tod: float) -> String:
 	if sp.base == "bear": size_txt = "Large paw print" if fl & 2 else "Paw print"
 	if sp.base in ["coyote", "fox"]: size_txt = "Oval four-toed print with claw marks, the size of a %s" % ("small dog's" if sp.base == "coyote" else "cat's")
 	if sp.base == "raccoon": size_txt = "Five-toed prints like little hands"
+	if sp.base == "bobcat": size_txt = "Round four-toed print, no claw marks: a cat"
 	if sp.base == "turkey": size_txt = "Three-toed print, long middle toe: a tom" if fl & 1 else "Three-toed print: a hen or young bird"
 	var gait := "Walking" if spd[i] < 2.2 else ("Trotting" if spd[i] < 7.0 else "Running")
 	var age_m := (clock - stamp[i]) * 60.0

@@ -2,7 +2,11 @@
 
 Versions follow MAJOR.MINOR.PATCH: PATCH = bug fixes, MINOR = new features/content, MAJOR = 1.0 public release / breaking changes (saves).
 
-## 0.10.0 — 2026-11-27
+## 0.10.1 — 2026-11-27
+Everything from 0.10.0 below, plus:
+- **Bobcats on Coyote Creek.** 14 bobcats join the coyotes, foxes and raccoons. They are rarer, silent, slower and warier to come to a call (they stalk in at a walk), and pay a little more. They walk, run, feed and look around, glow on thermal, and leave round cat tracks with no claw marks.
+
+## 0.10.0 — 2026-11-27 (test build, not released)
 - **New night map: Coyote Creek.** Rolling high-plains prairie with a creek, stock ponds and pine draws, and it is always night. Hunt coyotes, red foxes and raccoons. Coyotes yip and foxes bark in the dark.
 - **Thermal optics.** A thermal rifle scope and a thermal monocular in the store. Press V while looking through one: warm animals glow white against a cold grey world, and a carcass slowly cools.
 - **Predator calls.** A rabbit-distress mouth call, and an electronic caller you set down, walk away from and play from the remote, so predators come to the speaker instead of you.

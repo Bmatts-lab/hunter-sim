@@ -1,4 +1,4 @@
-HUNTER SIM v0.10.0 - early access
+HUNTER SIM v0.10.1 - early access
 ================================
 (Version shown bottom-right of the main menu. Changes per version: CHANGELOG.md)
 
@@ -30,7 +30,7 @@ Reserves (pick one on the main menu, or travel from any lodge)
   Cascade Valley       Pacific Northwest coast: black-tailed deer, Roosevelt elk, black bear, wild turkey
   Granite Peaks        Rocky Mountain high country: mule deer, Rocky Mountain elk, grizzly and black bear
   Loon Lake Lowlands   Northwoods lake country: white-tailed deer, black bear, elk, wild turkey
-  Coyote Creek         High plains at night (always night): coyote, red fox, raccoon. Bring a light or thermal.
+  Coyote Creek         High plains at night (always night): coyote, red fox, bobcat, raccoon. Bring a light or thermal.
 
 Controls
   W A S D      move                 Shift   run (or hold breath when aiming)

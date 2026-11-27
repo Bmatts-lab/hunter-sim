@@ -10,7 +10,8 @@ const PORT := 24565
 const MAX_PEERS := 7                 # plus the host = 8 hunters
 const ANIM_NAMES := ["Stand_Eating_01", "Stand_Idle_02", "Stand_Breathing_01", "Lying_Breathing_01", "Walk", "Trot", "Run", "Sprint",
 	"Death_Stand_R01", AnimalManager.TURKEY_WALK, AnimalManager.TURKEY_STRUT,
-	"Wolf|Wolf_WalkFast_F", "Wolf|Wolf_Howl", "Fox|Fox_WalkFast_F", "Fox|Fox_Stand", "Fox|Fox_Howl", "Racoon_Walk", "Racoon_Idle", "Racoon_StandUp-Idle"]
+	"Wolf|Wolf_WalkFast_F", "Wolf|Wolf_Howl", "Fox|Fox_WalkFast_F", "Fox|Fox_Stand", "Fox|Fox_Howl", "Racoon_Walk", "Racoon_Idle", "Racoon_StandUp-Idle",
+	"metarig|walk", "metarig|run", "metarig|idle", "metarig|eating", "metarig|idle_001"]
 const STATES := ["graze", "alert", "flee", "wounded", "dead"]
 
 var m                                # the main scene
