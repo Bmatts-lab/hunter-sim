@@ -15,6 +15,8 @@ var stream_loop: AudioStreamPlayer
 var gust: AudioStreamPlayer
 var wild_t := 8.0
 var gust_t := 30.0
+var rain: AudioStreamPlayer
+var rain_amount := 0.0
 var rng := RandomNumberGenerator.new()
 
 func _ready() -> void:
@@ -38,6 +40,8 @@ func _ready() -> void:
 	streams.distress = _distress()
 	chorus = _loop_player("amb_dawn")
 	stream_loop = _loop_player("amb_stream")
+	streams.rain = _rain()
+	rain = AudioStreamPlayer.new(); rain.stream = streams.rain; rain.volume_db = -60.0; add_child(rain)
 	gust = AudioStreamPlayer.new(); gust.stream = streams.wind_gust; gust.volume_db = -20.0; add_child(gust)
 
 func _loop_player(n: String) -> AudioStreamPlayer:
@@ -126,6 +130,29 @@ func _blow() -> AudioStreamWAV:
 		var env := smoothstep(0.0, 0.16, t) * exp(-maxf(0.0, t - 0.2) * 6.0)
 		out[i] = l2 * 1.4 * env
 	return _wav(out)
+
+## Rain: a soft wash with separate drops pattering on leaves and jacket (looped).
+func _rain() -> AudioStreamWAV:
+	var n := int(5.0 * RATE); var out := PackedFloat32Array(); out.resize(n)
+	var lo := 0.0; var hp := 0.0; var prev := 0.0
+	for i in n:
+		var w := rng.randf_range(-1, 1)
+		hp = 0.72 * (hp + w - prev); prev = w
+		lo += 0.22 * (hp - lo)
+		out[i] = lo * 0.16 + w * 0.012
+	for k in 900:              # drops: tiny damped ticks of different pitch
+		var at := rng.randi() % (n - 400); var f := rng.randf_range(900.0, 4200.0); var g := pow(rng.randf(), 3.0) * 0.16 + 0.01; var dec := rng.randf_range(250.0, 700.0)
+		for j in 260:
+			var t := float(j) / RATE
+			out[at + j] += (sin(TAU * f * t) * 0.5 + rng.randf_range(-0.5, 0.5)) * exp(-t * dec) * g
+	var fade := int(0.4 * RATE)
+	for i in fade:
+		var k := float(i) / fade
+		out[n - fade + i] = out[n - fade + i] * (1.0 - k) + out[i] * k
+	var s := _wav(out.slice(fade)); s.loop_mode = AudioStreamWAV.LOOP_FORWARD; s.loop_begin = 0; s.loop_end = n - fade
+	return s
+
+func set_rain(a: float) -> void: rain_amount = a
 
 # ------------------------------------------------------------ playback
 ## The electronic predator caller playing where it sits (loud: it carries a long way at night).
@@ -234,6 +261,12 @@ func update(dt: float, wind_speed: float, daylight: float, pos := Vector3.ZERO, 
 	var chorus_lin := maxf(morning, evening * 0.6) * 0.22 + daylight * 0.03
 	chorus.volume_db = lerpf(chorus.volume_db, linear_to_db(maxf(chorus_lin, 0.0005)), minf(1.0, dt * 0.5))
 	stream_loop.volume_db = lerpf(stream_loop.volume_db, linear_to_db(maxf(water_near * water_near * 0.35, 0.0005)), minf(1.0, dt * 2.0))
+	if rain_amount > 0.01:
+		if not rain.playing: rain.play()
+		rain.volume_db = lerpf(rain.volume_db, linear_to_db(0.08 + rain_amount * 0.75), minf(1.0, dt * 1.5))
+	elif rain.playing:
+		rain.volume_db = move_toward(rain.volume_db, -60.0, dt * 12.0)
+		if rain.volume_db < -55.0: rain.stop()
 	# wind is heard as occasional gusts through the trees, not a constant hiss
 	gust_t -= dt
 	if gust_t < 0.0:

@@ -7,7 +7,7 @@ const WELCOME_GRANT := 1000
 
 var settings := {"quality": "medium", "sensitivity": 1.0, "volume": 0.8, "fov": 70.0, "day_minutes": 48.0, "start_hour": 5.67,
 	"reserve": "cascade", "head_tracking": false, "ht_port": 4242, "ht_inv_yaw": false, "ht_inv_pitch": false, "vsync": "smooth",
-	"player_name": "", "mp_address": "", "yards": true}
+	"player_name": "", "mp_address": "", "yards": true, "precip": true}
 var profile := {"cash": 0, "harvests": []}
 var testing := false            # automated test run: uses a throw-away profile and never saves
 var auto_start := false         # set before reloading the scene to travel straight into another reserve

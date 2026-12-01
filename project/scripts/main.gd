@@ -249,6 +249,8 @@ func _process(dt: float) -> void:
 		_t = _p("animals", _t)
 		water_t -= dt
 		if water_t < 0.0: water_t = 0.5; water_near = _water_near()
+		_weather_notice()
+		sfx.set_rain(0.0 if world.weather.snow else world.weather.amount)
 		sfx.update(dt, wind.speed, world.daylight, player.global_position, world.time_of_day, water_near)
 		_t = _p("sound+water", _t)
 		world.water_mat.set_shader_parameter("wind", clampf(wind.speed / 8.0, 0.1, 1.0))
@@ -301,6 +303,16 @@ func _ht_status(dt: float) -> void:
 	elif not ht.bound: hud.ht_status.text = "Head tracking: could not open UDP port %d (is another program using it?)" % int(Game.settings.ht_port)
 	elif ht.receiving(): hud.ht_status.text = "Head tracking: receiving  ·  turn %+.0f°  nod %+.0f°" % [rad_to_deg(-ht.rot.y), rad_to_deg(ht.rot.x)]
 	else: hud.ht_status.text = "Head tracking: listening on port %d, no data yet. Press Start in OpenTrack." % int(Game.settings.ht_port)
+
+var _wx_told := {}
+## Says what the weather means for the hunt, once for rain and once for snow.
+func _weather_notice() -> void:
+	var wx = world.weather
+	if wx.amount < 0.1: return
+	var k := "snow" if wx.snow else "rain"
+	if _wx_told.has(k): return
+	_wx_told[k] = true
+	hud.show_toast("Snow: animals see and smell you from less far." if wx.snow else "Rain: your scent and footsteps carry less far, and animals see less.", 6.0)
 
 func _point_near():
 	var p := player.global_position
@@ -498,6 +510,7 @@ func _rest(hour: float) -> void:
 	var d := fposmod(hour - world.time_of_day, 24.0)
 	world.time_of_day = hour
 	animals.tracks.clock += d
+	world.weather.skip(d)
 	world.update_sun(1.0, wind)
 	for a in animals.deer:
 		if not a.dead and a.state != "wounded": a.awareness = 0.0; a.set_state("graze", 2.0)

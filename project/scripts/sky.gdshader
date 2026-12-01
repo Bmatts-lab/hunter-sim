@@ -9,6 +9,8 @@ uniform vec2 cloud_off = vec2(0.0);                  // drift (set from wind)
 uniform vec3 haze : source_color = vec3(0.62, 0.7, 0.78);
 uniform sampler2D cloud_tex : filter_linear_mipmap, repeat_enable;
 uniform float energy = 1.0;
+uniform float storm_lum = 0.46;
+uniform float storm = 0.0;                           // rain or snow falling 0..1: low grey cloud
 
 float hash(vec3 p) {
 	p = fract(p * 0.3183099 + 0.1); p *= 17.0;
@@ -68,9 +70,15 @@ void sky() {
 		cc = mix(cc, hor, 1.0 - smoothstep(0.0, 0.3, dir.y));                 // distant cloud melts into haze
 		col = mix(col, cc, c * fade);
 	}
+	if (storm > 0.0) {
+		float lum = mix(0.012, storm_lum, day) * (1.0 - 0.25 * storm);
+		float tex = dir.y > 0.0 ? texture(cloud_tex, dir.xz / (dir.y + 0.3) * 0.05 + cloud_off).r : 0.5;
+		vec3 grey = vec3(0.96, 1.0, 1.02) * lum * (0.82 + 0.36 * mix(0.5, tex, smoothstep(0.02, 0.3, dir.y)));
+		col = mix(col, grey, smoothstep(0.0, 0.5, storm) * 0.9);
+	}
 	// the sun disc shines through thin cloud only
 	float disc_s = smoothstep(0.99985, 0.99995, dot(dir, sun_dir));
-	col += sun_col * disc_s * 12.0 * sun_vis * (1.0 - cover * 0.6);
+	col += sun_col * disc_s * 12.0 * sun_vis * (1.0 - cover * 0.6) * (1.0 - smoothstep(0.0, 0.3, storm));
 	// below the horizon: dim ground haze so reflections and ambient light stay natural
 	col = mix(col, hor * 0.55, smoothstep(0.0, -0.12, dir.y));
 	COLOR = col * energy;

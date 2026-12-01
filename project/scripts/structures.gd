@@ -31,9 +31,160 @@ func build_towers() -> void:
 	for mi in find_children("*", "MeshInstance3D", true, false):
 		mi.visibility_range_end = 700.0
 
+# ------------------------------------------------------------ ranch country (Coyote Creek)
+var _blades: Array[Node3D] = []
+
+## A windmill and stock tank, a hay yard, a barn, and barbed-wire fence lines over the prairie.
+func build_ranch() -> void:
+	var l: Dictionary = Reserve.lakes()[0]
+	var wc := Reserve.lake_center(l)
+	_windmill(_dry_near(wc + Vector2(-l.rx - 22.0, 8.0)))
+	var lp := Reserve.lodge_pos()
+	_barn(_dry_near(lp + Vector2(120.0, -95.0)), 0.5)
+	_hay(_dry_near(lp + Vector2(150.0, -40.0)))
+	_hay(_dry_near(Vector2(-330.0, 120.0)))
+	for f in [[Vector2(-700, 240), Vector2(-120, 300)], [Vector2(250, -60), Vector2(820, -20)], [Vector2(250, -60), Vector2(230, -420)],
+			[Vector2(-620, -260), Vector2(-160, -330)], [Vector2(330, 420), Vector2(380, 820)], [Vector2(-160, -330), Vector2(-190, -700)]]: _fence(f[0], f[1])
+	for mi in find_children("*", "MeshInstance3D", true, false):
+		if mi.visibility_range_end == 0.0: mi.visibility_range_end = 700.0
+
+func _dry_near(c: Vector2) -> Vector3:
+	for ring in range(0, 30):
+		for k in 12:
+			var q := c + Vector2.from_angle(k * TAU / 12.0) * ring * 5.0
+			if world.in_bounds(q.x, q.y, 60.0) and world.height_at(q.x, q.y) > 1.6 and world.slope_at(q.x, q.y) < 0.02 and not world.tree_near(q.x, q.y, 7.0) and world.trail_at(q.x, q.y) < 0.1:
+				return Vector3(q.x, world.height_at(q.x, q.y), q.y)
+	return Vector3(c.x, world.height_at(c.x, c.y), c.y)
+
+func _windmill(pos: Vector3) -> void:
+	var r := _root(pos, 0.4)
+	var steel := _flat(Color(0.42, 0.42, 0.4), 0.55, 0.7); var rust := _flat(Color(0.36, 0.22, 0.14), 0.8, 0.3)
+	var H := 10.0
+	for i in 4:
+		var q := Basis(Vector3.UP, i * PI / 2.0 + PI / 4.0)
+		_log(r, q * Vector3(1.7, -0.4, 0), q * Vector3(0.18, H, 0), 0.05, steel, 6)
+		_scap(r, q * Vector3(1.7, -0.4, 0), q * Vector3(0.18, H, 0), 0.06, Obstacles.WALK | Obstacles.SHOT, Obstacles.WOOD, "windmill")
+		var q2 := Basis(Vector3.UP, (i + 1) * PI / 2.0 + PI / 4.0)
+		for lv in 4:
+			var t0 := lv / 4.0; var t1 := (lv + 1) / 4.0
+			_log(r, (q * Vector3(1.7, -0.4, 0)).lerp(q * Vector3(0.18, H, 0), t1), (q2 * Vector3(1.7, -0.4, 0)).lerp(q2 * Vector3(0.18, H, 0), t1), 0.02, steel, 4)
+			_log(r, (q * Vector3(1.7, -0.4, 0)).lerp(q * Vector3(0.18, H, 0), t0), (q2 * Vector3(1.7, -0.4, 0)).lerp(q2 * Vector3(0.18, H, 0), t1), 0.012, steel, 4)
+	var head := Node3D.new(); head.position = Vector3(0, H + 0.2, 0); r.add_child(head)
+	_box(head, Vector3(0.35, 0.35, 0.7), Vector3.ZERO, rust)
+	_log(head, Vector3(0, 0, -0.3), Vector3(0, 0, -2.2), 0.03, steel, 5); _box(head, Vector3(0.02, 0.9, 1.3), Vector3(0, 0.1, -2.6), rust)       # the tail vane
+	var wheel := Node3D.new(); wheel.position = Vector3(0, 0, 0.55); head.add_child(wheel); _blades.append(wheel)
+	for i in 16:
+		var q := Basis(Vector3.BACK, i * TAU / 16.0)
+		var b := _box(wheel, Vector3(0.3, 1.0, 0.02), q * Vector3(0, 1.0, 0), steel); b.basis = q * Basis(Vector3.UP, 0.5)
+		b.position = q * Vector3(0, 1.0, 0)
+	for rad in [0.55, 1.4]:
+		for i in 16: _log(wheel, Basis(Vector3.BACK, i * TAU / 16.0) * Vector3(0, rad, 0), Basis(Vector3.BACK, (i + 1) * TAU / 16.0) * Vector3(0, rad, 0), 0.014, steel, 4)
+	_log(r, Vector3(0, -0.3, 0), Vector3(0, H, 0), 0.04, steel, 5)                                           # pump rod
+	# the stock tank it fills
+	var mi := MeshInstance3D.new(); var cm := CylinderMesh.new(); cm.top_radius = 1.9; cm.bottom_radius = 1.9; cm.height = 1.1; cm.radial_segments = 28; cm.cap_top = false
+	var tm := _flat(Color(0.5, 0.5, 0.48), 0.5, 0.6); tm.cull_mode = BaseMaterial3D.CULL_DISABLED
+	mi.mesh = cm; mi.material_override = tm; mi.position = Vector3(4.6, 0.35, 0.6); r.add_child(mi)
+	var wm := MeshInstance3D.new(); var wc := CylinderMesh.new(); wc.top_radius = 1.88; wc.bottom_radius = 1.88; wc.height = 0.02; wm.mesh = wc
+	wm.material_override = _flat(Color(0.05, 0.07, 0.07), 0.05, 0.0); wm.position = Vector3(4.6, 0.74, 0.6); r.add_child(wm)
+	_log(r, Vector3(0, 0.95, 0), Vector3(3.0, 0.95, 0.4), 0.03, steel, 6)
+	_scyl(r, Vector3(4.6, 0, 0.6), 1.92, -0.6, 0.9, Obstacles.WALK | Obstacles.SHOT, Obstacles.WOOD, "tank")
+
+func _barn(pos: Vector3, yaw: float) -> void:
+	var r := _root(pos, yaw); r.set_meta("barn", true)
+	var wall := _m("weathered_brown_planks", 0.45, Color(0.72, 0.5, 0.44)); var roof := _m("roof_planks", 0.4, Color(0.62, 0.6, 0.6)); var trim := _m("weathered_brown_planks", 0.6, Color(0.9, 0.88, 0.84))
+	var W := 8.0; var L := 12.0; var H := 4.0; var R := 7.2
+	for sx in [-1.0, 1.0]:
+		_box(r, Vector3(0.16, H + 1.0, L), Vector3(sx * W * 0.5, H * 0.5 - 0.5, 0), wall)
+		_sbox(r, Vector3(sx * W * 0.5, H * 0.5 - 0.5, 0), Vector3(0.3, H + 1.0, L), Obstacles.SOLID, Obstacles.WOOD)
+	# the gable ends: the far one closed, the near one with an open doorway
+	for sz in [-1.0, 1.0]:
+		var door := 3.0 if sz > 0.0 else 0.0
+		if door == 0.0:
+			_box(r, Vector3(W, H + 1.0, 0.16), Vector3(0, H * 0.5 - 0.5, sz * L * 0.5), wall)
+			_sbox(r, Vector3(0, H * 0.5 - 0.5, sz * L * 0.5), Vector3(W, H + 1.0, 0.3), Obstacles.SOLID, Obstacles.WOOD)
+		else:
+			var side := (W - door) * 0.5
+			for sx in [-1.0, 1.0]:
+				_box(r, Vector3(side, H + 1.0, 0.16), Vector3(sx * (door + side) * 0.5, H * 0.5 - 0.5, sz * L * 0.5), wall)
+				_sbox(r, Vector3(sx * (door + side) * 0.5, H * 0.5 - 0.5, sz * L * 0.5), Vector3(side, H + 1.0, 0.3), Obstacles.SOLID, Obstacles.WOOD)
+				_box(r, Vector3(0.2, 3.2, 0.06), Vector3(sx * (door * 0.5 + 0.1), 1.6, sz * L * 0.5 + 0.11), trim)
+				_box(r, Vector3(1.5, 3.1, 0.08), Vector3(sx * (door * 0.5 + 0.85), 1.55, sz * L * 0.5 + 0.2), trim)         # doors rolled open
+			_box(r, Vector3(door, H - 3.2, 0.16), Vector3(0, 3.2 + (H - 3.2) * 0.5, sz * L * 0.5), wall)
+		var st := SurfaceTool.new(); st.begin(Mesh.PRIMITIVE_TRIANGLES)                          # the triangle under the roof
+		for v in [Vector3(-W * 0.5, H, 0), Vector3(0, R, 0), Vector3(W * 0.5, H, 0)]:
+			st.set_normal(Vector3(0, 0, sz)); st.set_uv(Vector2(v.x, v.y)); st.add_vertex(v)
+		var gm: StandardMaterial3D = wall.duplicate(); gm.cull_mode = BaseMaterial3D.CULL_DISABLED
+		var g := MeshInstance3D.new(); g.mesh = st.commit(); g.material_override = gm; g.position = Vector3(0, 0, sz * L * 0.5); r.add_child(g)
+	var ang := rad_to_deg(atan2(R - H, W * 0.5)); var rl := Vector2(W * 0.5, R - H).length() + 0.7
+	for sx in [-1.0, 1.0]:
+		_box(r, Vector3(rl, 0.12, L + 1.0), Vector3(sx * (W * 0.25 + 0.14), (H + R) * 0.5 - 0.06, 0), roof, Vector3(0, 0, -sx * ang))
+	_sbox(r, Vector3(0, R - 1.2, 0), Vector3(W, 2.4, L), Obstacles.SHOT | Obstacles.SIGHT, Obstacles.WOOD)
+	for i in 5: _log(r, Vector3(-W * 0.5, H - 0.1, -L * 0.5 + 1.2 + i * 2.4), Vector3(W * 0.5, H - 0.1, -L * 0.5 + 1.2 + i * 2.4), 0.1, trim, 6)
+
+func _hay_mat() -> StandardMaterial3D:
+	if _mats.has("hay"): return _mats["hay"]
+	var n := FastNoiseLite.new(); n.frequency = 0.05; n.fractal_octaves = 4
+	var img := Image.create_empty(256, 256, false, Image.FORMAT_RGB8); var rr := RandomNumberGenerator.new(); rr.seed = 3
+	for y in 256:
+		for x in 256:
+			var v := 0.5 + 0.25 * n.get_noise_2d(x * 0.35, y * 4.0) + rr.randf_range(-0.08, 0.08)          # straw wound round the bale
+			img.set_pixel(x, y, Color(0.78 * v + 0.18, 0.66 * v + 0.14, 0.4 * v + 0.06))
+	img.generate_mipmaps()
+	var m := StandardMaterial3D.new(); m.albedo_texture = ImageTexture.create_from_image(img); m.roughness = 1.0; m.uv1_scale = Vector3(6, 2, 1)
+	_mats["hay"] = m; return m
+
+## A dozen round bales left in rows.
+func _hay(pos: Vector3) -> void:
+	var rr := RandomNumberGenerator.new(); rr.seed = hash(pos)
+	for i in 12:
+		var x: float = pos.x + (i % 4) * 17.0 - 25.0 + rr.randf_range(-3, 3); var z: float = pos.z + (i / 4) * 15.0 - 15.0 + rr.randf_range(-3, 3)
+		if world.tree_near(x, z, 3.0) or world.slope_at(x, z) > 0.03 or world.trail_at(x, z) > 0.1 or world.height_at(x, z) < 1.4: continue
+		var r := _root(Vector3(x, world.height_at(x, z), z), rr.randf_range(-0.4, 0.4))
+		var mi := MeshInstance3D.new(); var cm := CylinderMesh.new(); cm.top_radius = 0.75; cm.bottom_radius = 0.75; cm.height = 1.25; cm.radial_segments = 24
+		mi.mesh = cm; mi.material_override = _hay_mat(); mi.position = Vector3(0, 0.7, 0); mi.rotation_degrees = Vector3(0, 0, 90); r.add_child(mi)
+		_sbox(r, Vector3(0, 0.65, 0), Vector3(1.25, 1.4, 1.3), Obstacles.SOLID, Obstacles.WOOD, 0.0, "bale")
+
+## Cedar posts every 4 m with three strands of wire. The posts are solid; you duck through the wire.
+func _fence(a: Vector2, b: Vector2) -> void:
+	var rr := RandomNumberGenerator.new(); rr.seed = hash(a)
+	var bark := _m("bark_brown_02", 1.2, Color(0.75, 0.72, 0.68))
+	var wire := _flat(Color(0.3, 0.28, 0.26), 0.6, 0.5)
+	var post := CylinderMesh.new(); post.top_radius = 0.06; post.bottom_radius = 0.075; post.height = 1.75; post.radial_segments = 6; post.rings = 0
+	var strand := CylinderMesh.new(); strand.top_radius = 0.006; strand.bottom_radius = 0.006; strand.height = 1.0; strand.radial_segments = 3; strand.rings = 0; strand.cap_top = false; strand.cap_bottom = false
+	var n := int(a.distance_to(b) / 4.0)
+	var tops := []; var chunk := []
+	for i in n + 1:
+		var p := a.lerp(b, float(i) / n) + Vector2(rr.randf_range(-0.15, 0.15), rr.randf_range(-0.15, 0.15))
+		var h: float = world.height_at(p.x, p.y)
+		var ok: bool = world.in_bounds(p.x, p.y, 30.0) and h > 0.7 and world.trail_at(p.x, p.y) < 0.35 and not world.tree_near(p.x, p.y, 0.5)
+		tops.append(Vector3(p.x, h, p.y) if ok else null)
+	for i in tops.size():
+		if tops[i] != null: world.obs.add_cylinder(tops[i].x, tops[i].z, 0.08, tops[i].y - 0.6, tops[i].y + 1.2, Obstacles.WALK | Obstacles.SHOT, Obstacles.WOOD, "post")
+	# drawn in 60 m lengths so far ones are culled
+	for c0 in range(0, tops.size(), 15):
+		var posts: Array[Transform3D] = []; var wires: Array[Transform3D] = []
+		for i in range(c0, mini(c0 + 15, tops.size())):
+			if tops[i] == null: continue
+			var t: Vector3 = tops[i]
+			posts.append(Transform3D(Basis(Vector3(rr.randf_range(-1, 1), 0, rr.randf_range(-1, 1)).normalized(), rr.randf_range(0.0, 0.07)), t + Vector3(0, 0.33, 0)))
+			if i + 1 < tops.size() and tops[i + 1] != null:
+				for hh in [0.4, 0.75, 1.1]:
+					var p0: Vector3 = t + Vector3(0, hh, 0); var p1: Vector3 = tops[i + 1] + Vector3(0, hh, 0)
+					wires.append(Transform3D(Basis(Quaternion(Vector3.UP, (p1 - p0).normalized())).scaled_local(Vector3(1, p0.distance_to(p1), 1)), (p0 + p1) * 0.5))
+		for set_v in [[post, posts, bark, 260.0], [strand, wires, wire, 60.0]]:
+			if set_v[1].is_empty(): continue
+			var mm := MultiMesh.new(); mm.transform_format = MultiMesh.TRANSFORM_3D; mm.mesh = set_v[0]; mm.instance_count = set_v[1].size()
+			var org: Vector3 = set_v[1][0].origin
+			for k in set_v[1].size(): mm.set_instance_transform(k, Transform3D(set_v[1][k].basis, set_v[1][k].origin - org))
+			var mmi := MultiMeshInstance3D.new(); mmi.multimesh = mm; mmi.material_override = set_v[2]; mmi.position = org
+			mmi.visibility_range_end = set_v[3]
+			if set_v[0] == strand: mmi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+			add_child(mmi)
+
 ## Night lighting: windows and lanterns warm up as daylight goes, fires flicker.
 func update(dt: float, daylight: float) -> void:
 	_t += dt
+	for b in _blades: b.rotation.z += dt * 1.1
 	var night := 1.0 - daylight
 	for m in _glow: m.emission_energy_multiplier = lerpf(0.25, 3.2, night)
 	for l in _lamps: l.light_energy = night * 2.4; l.visible = night > 0.05
@@ -41,6 +192,7 @@ func update(dt: float, daylight: float) -> void:
 		_fire_lights[i].light_energy = (0.5 + night * 2.2) * (0.8 + 0.2 * sin(_t * 11.0 + i * 2.0) + 0.12 * sin(_t * 23.7 + i))
 
 # ------------------------------------------------------------ materials and parts
+var roofs := []
 func _m(tex: String, scale := 1.0, tint := Color.WHITE) -> StandardMaterial3D:
 	var key := "%s|%s|%s" % [tex, scale, tint]
 	if _mats.has(key): return _mats[key]
@@ -51,6 +203,7 @@ func _m(tex: String, scale := 1.0, tint := Color.WHITE) -> StandardMaterial3D:
 	m.roughness_texture = load(base + "rough.jpg"); m.roughness = 1.0
 	m.uv1_triplanar = true; m.uv1_scale = Vector3.ONE * scale
 	_mats[key] = m
+	if tex.begins_with("roof"): roofs.append([m, tint])          # snow lies on these
 	return m
 
 func _flat(c: Color, rough := 0.8, metal := 0.0) -> StandardMaterial3D:

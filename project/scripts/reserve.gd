@@ -121,25 +121,31 @@ static func creek_z(x: float) -> float:
 ## Signed distance (m) to the nearest water body: [distance (negative inside lakes/sea), blend width, kind]
 ## kind: 0 river, 1 creek, 2 lake, 3 sea
 static func water_dist(x: float, z: float, wob: float) -> Array:
-	var best := 99999.0; var w := 240.0; var kind := 0
+	var best: Array = [99999.0, 240.0, 0]
+	for e in waters(x, z, wob):
+		if e[0] < best[0]: best = e
+	return best
+
+## Every water body near (x, z), as water_dist describes one.
+static func waters(x: float, z: float, wob: float) -> Array:
+	var out := []
 	var from: float = cfg.river_from
-	if z > from: best = absf(x - river_x(z))
-	elif z > from - 400.0: best = Vector2(x - river_x(from), z - from).length()
+	if z > from: out.append([absf(x - river_x(z)), 240.0, 0])
+	elif z > from - 400.0: out.append([Vector2(x - river_x(from), z - from).length(), 240.0, 0])
 	if cfg.creek:
 		var x0 := river_x(250.0)
-		if x < x0 + 20.0:
-			var t := clampf((x0 - x) / (x0 + 1024.0), 0.0, 1.0)
-			var d := absf(z - creek_z(x)) - t * t * 34.0 + maxf(0.0, x - x0) * 2.0
-			if d < best * 0.8: best = d / 0.8; w = 190.0; kind = 1
+		var t := clampf((x0 - x) / (x0 + 1024.0), 0.0, 1.0)
+		var d := absf(z - creek_z(x)) - t * t * 34.0 + maxf(0.0, x - x0) * 2.0
+		out.append([d / 0.8, 190.0, 1])
 	for l in cfg.lakes:
 		var c := lake_center(l)
 		var q := Vector2((x - c.x) / l.rx, (z - c.y) / l.rz)
 		var d: float = (q.length() - 1.0 - wob * 0.22) * minf(l.rx, l.rz)
-		if d < best: best = d; w = 210.0; kind = 2
+		out.append([d, 210.0, 2])
 	if cfg.sea:
 		var ds := x - coast_x(z) - wob * 30.0
-		if ds < best: best = ds; w = 330.0; kind = 3
-	return [best, w, kind]
+		out.append([ds, 330.0, 3])
+	return out
 
 # ------------------------------------------------------------ trails
 static func _spline(pts: Array, step := 2.0) -> PackedVector2Array:

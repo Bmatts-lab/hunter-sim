@@ -1,4 +1,4 @@
-HUNTER SIM v0.10.2 - early access
+HUNTER SIM v0.13.0 - early access
 ================================
 (Version shown bottom-right of the main menu. Changes per version: CHANGELOG.md)
 
@@ -69,6 +69,8 @@ Finding animals
   - Listen: elk bugle, toms gobble, and the game tells you which direction a call came from.
   - Keep the wind in your face. If an animal bolts, a message tells you whether it smelled, saw or heard you.
   - When "[E] Read tracks" appears, press E. The trail ahead lights up orange - follow it.
+  - Rain and snow come and go. In rain your scent and footsteps carry less far and animals see less; cold showers
+    fall as snow. "Rain and snow" in Settings turns new showers off (in multiplayer the host decides).
   - The Scout device has a live map, a track scanner, wind and weather, and your stats.
 
 Multiplayer (co-op, up to 8 hunters)

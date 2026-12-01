@@ -28,6 +28,7 @@ var rng := RandomNumberGenerator.new()
 var structures: Structures
 var _sky_t := 0.0
 var _weather_t := 0.0
+var weather: Weather
 
 # [scene, visibility range (m), casts shadow, has impostor LOD]
 var mesh_defs := [
@@ -51,7 +52,13 @@ var mesh_defs := [
 	["moss_01", 1.0, false, false],        # 17 (unused)
 	["moss_01", 1.0, false, false],        # 18 (unused)
 	["pack_05", 120.0, false, false],      # 19 roots / debris
+	# made in code (ProcPlants)
+	["cottonwood_a", 900.0, true, true],   # 20
+	["cottonwood_b", 800.0, true, true],   # 21
+	["sagebrush", 150.0, false, true],     # 22
+	["cattail", 130.0, false, true],       # 23
 ]
+const PROC_FROM := 20
 
 func build(q: String = "medium") -> void:
 	quality = q
@@ -75,6 +82,7 @@ func build(q: String = "medium") -> void:
 	await get_tree().process_frame
 	_scatter()
 	structures.build_towers()
+	if Reserve.id == "prairie": structures.build_ranch()
 	_scatter_props()
 	progress.emit("Growing the grass")
 	await get_tree().process_frame
@@ -149,6 +157,7 @@ func sun_vector() -> Vector3:
 	return Vector3(cos(ang) * 0.9, sin(ang), 0.35).normalized()
 
 func weather_text() -> String:
+	if weather != null and weather.text() != "": return weather.text()
 	return "Clear" if cover < 0.25 else ("Fair" if cover < 0.45 else ("Partly cloudy" if cover < 0.65 else ("Mostly cloudy" if cover < 0.82 else "Overcast")))
 
 func update_sun(dt := 0.0, wind = null) -> void:
@@ -165,22 +174,33 @@ func update_sun(dt := 0.0, wind = null) -> void:
 		sun.shadow_enabled = true
 	else:
 		sun.look_at_from_position(Vector3.ZERO, -moon, Vector3.UP)
-		sun.light_energy = 0.17 * lerpf(1.0, 0.35, overcast)
+		sun.light_energy = (1.15 if Reserve.night_only() else 0.24) * lerpf(1.0, 0.45, overcast)          # the night map hunts by a bright moon
 		sun.light_color = Color(0.6, 0.7, 1.0)
-	env.ambient_light_energy = lerpf(0.5, 1.0, daylight)        # the sky shader itself darkens at night
+	if Reserve.night_only():        # moonlight fills the shadows: you can make out the ground and an animal nearby without thermal
+		env.ambient_light_color = Color(0.36, 0.43, 0.6); env.ambient_light_sky_contribution = lerpf(0.3, 1.0, daylight)
+	env.ambient_light_energy = lerpf((0.6 if compat else 0.32) if Reserve.night_only() else 0.9, 1.0, daylight)        # the sky shader itself darkens at night
+	if compat and not Reserve.night_only():          # OpenGL gets little light from the sky: fill the shadows with a plain sky colour
+		env.ambient_light_sky_contribution = 0.35; env.ambient_light_color = Color(0.85, 0.95, 1.1) * lerpf(0.1, 1.0, daylight)
 	# weather: cloud cover wanders slowly, clouds drift on the wind
 	_weather_t -= dt
 	if _weather_t < 0.0:
 		_weather_t = 240.0
 		cover_target = clampf(float(Reserve.cfg.air.clouds) + rng.randf_range(-0.38, 0.38), 0.03, 0.95)
-	cover = move_toward(cover, cover_target, dt * 0.0012)
+		if weather != null: weather.roll()
+	var storm := 0.0
+	if weather != null:
+		weather.update(dt, wind); storm = weather.amount
+		if weather.target > 0.0: cover_target = maxf(cover_target, 0.9)
+	cover = move_toward(cover, cover_target, dt * (0.004 if weather != null and weather.target > 0.0 else 0.0012))
+	sun.shadow_opacity = 1.0 - storm * 0.65
+	sun.light_energy *= 1.0 - storm * (0.6 if daylight > 0.1 else 0.3)
 	if wind != null: cloud_off += Vector2(wind.dir.x, wind.dir.z) * wind.speed * dt * 0.00018
 	_sky_t -= dt
 	if _sky_t <= 0.0:
 		_sky_t = 0.25
 		sky_mat.set_shader_parameter("sun_dir", dir)
 		sky_mat.set_shader_parameter("moon_dir", moon)
-		sky_mat.set_shader_parameter("cover", cover)
+		sky_mat.set_shader_parameter("cover", cover); sky_mat.set_shader_parameter("storm", storm); sky_mat.set_shader_parameter("storm_lum", 0.75 if compat else 0.46)
 		sky_mat.set_shader_parameter("cloud_off", cloud_off)
 	var air: Dictionary = Reserve.cfg.air
 	var fogk: float = air.fog
@@ -188,8 +208,10 @@ func update_sun(dt := 0.0, wind = null) -> void:
 	env.fog_density = (0.0005 + 0.0006 * overcast + 0.0012 * mist) * fogk
 	if compat: env.fog_density = (COMPAT_LOOK.fog + 0.0005 * overcast + 0.0009 * mist + 0.0002 * golden) * fogk
 	env.volumetric_fog_density = (0.0012 + 0.0045 * mist + 0.001 * overcast + golden * 0.0015) * fogk
+	var murk := storm * (2.2 if weather != null and weather.snow else 1.0)
+	env.fog_density += murk * 0.0011; env.volumetric_fog_density += murk * 0.0012
 	var haze: Color = air.haze
-	env.fog_light_color = haze.lerp(Color(0.95, 0.68, 0.48), golden * 0.55).lerp(Color(0.6, 0.63, 0.67), overcast * 0.5) * lerpf(0.035, 1.0, daylight)
+	env.fog_light_color = haze.lerp(Color(0.95, 0.68, 0.48), golden * 0.55).lerp(Color(0.6, 0.63, 0.67), overcast * 0.5).lerp(Color(0.66, 0.69, 0.72), storm * 0.6) * lerpf(0.035, 0.72 if compat else 1.0, daylight)
 	if thermal:                     # heat, not light: the same flat picture by day or night
 		env.ambient_light_energy = 1.0; sun.light_energy = 0.0; sun.shadow_enabled = false
 
@@ -220,7 +242,15 @@ func _build_terrain() -> void:
 	var ctl := Game.load_raw_f32(dir + "control.bin")
 	var col := Game.load_image(dir + "color.png")
 	terrain.data.import_images([h, ctl, col], Vector3(-HALF, 0, -HALF), 0.0, 1.0)
-	_t3d_heights = true
+	var mat := terrain.material
+	mat.shader_override = load("res://scripts/terrain.gdshader"); mat.shader_override_enabled = true
+	var gc: Dictionary = Reserve.cfg.grass
+	mat.set_shader_param("hs_grass_base", gc.base); mat.set_shader_param("hs_grass_tip", gc.tip)
+	mat.set_shader_param("hs_grass_dry", gc.dry); mat.set_shader_param("hs_dry_amount", gc.dry_amount)
+	_grass_img = Game.load_image(dir + "grass.png"); _grass_img.generate_mipmaps()
+	_grass_tex = ImageTexture.create_from_image(_grass_img)
+	mat.set_shader_param("hs_grass_map", _grass_tex)
+	mat.set_shader_param("hs_grass_radius", {"low": 30.0, "medium": 48.0, "high": 60.0}[quality])
 	_build_mesh_assets()
 	await get_tree().process_frame
 
@@ -230,13 +260,13 @@ func _build_mesh_assets() -> void:
 		var d: Array = mesh_defs[i]
 		var ma := Terrain3DMeshAsset.new()
 		ma.name = d[0]
-		var path := "res://assets/foliage/%s%s.tscn" % [d[0], "_lod" if d[3] else ""]
-		ma.scene_file = load(path)
+		ma.scene_file = ProcPlants.scene(d[0]) if i >= PROC_FROM else load("res://assets/foliage/%s%s.tscn" % [d[0], "_lod" if d[3] else ""])
 		ma.height_offset = 0.0
+		if d[3] and i < PROC_FROM: _fix_impostor(ma.scene_file)
 		if d[3]:
 			ma.last_lod = 1
 			ma.last_shadow_lod = 0          # only the full-detail mesh casts shadows
-			ma.lod0_range = 110.0 if quality != "low" else 75.0
+			ma.lod0_range = (110.0 if quality != "low" else 75.0) if d[1] > 200.0 else 35.0
 			ma.lod1_range = d[1] * dist_mul
 		else:
 			ma.last_lod = 0
@@ -244,15 +274,25 @@ func _build_mesh_assets() -> void:
 		if not d[2]: ma.cast_shadows = RenderingServer.SHADOW_CASTING_SETTING_OFF
 		terrain.assets.set_mesh_asset(i, ma)
 
+var _kept := []                 # keeps the re-lit impostor meshes loaded
+func _fix_impostor(ps: PackedScene) -> void:
+	var n := ps.instantiate()
+	var lod: MeshInstance3D = n.get_node_or_null("LOD1")
+	if lod != null:
+		var old = lod.mesh.surface_get_material(0)
+		if old is StandardMaterial3D:
+			var sm := ShaderMaterial.new(); sm.shader = load("res://scripts/impostor.gdshader")
+			sm.set_shader_parameter("tex", old.albedo_texture); sm.set_shader_parameter("tint", old.albedo_color)
+			lod.mesh.surface_set_material(0, sm)
+		_kept.append(lod.mesh)
+	n.free()
+
 var _hdata := PackedFloat32Array()
 func _load_heights() -> void:
 	_hdata = FileAccess.get_file_as_bytes(Reserve.dir() + "height.bin").to_float32_array()
 
-var _t3d_heights := false    # true once the terrain is built: ask Terrain3D, whose answer matches the drawn triangles
+## Height of the ground as drawn. (Not terrain.data.get_height: that returns the nearest vertex, in 1 m stair steps.)
 func height_at(x: float, z: float) -> float:
-	if _t3d_heights:
-		var th: float = terrain.data.get_height(Vector3(x, 0.0, z))
-		if not is_nan(th): return th
 	if _hdata.is_empty(): return 0.0
 	var fx := clampf(x + HALF, 0.0, SIZE - 1.001); var fz := clampf(z + HALF, 0.0, SIZE - 1.001)
 	var i := int(fx); var j := int(fz); var tx := fx - i; var tz := fz - j
@@ -298,12 +338,15 @@ func deep_water(x: float, z: float) -> bool:
 
 # ---------------------------------------------------------------- grass
 var grass: GrassField
+var _grass_img: Image
+var _grass_tex: ImageTexture
 func _build_grass() -> void:
 	var hi := Image.create_from_data(SIZE, SIZE, false, Image.FORMAT_RF, _hdata.to_byte_array())
-	var gi := Game.load_image(Reserve.dir() + "grass.png"); gi.generate_mipmaps()
 	grass = GrassField.new()
 	add_child(grass)
-	grass.setup(SIZE, ImageTexture.create_from_image(hi), ImageTexture.create_from_image(gi), quality)
+	var ht := ImageTexture.create_from_image(hi)
+	grass.setup(SIZE, ht, _grass_tex, quality)
+	weather = Weather.new(); add_child(weather); weather.setup(self, ht, quality)
 
 # ---------------------------------------------------------------- water
 var water_mat: ShaderMaterial
@@ -355,6 +398,8 @@ func _scatter_props() -> void:
 			if d > 0.35 and r < 0.022 and h > 2.0:
 				if r < 0.014: logs.append(Transform3D(yaw.scaled(Vector3.ONE * rng.randf_range(1.4, 2.6)), Vector3(px, h - 0.05, pz)))
 				else: logs2.append(Transform3D(yaw.scaled(Vector3.ONE * rng.randf_range(0.8, 1.25)), Vector3(px, h + 0.18, pz)))
+			elif not Reserve.cfg.sea and Reserve.id != "prairie" and h > 0.3 and h < 1.3 and r > 0.75:          # logs washed up round the lakes and river bars
+				drift.append(Transform3D(yaw.scaled(Vector3.ONE * rng.randf_range(0.6, 1.0)), Vector3(px, h + 0.1, pz)))
 			elif Reserve.cfg.sea and h > 0.5 and h < 2.4 and px < Reserve.coast_x(pz) + 70.0 and r < 0.5:
 				drift.append(Transform3D(yaw.scaled(Vector3.ONE * rng.randf_range(0.7, 1.2)), Vector3(px, h + 0.12, pz)))
 		z += step
@@ -379,6 +424,7 @@ func _xf(x: float, z: float, s: float, sink := 0.15, tilt := 0.04, base_r := 0.0
 
 func _scatter() -> void:
 	var spacing: float = {"low": 11.0, "medium": 8.5, "high": 7.0}[quality]
+	var prairie := Reserve.id == "prairie"
 	var lists := {}
 	for i in mesh_defs.size(): lists[i] = [] as Array[Transform3D]
 	var t0 := Time.get_ticks_msec()
@@ -391,12 +437,15 @@ func _scatter() -> void:
 			var pz: float = z + rng.randf_range(-0.45, 0.45) * spacing
 			var d := density_at(px, pz)
 			var h := height_at(px, pz)
-			var on_trail := trail_at(px, pz) > 0.6
-			if h > 1.5 and not on_trail and rng.randf() < d * 0.95:
+			var on_trail := trail_at(px, pz) > 0.6 or slope_at(px, pz) > 0.3          # (nothing takes root on a cliff either)
+			if h > 1.5 and not on_trail and _open_view(px, pz, 42.0): pass
+			elif h > 1.5 and not on_trail and rng.randf() < d * (0.75 if prairie else 0.95):
 				var r := rng.randf()
 				var id := 0
 				var s := 1.0
-				if r < 0.48: id = 0; s = rng.randf_range(0.8, 1.35)
+				if prairie:
+					id = 20 if r < 0.42 else (21 if r < 0.8 else (22 if r < 0.93 else 6)); s = rng.randf_range(0.8, 1.25)
+				elif r < 0.48: id = 0; s = rng.randf_range(0.8, 1.35)
 				elif r < 0.66: id = 1; s = rng.randf_range(0.9, 1.5)
 				elif r < 0.80: id = 2; s = rng.randf_range(0.9, 1.5)
 				elif r < 0.88: id = 3; s = rng.randf_range(0.8, 1.3)
@@ -404,12 +453,13 @@ func _scatter() -> void:
 				elif r < 0.97: id = 5; s = rng.randf_range(0.8, 1.6)
 				elif r < 0.985: id = 6; s = rng.randf_range(0.9, 1.3)
 				else: id = 7; s = rng.randf_range(0.9, 1.3)
-				lists[id].append(_xf(px, pz, s, 0.3, 0.03, 0.75))
-				if id != 5: _add_tree(px, pz, 0.45 * s)
+				lists[id].append(_xf(px, pz, s, 0.3, 0.03, 1.1 if id == 0 else 0.8))
+				if id == 22: pass                                  # sagebrush: you push through it
+				elif id != 5: _add_tree(px, pz, 0.45 * s)
 				else: obs.add_cylinder(px, pz, 0.12 * s, h - 1.0, h + 2.6 * s, TRUNK, Obstacles.WOOD, "sapling")
 			# lone trees in meadows
 			elif h > 1.5 and not on_trail and d < 0.1 and rng.randf() < 0.015:
-				lists[0].append(_xf(px, pz, rng.randf_range(1.0, 1.4), 0.3, 0.02, 0.75)); _add_tree(px, pz, 0.5)
+				lists[20 if prairie else 0].append(_xf(px, pz, rng.randf_range(1.0, 1.4), 0.3, 0.02, 0.75)); _add_tree(px, pz, 0.5)
 			x += spacing
 		z += spacing
 	# --- understory, rocks, grass
@@ -425,9 +475,12 @@ func _scatter() -> void:
 				var d := density_at(px, pz)
 				var sl := slope_at(px, pz)
 				var r := rng.randf()
-				if sl > 0.25 and r < 0.04 + sl * 0.25:
+				if prairie and d < 0.3 and h > 1.2 and r > 0.9 and (_sage(px, pz) > 0.12 and r < 0.9 + 0.09 * _sage(px, pz) * 4.0):
+					lists[22].append(_xf(px, pz, rng.randf_range(0.6, 1.25), 0.04, 0.1, 0.3))
+				elif sl > 0.42: pass
+				elif sl > 0.25 and r < 0.04 + sl * 0.25 and not _open_view(px, pz, 14.0):
 					var rid: int = [11, 12, 13, 14][rng.randi() % 4]
-					var rxf := _xf(px, pz, rng.randf_range(0.6, 1.6), 0.35, 0.6, 0.9)
+					var rxf := _xf(px, pz, rng.randf_range(0.6, 1.6), 0.35, 0.6, 1.15)
 					lists[rid].append(rxf)
 					_add_rock(rid, rxf, h)
 				elif d > 0.3 and r < 0.18 * d:
@@ -441,12 +494,58 @@ func _scatter() -> void:
 					if did == 15: _add_stump(dxf)       # 19 is a low tangle of roots and twigs: you push through it
 			x += us
 		z += us
+	_scatter_shores(lists)
 	var total := 0
 	for id in lists:
 		if lists[id].size():
 			terrain.instancer.add_transforms(id, lists[id])
 			total += lists[id].size()
 	print("Scattered %d instances in %d ms" % [total, Time.get_ticks_msec() - t0])
+
+## Named lookouts keep their view: no trees (or, closer in, boulders) within r.
+func _open_view(x: float, z: float, r: float) -> bool:
+	for p in Reserve.places():
+		if "Lookout" in p[0] and Vector2(x - p[1], z - p[2]).length_squared() < r * r: return true
+	return false
+
+var _sage_n: FastNoiseLite
+func _sage(x: float, z: float) -> float:
+	if _sage_n == null: _sage_n = FastNoiseLite.new(); _sage_n.seed = 77; _sage_n.frequency = 0.011
+	return _sage_n.get_noise_2d(x, z)
+
+## Cattails in the shallows of lakes and ponds, in clumps with open water between; a few boulders along the edge.
+func _scatter_shores(lists: Dictionary) -> void:
+	var n := FastNoiseLite.new(); n.seed = 31; n.frequency = 0.028
+	for l in Reserve.lakes():
+		var c := Reserve.lake_center(l)
+		var ext := Vector2(l.rx, l.rz) * 1.45
+		var step := 1.5 if quality != "low" else 2.1
+		var z := -ext.y
+		while z < ext.y:
+			var x := -ext.x
+			while x < ext.x:
+				var px: float = c.x + x + rng.randf_range(-0.7, 0.7); var pz: float = c.y + z + rng.randf_range(-0.7, 0.7)
+				x += step
+				if not in_bounds(px, pz): continue
+				var h := height_at(px, pz)
+				if h < -0.55 or h > 0.22 or trail_at(px, pz) > 0.2: continue
+				if n.get_noise_2d(px, pz) < 0.08 or rng.randf() > 0.6: continue
+				var b := Basis(Vector3.UP, rng.randf() * TAU).scaled(Vector3.ONE * rng.randf_range(0.75, 1.2))
+				lists[23].append(Transform3D(b, Vector3(px, h - 0.05, pz)))
+			z += step
+		# boulders at the waterline
+		for k in int((l.rx + l.rz) * 0.12):
+			var a := rng.randf() * TAU
+			for rr in range(40, 150, 3):
+				var q := Vector2(c.x + cos(a) * l.rx * rr * 0.01, c.y + sin(a) * l.rz * rr * 0.01)
+				if not in_bounds(q.x, q.y): break
+				var h := height_at(q.x, q.y)
+				if h < 0.1 or h > 0.9: continue
+				if trail_at(q.x, q.y) < 0.2 and not tree_near(q.x, q.y, 3.0):
+					var rid: int = [11, 12, 13][rng.randi() % 3]
+					var xf := _xf(q.x, q.y, rng.randf_range(0.35, 0.9), 0.2, 0.5, 0.5)
+					lists[rid].append(xf); _add_rock(rid, xf, h)
+				break
 
 # ---------------------------------------------------------------- solid things (see obstacles.gd)
 var obs := Obstacles.new()
@@ -535,7 +634,7 @@ func set_thermal(on: bool) -> void:
 		env.ambient_light_source = _saved_env.amb; env.ambient_light_color = _saved_env.ambc
 		env.fog_enabled = _saved_env.fog; env.volumetric_fog_enabled = _saved_env.vfog; sun.shadow_enabled = _saved_env.sun_shadow
 	update_sun(0.0)
-const COMPAT_LOOK := {"brightness": 0.9, "saturation": 1.12, "fog": 0.0003}
+const COMPAT_LOOK := {"brightness": 0.9, "saturation": 1.12, "fog": 0.0002}
 var prof := {}                  # accumulated query times (us) for the test's performance report
 func collide_trees(pos: Vector3, radius: float, top_feet := -INF) -> Vector3:
 	var t0 := Time.get_ticks_usec()
@@ -561,7 +660,7 @@ func segment_tree_hit(a: Vector3, b: Vector3) -> float:
 func find_spawn(cx: float, cz: float, radius: float, want_open := false, clear := 1.2) -> Vector3:
 	for i in 400:
 		var x := cx + rng.randf_range(-radius, radius); var z := cz + rng.randf_range(-radius, radius)
-		if not in_bounds(x, z, 80) or height_at(x, z) < 1.5 or slope_at(x, z) > 0.3 or x < Reserve.coast_x(z) + 25.0: continue
+		if not in_bounds(x, z, 80) or height_at(x, z) < 1.5 or slope_at(x, z) > (0.12 if i < 300 else 0.3) or x < Reserve.coast_x(z) + 25.0: continue
 		if want_open and density_at(x, z) > 0.35: continue
 		if tree_near(x, z, clear): continue
 		return Vector3(x, height_at(x, z), z)

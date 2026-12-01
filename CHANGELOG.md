@@ -2,6 +2,34 @@
 
 Versions follow MAJOR.MINOR.PATCH: PATCH = bug fixes, MINOR = new features/content, MAJOR = 1.0 public release / breaking changes (saves).
 
+## 0.13.0 — 2026-11-30
+Everything from 0.12.0 and 0.11.0 below, plus:
+- **Your own hands.** Gloved hands and jacket sleeves hold every gun, bow, call, the binoculars, scent spray and the Scout. The fingers close on whatever they hold.
+- **Hands that work.** You work the bolt, pump and lever after each shot and reload by hand: cartridges through the port or gate, shells into the tube, a new AR magazine and a tug on the charging handle, the revolver's cylinder swung out, powder, ball and ramrod in the muzzleloader, the crossbow cocked, the next arrow drawn from the quiver. Reload times are unchanged.
+- **Guns stood upright.** The Remington-pattern rifles and the lever gun leaned to one side, and the rifles' bolt stood open with a cartridge floating beside it. The shotgun's forend now slides. A bolt lies on the crossbow when it is loaded.
+- Guns come up when you take them in hand and trail slightly behind a quick turn.
+- **Rain and snow.** Showers build under thick cloud and move on after a few minutes. Cold ones fall as snow that settles on the ground, grass, trees and roofs and melts slowly. Rain darkens the ground, splashes and can be heard. Animals see, hear and smell you less well in it, and wet ground is quieter to walk on. Everyone in a multiplayer hunt has the same weather. "Rain and snow" in Settings turns it off.
+
+## 0.12.0 — 2026-11-30 (test build, not released)
+Everything from 0.11.0 below, plus:
+- **Lakes, rivers and the sea show in "Older PCs (OpenGL)" mode.** They were invisible there (it looked like bare gravel). Shadows in that mode are no longer pitch black, and distant hills are less washed out.
+- **Coyote Creek looks like ranch country.** Cottonwoods and sagebrush instead of mountain conifers, barbed-wire fences, a working windmill and stock tank, a barn you can walk into, and round hay bales. The moon is bright enough to see the ground and nearby animals without thermal.
+- **No more invisible edge to the grass.** The ground beyond the drawn grass takes the grass's colour, and grass thins out without dark dots. Grass sits properly on slopes.
+- **Real rock on cliffs.** Steep ground is bare rock that no longer smears down the slope.
+- **Land without sudden walls.** Where two lakes or rivers met, the ground could jump straight up by as much as 47 m, in blocky steps. The land on all four maps has been rebuilt without them, so some spots look different.
+- **Shores.** Cattails in the shallows of lakes and ponds, boulders along the waterline, and washed-up logs on lakes and river bars.
+- **Viewpoints.** Trees no longer block the named lookouts.
+- **Distant trees** no longer have one light half and one dark half, and trees and boulders don't hang off cliffs.
+
+## 0.11.0 — 2026-11-30 (test build, not released)
+- **Everything sits on the ground on hills.** The game was reading the ground height in 1-metre steps, so on steep slopes animals, objects and hunters could stand up to about 60 cm too high and move in little jerks. Slopes are smooth now.
+- **Real running.** Coyotes, foxes and raccoons trot and gallop properly instead of playing their walk fast. Bobcats break into their run sooner.
+- **Real deaths.** Predators and turkeys buckle, roll over and go limp instead of tipping over stiff. All carcasses lie along the slope.
+- **Feet on the hill.** Nearby four-legged animals plant each foot on the actual ground, and the body leans less. Calm animals keep off ground steeper than about 40 degrees.
+- **They look before they run.** Animals lift their heads and turn to face you when they notice something.
+- **Better coats.** Light catches the edges of fur, and the black bear is no longer a solid black shape.
+- Coyotes stand square and breathe when still instead of holding a half step.
+
 ## 0.10.2 — 2026-11-27
 - **Saved cash is rescaled once for the new economy.** Cash saved under the old, higher pay is divided by 3 the first time you start 0.10.2, so the new guns and gear have to be earned. Everything you own is kept, and a message on the main menu shows the before and after.
 

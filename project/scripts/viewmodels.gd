@@ -266,7 +266,118 @@ static func _gun(n: String) -> Node3D:
 		m.position = Vector3(0, -notch.y, -SIGHT_AHEAD[n])
 	else:
 		m.position = Vector3(0, -SIGHT_H[n], -SIGHT_AHEAD[n])
-	r.add_child(m); return r
+	if LEVEL.has(n):         # models that were built leaning over: stood upright about the scope
+		var rot := Basis.from_euler(LEVEL[n][0] * (PI / 180.0)); var sc: Vector3 = LEVEL[n][1]
+		m.transform = Transform3D(rot, Vector3(0, 0, sc.z) - rot * sc) * m.transform
+	r.add_child(m)
+	match n:
+		"r700":
+			# the model's bolt stands open with a case in the air: closed here, and free to move
+			var body: MeshInstance3D = m.find_child("Object_2", true, false)
+			var bolt := split(r, body, "bolt", func(b: AABB): return b.position.z > -0.36 and b.end.z < -0.115 and b.position.y > -0.07 and b.size.z > 0.016 and b.size.z < 0.19)
+			var rounds: MeshInstance3D = m.find_child("Object_3", true, false)
+			var flying := split(r, rounds, "case", func(b: AABB): return b.position.x > 0.025)
+			if flying: flying.visible = false
+			if bolt: bolt_rest(r, bolt)
+		"ar15":
+			part(r, "mag", m.find_child("magazine_ar 15 2_0", true, false)); part(r, "carrier", m.find_child("bolt carrier_ar15 1_0", true, false))
+			part(r, "handle", m.find_child("ar15_005_ar15 1_0", true, false))
+		"lever":
+			part(r, "lever", m.find_child("lever_low_lambert4_0", true, false)); part(r, "hammer", m.find_child("hammer_low_lambert4_0", true, false))
+		"muzzle":
+			part(r, "rod", m.find_child("PlainsRifle_RammindRod_PlainsRifle_0", true, false)); part(r, "hammer", m.find_child("PlainsRifle_Hammer_PlainsRifle_0", true, false))
+		"xbow":
+			var arrow := Node3D.new(); r.add_child(arrow); arrow.set_meta("arrow", true)
+			cyl(arrow, 0.0035, 0.0035, 0.4, Vector3(0, 0, 0), mat(Color(0.07, 0.07, 0.07), 0.4, 0.2), "z", 8)
+			cyl(arrow, 0.0005, 0.011, 0.04, Vector3(0, 0, -0.22), mat(Color(0.6, 0.62, 0.65), 0.25, 1.0), "z", 3)
+			for k in 3: box(arrow, Vector3(0.0008, 0.018, 0.05), Vector3(0, 0, 0.16), mat(Color(0.95, 0.5, 0.1) if k == 0 else Color(0.95, 0.95, 0.9), 0.7), Vector3(0, 0, k * 120.0))
+			for mi in arrow.find_children("*", "MeshInstance3D", true, false): mi.set_meta("prop", true)
+			arrow.position = Vector3(0, -0.047, -0.62); r.set_meta("bolt_arrow", arrow)
+	return r
+
+## Degrees to stand a leaning model upright, and the scope's middle it is turned about (moved onto the sight line).
+const LEVEL := {"lever": [Vector3(0, 0, -31.0), Vector3(-0.045, 0, -0.33)], "r700": [Vector3(5.3, 1.3, -12.3), Vector3(-0.0135, 0.005, -0.36)]}
+
+# ------------------------------------------------------------ parts that move (bolts, pumps, levers, magazines)
+## Registers a node as a moving part: set_part() then moves it in the model's own space.
+static func part(root: Node3D, name: String, node: Node3D) -> void:
+	if node == null: return
+	var parts: Dictionary = root.get_meta("parts", {})
+	var rel := _chain(node.get_parent(), root)
+	parts[name] = [node, rel, node.transform, rel.affine_inverse()]
+	root.set_meta("parts", parts)
+
+static func set_part(root: Node3D, name: String, x: Transform3D) -> void:
+	var parts: Dictionary = root.get_meta("parts", {})
+	if not parts.has(name): return
+	var p: Array = parts[name]
+	(p[0] as Node3D).transform = p[3] * x * p[1] * p[2]
+
+## Re-bases a part on where it has just been moved to.
+static func rebase_part(root: Node3D, name: String) -> void:
+	var p: Array = root.get_meta("parts")[name]
+	p[2] = (p[0] as Node3D).transform
+
+static var _split_cache := {}
+## Cuts the connected pieces of a mesh whose box (in the model's space) passes `pick` into a part of their own.
+static func split(root: Node3D, mi: MeshInstance3D, name: String, pick: Callable) -> MeshInstance3D:
+	if mi == null: return null
+	var key := mi.mesh.resource_path + "|" + mi.name + "|" + name
+	if not _split_cache.has(key):
+		var a := mi.mesh.surface_get_arrays(0); var v: PackedVector3Array = a[0]; var ix: PackedInt32Array = a[Mesh.ARRAY_INDEX]
+		var x := _chain(mi, root)
+		var q := 30000.0 / mi.mesh.get_aabb().get_longest_axis_size()
+		var seen := {}; var par := PackedInt32Array(); par.resize(v.size())
+		for i in v.size():
+			var h := Vector3i((v[i] * q).round()); par[i] = seen.get(h, i); seen[h] = par[i]
+		for t in range(0, ix.size(), 3):
+			var r0 := _root_of(par, ix[t])
+			for k in [1, 2]:
+				var r1 := _root_of(par, ix[t + k])
+				if r1 != r0: par[r1] = r0
+		var boxes := {}
+		for i in v.size():
+			var r := _root_of(par, i); var p := x * v[i]
+			boxes[r] = (boxes[r] as AABB).expand(p) if boxes.has(r) else AABB(p, Vector3.ZERO)
+		var take := {}
+		for r in boxes: take[r] = pick.call(boxes[r])
+		var yes := PackedInt32Array(); var no := PackedInt32Array()
+		for t in range(0, ix.size(), 3):
+			var dst := yes if take[_root_of(par, ix[t])] else no
+			dst.append(ix[t]); dst.append(ix[t + 1]); dst.append(ix[t + 2])
+			if take[_root_of(par, ix[t])]: yes = dst
+			else: no = dst
+		var out := []
+		for list in [yes, no]:
+			var mesh := ArrayMesh.new()
+			if list.size():
+				var b := a.duplicate(); b[Mesh.ARRAY_INDEX] = list
+				var st := SurfaceTool.new(); st.create_from_arrays(b, Mesh.PRIMITIVE_TRIANGLES)       # drop the vertices it doesn't use
+				st.deindex(); st.index(); mesh = st.commit()
+				mesh.surface_set_material(0, mi.mesh.surface_get_material(0))
+			out.append(mesh)
+		_split_cache[key] = out
+	var got: Array = _split_cache[key]
+	if got[0].get_surface_count() == 0: return null
+	var n := MeshInstance3D.new(); n.name = name; n.mesh = got[0]; n.material_override = mi.material_override
+	if mi.get_surface_override_material(0): n.set_surface_override_material(0, mi.get_surface_override_material(0))
+	mi.mesh = got[1]
+	mi.get_parent().add_child(n); n.transform = mi.transform
+	part(root, name, n)
+	return n
+
+static func _root_of(par: PackedInt32Array, i: int) -> int:
+	while par[i] != i: i = par[i]
+	return i
+
+## Turned about a line along the barrel (x, y), then slid along it: a rotary bolt.
+static func bolt_x(axis: Vector2, deg: float, back: float) -> Transform3D:
+	var c := Vector3(axis.x, axis.y, 0); var b := Basis(Vector3(0, 0, 1), deg_to_rad(deg))
+	return Transform3D(b, c - b * c + Vector3(0, 0, back))
+
+const R700_AXIS := Vector2(0.005, -0.0445)
+static func bolt_rest(root: Node3D, bolt: MeshInstance3D) -> void:
+	set_part(root, "bolt", bolt_x(R700_AXIS, -80.0, -0.066)); rebase_part(root, "bolt")
 
 ## Recolours a gun (variants that share a model: a lighter or browner stock).
 static func tint(root: Node3D, c: Color) -> void:
@@ -283,13 +394,19 @@ static func _has(n: String) -> bool:
 static func _shotgun_real() -> Node3D:
 	var r := Node3D.new(); var m: Node3D = load(SK + "shotgun.glb").instantiate()
 	m.rotation_degrees.y = 90.0; m.position = Vector3(0, -0.136, -0.2)
-	r.add_child(m); return r
+	r.add_child(m)
+	split(r, m.find_child("Remington870_Material_0", true, false), "pump", func(b: AABB):
+		return (b.position.z < -0.5 and b.end.z > -0.4 and b.end.z < -0.3 and b.size.x > 0.04) or (b.size.z > 0.3 and b.size.z < 0.33 and b.size.x < 0.012))
+	return r
 
 ## .357 revolver: 2 units long with the muzzle at -X. Scaled to a 24 cm gun, sights on y = 0.
 static func _revolver_real() -> Node3D:
 	var r := Node3D.new(); var m: Node3D = load(SK + "revolver.glb").instantiate()
 	m.scale = Vector3.ONE * 0.12; m.rotation_degrees.y = -90.0; m.position = Vector3(0, -0.047, -0.03)
-	r.add_child(m); return r
+	r.add_child(m)
+	split(r, m.find_child("defaultMaterial", true, false), "cylinder", func(b: AABB):        # the cylinder with its crane and ejector rod
+		return b.position.z > -0.112 and b.end.z < 0.004 and b.position.y > -0.056 and b.end.y < -0.01 and b.size.x < 0.041 and (b.size.x > 0.03 or b.position.z < -0.05 or b.size.z < 0.004))
+	return r
 
 static func _chain(node: Node, top: Node) -> Transform3D:
 	var t := Transform3D.IDENTITY

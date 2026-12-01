@@ -39,7 +39,7 @@ const SPECIES := {
 		"weight_m": [280.0, 430.0], "weight_f": [200.0, 275.0], "scale": [0.88, 1.15], "zone": 1.5, "offset_z": 0.0, "eye_h": 1.85, "tint": Color(1.0, 0.94, 0.82),
 		"walk": 1.4, "trot": 5.0, "run": 13.0, "sight": 165.0, "hearing": 1.0, "smell": 150.0, "group": 10.0, "male_ratio": 0.3, "print": 1.55},
 	"bear": {"key": "bear", "base": "bear", "name": "Black Bear", "male": "Boar", "female": "Sow", "base_pay": 700, "head": "RigHead_021", "tough": 1.4,
-		"weight_m": [110.0, 250.0], "weight_f": [70.0, 140.0], "scale": [0.78, 1.02], "zone": 1.2, "offset_z": 0.0, "eye_h": 0.9, "tint": Color(0.2, 0.17, 0.16),
+		"weight_m": [110.0, 250.0], "weight_f": [70.0, 140.0], "scale": [0.78, 1.02], "zone": 1.2, "offset_z": 0.0, "eye_h": 0.9, "tint": Color(0.33, 0.29, 0.28),
 		"walk": 1.1, "trot": 3.5, "run": 11.0, "sight": 75.0, "hearing": 1.1, "smell": 200.0, "group": 1.0, "male_ratio": 0.5, "print": 1.5},
 	"grizzly": {"key": "grizzly", "base": "bear", "name": "Grizzly Bear", "male": "Boar", "female": "Sow", "base_pay": 1500, "head": "RigHead_021", "tough": 2.1,
 		"weight_m": [190.0, 360.0], "weight_f": [130.0, 210.0], "scale": [1.0, 1.3], "zone": 1.2, "offset_z": 0.0, "eye_h": 1.1, "tint": Color(0.55, 0.4, 0.27),
@@ -67,7 +67,7 @@ const SCENES := {"deer": DOE_SCENE, "elk": ELK_SCENE, "bear": BEAR_SCENE, "turke
 ## something; voice: the call clip; turn/shift: brings a model exported off to one side to the origin, facing +Z;
 ## bones: the skeleton's neck/chest/spine/pelvis (the head comes from the species).
 const SIMPLE := {
-	"coyote": {"walk": "Wolf|Wolf_WalkFast_F", "pace": 2.1, "idle": "Wolf|Wolf_Howl", "idle_hold": 0.0, "alert": "Wolf|Wolf_Howl", "voice": "Wolf|Wolf_Howl",
+	"coyote": {"walk": "Wolf|Wolf_WalkFast_F", "pace": 2.1, "idle": "stand_square", "alert": "stand_square", "pose": "Wolf|Wolf_Howl", "voice": "Wolf|Wolf_Howl",
 		"bones": {"neck": "Neck1_05", "chest": "Chest_04", "spine": "Spine1_02", "pelvis": "Pelvis_00"}},
 	"fox": {"walk": "Fox|Fox_WalkFast_F", "pace": 1.5, "idle": "Fox|Fox_Stand", "alert": "Fox|Fox_Stand", "voice": "Fox|Fox_Howl",
 		"bones": {"neck": "Neck1_05", "chest": "Chest_04", "spine": "Spine1_02", "pelvis": "Pelvis_00"}},
@@ -75,7 +75,7 @@ const SIMPLE := {
 		"turn": 29.0, "shift": Vector3(-4.44, 0.0, 4.75),
 		"bones": {"neck": "Neck_M_029", "chest": "Chest_M_014", "spine": "Spine1_M_013", "pelvis": "Root_M_01"}},
 	# bobcat: exported facing +X with its feet 0.86 below the origin; it has a run clip and an eating clip
-	"bobcat": {"walk": "metarig|walk", "pace": 1.95, "run": "metarig|run", "run_pace": 7.5, "run_from": 2.6, "idle": "metarig|idle",
+	"bobcat": {"walk": "metarig|walk", "pace": 1.95, "run": "metarig|run", "run_pace": 7.5, "run_from": 1.7, "idle": "metarig|idle",
 		"graze": "metarig|eating", "alert": "metarig|idle_001", "voice": "", "turn": -90.0, "shift": Vector3(-0.24, 0.86, 0.0),
 		"bones": {"neck": "spine.005_09", "chest": "spine.003_07", "spine": "spine.001_05", "pelvis": "spine_01"}},
 }
@@ -89,6 +89,7 @@ var rng := RandomNumberGenerator.new()
 var player_pos := Vector3.ZERO
 var respawn_t := 30.0
 var tracks = null              # TrackSystem
+var gaits := {}                # base -> {baked gait clip: [m/s at size 1, ground speed at size 1 it starts at]}
 var native_speed := {}         # species -> {animation -> m/s at speed_scale 1}
 var rack_xf := Transform3D()   # rack space (see Antlers) -> doe head bone space
 var blood_pool: Array[Decal] = []
@@ -130,11 +131,24 @@ func _prepare_assets() -> void:
 		var pm: Node3D = SCENES[b].instantiate()
 		var pap: AnimationPlayer = pm.find_children("*", "AnimationPlayer", true, false)[0]
 		for an in pap.get_animation_list():      # the voice clip plays once; everything else loops
-			pap.get_animation(an).loop_mode = Animation.LOOP_NONE if an == SIMPLE[b].voice and an != SIMPLE[b].idle else Animation.LOOP_LINEAR
-		pm.free()
+			if an.begins_with("collapse"): continue
+			pap.get_animation(an).loop_mode = Animation.LOOP_NONE if an == SIMPLE[b].voice else Animation.LOOP_LINEAR
+		# the clips the model lacks (trot, gallop, collapse) are built once, on a copy standing at the origin
+		var stand := Node3D.new(); add_child(stand); stand.add_child(pm)
+		_orient_model(pm, SPECIES[b].offset_z)
+		if SIMPLE[b].has("turn"):
+			pm.rotation_degrees.y = SIMPLE[b].turn; pm.position = Basis(Vector3.UP, deg_to_rad(SIMPLE[b].turn)) * SIMPLE[b].shift
+		var psk: Skeleton3D = pm.find_children("*", "Skeleton3D", true, false)[0]
+		gaits[b] = AnimalRig.bake(b, psk, pap, stand.global_transform.affine_inverse() * psk.global_transform, SIMPLE[b].walk, SIMPLE[b].get("pose", SIMPLE[b].idle), float(SIMPLE[b].get("idle_hold", 0.0)))
+		for gn in gaits[b]: native_speed[b][gn] = gaits[b][gn][0]
+		stand.free()
 	var tk: Node3D = TURKEY_SCENE.instantiate()
 	var tap: AnimationPlayer = tk.find_children("*", "AnimationPlayer", true, false)[0]
-	for an in tap.get_animation_list(): tap.get_animation(an).loop_mode = Animation.LOOP_LINEAR
+	for an in tap.get_animation_list():
+		if not an.begins_with("collapse"): tap.get_animation(an).loop_mode = Animation.LOOP_LINEAR
+	add_child(tk)
+	var tsk: Skeleton3D = tk.find_children("*", "Skeleton3D", true, false)[0]
+	AnimalRig.bake("turkey", tsk, tap, tsk.global_transform, TURKEY_WALK, TURKEY_WALK, 0.0)
 	tk.free()
 	# antlers are procedural (Antlers); find where the rack sits on the doe skull in the rest pose:
 	# model faces +Z, pedicles ~11 cm above and ~12 cm ahead of the head bone
@@ -533,6 +547,10 @@ class Deer extends Node3D:
 	var hit_pos = null
 	var death_pos = null
 	var cur_anim := ""
+	var rig: AnimalRig            # plants the feet and turns the head (see AnimalRig)
+	var slope_pitch := 0.0
+	var slope_roll := 0.0
+	var climb := false            # ignores the rule about keeping off steep ground while calm (tests)
 	var rnd := RandomNumberGenerator.new()
 	# the body for collisions: three circles along the spine (nose end, middle, rump end), in metres from the origin
 	var body_front := 0.5
@@ -601,6 +619,8 @@ class Deer extends Node3D:
 					m = m.duplicate()
 					m.metallic = 0.0; m.roughness = 0.92; m.metallic_specular = 0.25
 					m.roughness_texture = null; m.metallic_texture = null
+					m.rim_enabled = true; m.rim = 0.3 if sp.base in SMALL else 0.5; m.rim_tint = 0.75           # light catching the edge of the coat
+					if sp.base == "bear": m.roughness = 0.62; m.metallic_specular = 0.4     # a glossy, oily coat
 					if sp.has("tint"): m.albedo_color = sp.tint                     # coat colour of this kind
 					mi.set_surface_override_material(si, m)
 		if sp.base == "deer" and male: _add_antlers()
@@ -613,6 +633,7 @@ class Deer extends Node3D:
 		global_position = pos
 		state_t = rnd.randf() * 10.0
 		sense_t = rnd.randf() * 0.3
+		rig = AnimalRig.new(); sk.add_child(rig); rig.setup(self, sk)
 		_play(TURKEY_WALK if sp.base == "turkey" else (SIMPLE[sp.base].idle if SIMPLE.has(sp.base) else "Stand_Eating_01"))
 		ap.seek(rnd.randf() * 1.7, true)
 
@@ -704,7 +725,8 @@ class Deer extends Node3D:
 		var a: Vector3 = p + f * (body_front + look)
 		var ha: float = world.height_at(a.x, a.z)
 		if (ha < world.WATER_LEVEL - 0.2 and state == "graze") or ha < world.WATER_LEVEL - 1.9: return true
-		if world.slope_at(a.x, a.z) > 0.55 or not world.in_bounds(a.x, a.z, 60.0): return true
+		var steep: float = world.slope_at(a.x, a.z)               # 1 - cos(angle): 0.24 is 40 degrees
+		if steep > 0.55 or (state == "graze" and lure == null and not climb and steep > 0.24 and steep > world.slope_at(p.x, p.z)) or not world.in_bounds(a.x, a.z, 60.0): return true
 		# anything solid in the body's path: probe halfway and at the far end, a little wider than the body
 		for t in [0.5, 1.0]:
 			var q: Vector3 = p + f * ((body_front + look) * t)
@@ -721,7 +743,30 @@ class Deer extends Node3D:
 		detour_h = heading + PI; detour_t = 2.0            # boxed in: turn right round
 
 	func bone_pos(b: String) -> Vector3:
+		if rig != null and rig.active and rig.cache.has(bones[b]): return sk.global_transform * Vector3(rig.cache[bones[b]])
 		return sk.global_transform * sk.get_bone_global_pose(bones[b]).origin
+
+	## What it is watching, or null: the hunter it has noticed (it looks before it runs).
+	func look_at_point():
+		if dead or speed > 2.0 or resting or sp.base == "turkey": return null
+		if puppet: return mgr.player_pos + Vector3(0, 1.4, 0) if state == "alert" and mgr.player_pos.distance_squared_to(global_position) < 22500.0 else null
+		if state == "alert" or (state == "graze" and awareness > 0.15): return threat + Vector3(0, 1.4, 0)
+		return null
+
+	## Close animals are posed to the ground; the body leans with the hill, and the legs make up the rest.
+	func _settle(dt: float, dist_p: float) -> void:
+		var on: bool = visible and dist_p < (45.0 if sp.base in SMALL else 80.0)
+		rig.set_on(on)
+		pivot.position.y = rig.body_dy
+		var p := global_position
+		var fwd := Vector3(sin(heading), 0, cos(heading)); var side := Vector3(fwd.z, 0, -fwd.x)
+		var fl := clampf(body_front, 0.25, 0.9)
+		var hy: float = world.height_at(p.x + fwd.x * fl, p.z + fwd.z * fl) - world.height_at(p.x - fwd.x * fl, p.z - fwd.z * fl)
+		var hs: float = world.height_at(p.x + side.x * 0.3, p.z + side.z * 0.3) - world.height_at(p.x - side.x * 0.3, p.z - side.z * 0.3) if on else 0.0
+		var k := 1.0 - exp(-dt * 8.0)
+		slope_pitch = lerp_angle(slope_pitch, clampf(-atan2(hy, 2.0 * fl) * (0.62 if on else 0.8), -0.65, 0.65), k)
+		slope_roll = lerp_angle(slope_roll, clampf(atan2(hs, 0.6) * 0.3, -0.25, 0.25), k)
+		rotation = Vector3(slope_pitch, heading, slope_roll)
 
 	# --------------------------------------------------------- senses
 	func sense(player, wind) -> void:          # the local Hunter or a RemoteHunter (same fields)
@@ -741,7 +786,7 @@ class Deer extends Node3D:
 			var head_down := cur_anim == "Stand_Eating_01" or resting
 			# in the dark: predators keep most of their eyesight, everything else loses most of it
 			var night_eyes: float = lerpf(0.75 if SIMPLE.has(sp.base) else 0.45, 1.0, world.daylight)
-			var rng_s: float = sp.sight * player.visibility * night_eyes * (1.4 if state == "alert" else 1.0) * (0.45 if head_down else 1.0)
+			var rng_s: float = sp.sight * player.visibility * night_eyes * (1.4 if state == "alert" else 1.0) * (0.45 if head_down else 1.0) * world.weather.sight()
 			if d < rng_s and not world.terrain_blocks_sight(eye, p_eye):
 				var cover: int = world.sight_blockers(eye, p_eye)
 				var veg: float = world.density_at(pp.x, pp.z) * 0.5 if player.stance != "stand" else 0.0
@@ -749,13 +794,13 @@ class Deer extends Node3D:
 				stim += vis * (1.4 if player.moving else 0.3)
 		var s_sight := stim
 		# hearing
-		var hear_r: float = player.noise * 120.0 * sp.hearing * (1.0 - 0.4 * minf(1.0, wind.speed / 8.0))
+		var hear_r: float = player.noise * 120.0 * sp.hearing * (1.0 - 0.4 * minf(1.0, wind.speed / 8.0)) * world.weather.hearing()
 		var s_hear := 0.0
 		if d < hear_r: s_hear = (1.0 - d / hear_r) * 1.6; stim += s_hear
 		# scent: is this deer downwind of the hunter?
 		var h2a := -to_p / maxf(d, 0.001)
 		var dot: float = wind.dir.x * h2a.x + wind.dir.z * h2a.z
-		var smell_r: float = sp.smell * (0.35 + minf(wind.speed, 8.0) / 8.0 * 0.45) * player.scent_factor()
+		var smell_r: float = sp.smell * (0.35 + minf(wind.speed, 8.0) / 8.0 * 0.45) * player.scent_factor() * world.weather.smell()
 		if dot > 0.88 and d < smell_r:
 			var s := (dot - 0.88) / 0.12 * (1.0 - d / smell_r)
 			stim += s * 3.0
@@ -818,11 +863,35 @@ class Deer extends Node3D:
 		# animals far from the hunter animate at a reduced, manual rate; a carcass must play its fall normally
 		_anim_lod = false; ap.callback_mode_process = AnimationMixer.ANIMATION_CALLBACK_MODE_PROCESS_IDLE; ap.active = true
 		if sp.base == "turkey" or SIMPLE.has(sp.base):         # no death clip: it stops and tips over
-			ap.pause()
-			var tw := create_tween()
-			tw.tween_property(pivot, "rotation:z", 1.45, 0.35); tw.parallel().tween_property(pivot, "position:y", 0.1 * scale_f, 0.35)
-			return
+			_collapse(); return
+		_lie_on_slope(0.9)
 		_play("Death_Stand_R01", 0.12 if drop else 0.3)
+
+	## The legs give way, it drops, rolls onto its side and goes slack.
+	func _collapse() -> void:
+		var side := 1.0 if nid % 2 == 0 else -1.0                 # which way it goes over (the same on every machine)
+		_play("collapse_r" if side > 0.0 else "collapse_l", 0.1)
+		var leg: float = rig.leg_len if rig.legs.size() else 0.3 * scale_f
+		var r: float = BODY_R.get(sp.base, 0.15) * scale_f
+		_lie_on_slope(0.6)
+		var tw := create_tween()
+		tw.tween_property(pivot, "position:y", -leg * 0.34, 0.22).set_trans(Tween.TRANS_QUAD).set_ease(Tween.EASE_IN)
+		tw.parallel().tween_property(pivot, "rotation:z", side * 0.28, 0.22)
+		# over onto its side, landing near where it stood instead of a body's height away
+		tw.tween_property(pivot, "rotation:z", side * 1.6, 0.3).set_trans(Tween.TRANS_QUAD).set_ease(Tween.EASE_IN)
+		tw.parallel().tween_property(pivot, "position:y", r * 0.75, 0.3)
+		tw.parallel().tween_property(pivot, "position:x", side * leg * 0.55, 0.3)
+		tw.tween_property(pivot, "rotation:z", side * 1.5, 0.12).set_trans(Tween.TRANS_SINE)
+		tw.tween_property(pivot, "rotation:z", side * 1.54, 0.16).set_trans(Tween.TRANS_SINE)
+
+	## A carcass lies flat along the hill it fell on.
+	func _lie_on_slope(t: float) -> void:
+		if floating: return
+		var n: Vector3 = world.normal_at(global_position.x, global_position.z)
+		var f := Vector3(sin(heading), 0, cos(heading)); f = (f - n * f.dot(n)).normalized()
+		var tw := create_tween().set_parallel()
+		tw.tween_property(self, "quaternion", Basis(n.cross(f).normalized(), n, f).get_rotation_quaternion(), t)
+		if sp.base != "turkey" and not SIMPLE.has(sp.base): tw.tween_property(pivot, "position:y", 0.0, t)
 
 	# --------------------------------------------------------- behaviour
 	func tick(dt: float, far: bool) -> void:
@@ -955,10 +1024,7 @@ class Deer extends Node3D:
 		if lod:          # 15 updates a second, however often tick() itself runs
 			_anim_acc += dt
 			if _anim_acc >= 1.0 / 15.0: ap.advance(_anim_acc); _anim_acc = 0.0
-		# orient to heading + terrain pitch
-		var fwd := Vector3(sin(heading), 0, cos(heading))
-		var hy: float = world.height_at(global_position.x + fwd.x * 0.8, global_position.z + fwd.z * 0.8) - world.height_at(global_position.x - fwd.x * 0.8, global_position.z - fwd.z * 0.8)
-		rotation = Vector3(-atan2(hy, 1.6) * 0.8, heading, 0)
+		_settle(dt, dist_p)
 		_animate()
 
 	## A joined player's copy of a host animal: glide to the streamed position, play the host's animation.
@@ -977,9 +1043,7 @@ class Deer extends Node3D:
 		if _stride > (1.5 if speed < 2.5 else (2.8 if speed < 7.0 else 5.0)):
 			_stride = 0.0; _foot = not _foot
 			if mgr.tracks and p.y > world.WATER_LEVEL: mgr.tracks.add(self, p, heading, speed, _foot)
-		var fwd := Vector3(sin(heading), 0, cos(heading))
-		var hy: float = world.height_at(p.x + fwd.x * 0.8, p.z + fwd.z * 0.8) - world.height_at(p.x - fwd.x * 0.8, p.z - fwd.z * 0.8)
-		rotation = Vector3(-atan2(hy, 1.6) * 0.8, heading, 0)
+		_settle(dt, p.distance_to(mgr.player_pos))
 		if net_anim >= 0 and net_anim < Net.ANIM_NAMES.size(): _play(Net.ANIM_NAMES[net_anim], 0.25)
 		ap.speed_scale = net_anim_speed
 
@@ -994,19 +1058,24 @@ class Deer extends Node3D:
 			return
 		if SIMPLE.has(sp.base):
 			var sc: Dictionary = SIMPLE[sp.base]
-			if s > 0.08: n = sc.run if sc.has("run") and s > sc.run_from else sc.walk
+			var gait: Dictionary = mgr.gaits.get(sp.base, {})
+			if s > 0.08:
+				n = sc.run if sc.has("run") and s > sc.run_from else sc.walk
+				for gn in gait:                                        # trot, then gallop (with slack so it doesn't flicker between them)
+					if s > gait[gn][1] * scale_f * (0.85 if cur_anim == gn else 1.0): n = gn
 			elif howl_t > 0.0 and sc.voice != "": n = sc.voice
 			elif state == "alert": n = sc.alert
 			else: n = sc.graze if sc.has("graze") and state == "graze" and posmod(int(home.x * 13.0 + home.z * 7.0) + Time.get_ticks_msec() / 9000, 2) == 0 else sc.idle      # feed and look up by turns
 			_play(n, 0.3)
 			var hold: bool = n == sc.idle and sc.has("idle_hold")
 			if n == sc.walk: ap.speed_scale = clampf(s / (sc.pace * scale_f), 0.3, 4.0)
+			elif gait.has(n): ap.speed_scale = clampf(s / (gait[n][0] * scale_f), 0.45, 2.4)
 			elif sc.has("run") and n == sc.run: ap.speed_scale = clampf(s / (sc.run_pace * scale_f), 0.5, 2.5)
 			else: ap.speed_scale = 0.0 if hold else 1.0
 			if hold and absf(ap.current_animation_position - float(sc.idle_hold)) > 0.05: ap.seek(float(sc.idle_hold), true)
 			return
 		if bedded or (resting and s < 0.15): n = "Lying_Breathing_01"
-		elif s < 0.15: n = "Stand_Eating_01" if state == "graze" else ("Stand_Idle_02" if state == "alert" else "Stand_Breathing_01")
+		elif s < 0.15: n = "Stand_Eating_01" if state == "graze" and awareness < 0.15 else ("Stand_Idle_02" if state == "alert" else "Stand_Breathing_01")
 		elif s < 2.6: n = "Walk"
 		elif s < 6.5: n = "Trot"
 		elif s < 10.5: n = "Run"
@@ -1102,7 +1171,7 @@ class Deer extends Node3D:
 					for i in 16:
 						var ang := rnd.randf() * TAU; var r := rnd.randf_range(45.0, 230.0)
 						var c := home + Vector3(sin(ang) * r, 0, cos(ang) * r)
-						if world.in_bounds(c.x, c.z, 90.0) and world.slope_at(c.x, c.z) < 0.4 and _suits(c, group.need):
+						if world.in_bounds(c.x, c.z, 90.0) and world.slope_at(c.x, c.z) < 0.13 and _suits(c, group.need):
 							home = c; goal = c; break
 			resting = group.need == "rest" and goal == null and _suits(global_position, "rest")
 		else:
@@ -1121,7 +1190,7 @@ class Deer extends Node3D:
 		var r := 12.0 if leader != null and leader != self else 60.0
 		for i in 6:
 			var g := Vector3(base.x + rnd.randf_range(-r, r), 0, base.z + rnd.randf_range(-r, r))
-			if world.height_at(g.x, g.z) > 1.0 and world.slope_at(g.x, g.z) < 0.4 and world.in_bounds(g.x, g.z, 80.0):
+			if world.height_at(g.x, g.z) > 1.0 and world.slope_at(g.x, g.z) < 0.13 and world.in_bounds(g.x, g.z, 80.0):
 				goal = g; return
 		if self == leader and rnd.randf() < 0.15:
 			home += Vector3(rnd.randf_range(-100, 100), 0, rnd.randf_range(-100, 100))

@@ -55,12 +55,13 @@ func _raw(wx: float, z: float) -> Array:
 	var edge := smoothstep(rim[0], rim[1], pow(pow(ex, 4.0) + pow(absf(z), 4.0), 0.25) + b * 90.0)
 	var hills: float = rl[0] + b * rl[1] + pow(r, cfg.ridge_pow) * rl[2] + edge * rl[3]
 	hills = maxf(hills, 1.5)
-	var wd: Array = R.water_dist(wx, z, wobble.get_noise_2d(wx, z))
-	var d: float = wd[0]; var kind: int = wd[2]
-	var valley := pow(smoothstep(7.0, wd[1] * cfg.get("valley_w", 1.0), d), cfg.get("valley_pow", 0.85))
-	var bottom := -1.7
-	if kind >= 2 and d < 4.0: bottom = -1.7 - minf(9.0, (4.0 - d) * 0.09)
-	if kind == 3: valley *= lerpf(0.55, 1.0, smoothstep(0.0, 500.0, d))    # low coastal plain behind the beach
+	# the land dips toward every water body; the one that dips it most wins, so there are no steps where two meet
+	var valley := 1.0; var d := 99999.0; var kind := 0; var bottom := -1.7
+	for wd in R.waters(wx, z, wobble.get_noise_2d(wx, z)):
+		var v := pow(smoothstep(7.0, wd[1] * cfg.get("valley_w", 1.0), wd[0]), cfg.get("valley_pow", 0.85))
+		if wd[2] == 3: v *= lerpf(0.55, 1.0, smoothstep(0.0, 500.0, wd[0]))    # low coastal plain behind the beach
+		if wd[2] >= 2 and wd[0] < 4.0: bottom = minf(bottom, -1.7 - minf(9.0, (4.0 - wd[0]) * 0.09))
+		if v < valley or (v == valley and wd[0] < d): valley = v; d = wd[0]; kind = wd[2]
 	return [lerpf(bottom, hills, valley) + detail.get_noise_2d(wx, z) * 1.2 * valley, kind, d]
 
 func _build() -> void:

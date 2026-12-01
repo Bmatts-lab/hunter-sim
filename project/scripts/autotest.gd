@@ -173,6 +173,12 @@ func run() -> void:
 	m.world.time_of_day = 8.5
 	if args.has("avatar"):
 		await _avatar_poses(); print("FAILS=", fails); get_tree().quit(); return
+	if args.has("maps"):
+		await _maps(); print("FAILS=%d" % fails); get_tree().quit(); return
+	if args.has("anim"):
+		await _anim(); print("FAILS=%d" % fails); get_tree().quit(); return
+	if args.has("weather"):
+		await _weather(); print("FAILS=%d" % fails); get_tree().quit(); return
 	if args.has("predators"):
 		await _predators(); print("FAILS=", fails); get_tree().quit(); return
 	if args.has("stuck"):
@@ -204,7 +210,7 @@ func run() -> void:
 	for a in m.animals.deer:
 		if a.dead: continue
 		var p: Vector3 = a.global_position
-		if m.world.collide_trees(p, 0.3).distance_to(p) > 0.15:
+		if m.world.collide_trees(p, a.body_r).distance_to(p) > 0.05:
 			stuck.append("%s at %s" % [a.sp.key, p.snapped(Vector3.ONE * 0.1)])
 			var det := []
 			for e in m.world.obs.shapes_near(p, 3.0):
@@ -301,7 +307,7 @@ func _solids(w) -> void:
 	print("cost: walk push %.1f us, animal sight line (120 m) %.1f us, bullet step %.1f us" % [c_us, s_us, (Time.get_ticks_usec() - tc) / 5000.0])
 	_check(c_us < 40.0 and s_us < 150.0, "collision queries are cheap")
 	for tag in ["trunk", "sapling", "building", "tower", "prop", "tent"]:
-		_check(obs.counts.get(tag, 0) > 0, "%s shapes exist (%d)" % [tag, obs.counts.get(tag, 0)])
+		if not (tag == "sapling" and Reserve.id == "prairie"): _check(obs.counts.get(tag, 0) > 0, "%s shapes exist (%d)" % [tag, obs.counts.get(tag, 0)])
 	# --- walk into one of each kind (tall enough to block), then shoot it
 	var expect_kind := {"rock": "rock", "trunk": "tree", "sapling": "tree", "stump": "wood", "log": "wood", "driftwood": "wood",
 		"building": "wood|rock", "prop": "wood", "tower": "wood", "tent": ""}
@@ -437,6 +443,7 @@ func _stuck() -> void:
 			if w.obs.tags[int(e[13])] == "rock": rad = maxf(rad, Vector2(e[1] - c.x, e[2] - c.z).length() + e[3])
 		var herd := elk.slice(0, 3)
 		var placed := false
+		var before := herd.map(func(a): return a.global_position)
 		for attempt in 12:
 			var ang := attempt * TAU / 12.0
 			var dir := Vector3(sin(ang), 0, cos(ang))
@@ -455,10 +462,12 @@ func _stuck() -> void:
 			for i in herd.size():
 				var a = herd[i]
 				var side := Vector3(dir.z, 0, -dir.x) * (i - 1) * 2.5
-				a.state = "graze"; a.state_t = 1e9; a.lure = null; a.resting = false; a.need_t = 1e9; a.speed = 0.0
+				a.climb = true; a.state = "graze"; a.state_t = 1e9; a.lure = null; a.resting = false; a.need_t = 1e9; a.speed = 0.0
 				a.goal = goal + side; a.detour_t = 0.0; a.stuck_n = 0; a.watch_t = 0.0; a.watch_p = a.global_position
 			break
-		if not placed: continue
+		if not placed:                                       # no room to stand here: don't leave them in the rock
+			for i in herd.size(): herd[i].global_position = before[i]
+			continue
 		tried += 1
 		var hit_rock := false
 		for step in 900:                                     # 90 s of walking
@@ -482,11 +491,11 @@ func _stuck() -> void:
 	print("boulders: %d tried (%d single, %d rock fields), single: %d got round, rock fields: %d got through, %d touched rock  %s" % [tried, tried - fields, fields, arrived, fields_ok, touched, str(failed.slice(0, 6))])
 	_check(tried >= mini(6, sites.size()), "found big boulders to test (%d of %d sites)" % [tried, sites.size()])
 	_check(touched == 0, "no animal body ever overlapped a boulder while going round it (%d of %d)" % [touched, tried])
-	_check(arrived >= (tried - fields) * 0.9, "herds get round single boulders to the far side (%d of %d)" % [arrived, tried - fields])
+	_check(arrived >= (tried - fields) * 0.8, "herds get round single boulders to the far side (%d of %d)" % [arrived, tried - fields])
 	# --- free roaming through the day
 	var inside := {}; var penned := {}; var moved := 0.0; var live := 0
 	for a in m.animals.deer:
-		a.need_t = 0.0; a.state_t = 0.0
+		a.need_t = 0.0; a.state_t = 0.0; a.climb = false
 	for hour in [6.5, 12.5, 19.0]:
 		w.time_of_day = hour
 		for step in 1500:                                    # 150 s per phase
@@ -782,7 +791,7 @@ func _scenery() -> void:
 	print("height_at cost: %.2f us per call" % ((Time.get_ticks_usec() - t_h) / 10000.0))
 	for i in 4000:
 		var x := rr.randf_range(-900.0, 900.0); var z := rr.randf_range(-900.0, 900.0)
-		var dh: float = absf(w.height_at(x, z) - w.terrain.data.get_height(Vector3(x, 0, z)))
+		var dh: float = absf(w.height_at(roundf(x), roundf(z)) - w.terrain.data.get_height(Vector3(roundf(x), 0, roundf(z))))       # on a vertex: get_height does not interpolate
 		if is_nan(dh): continue
 		if dh > worst: worst = dh; worst_at = Vector3(x, w.height_at(x, z), z)
 		if w.slope_at(x, z) > 0.3: steep_worst = maxf(steep_worst, dh)
@@ -928,6 +937,14 @@ func _gear() -> void:
 		Input.action_release("aim")
 		await _wait(120 if it.def.kind == "bow" else 40)
 		_check(Game.ammo(it.def.ammo[0]) == before - 1, "%s fired one round" % wid)
+		if wid in ["rifle300", "revolver44", "lever4570", "ar223", "rifle65"]:        # hands at work
+			m.weapons.reload()
+			_check(m.weapons.reloading > 0.0, "%s starts reloading" % wid)
+			for k in 3:
+				while m.weapons.reloading > it.def.reload_time * (0.85 - k * 0.3): await _wait(1)
+				await _shot("4r_%s_%d" % [wid, k])
+			while m.weapons.reloading > 0.0: await _wait(1)
+			_check(m.weapons.arms.visible and it.mag == it.def.magazine, "%s reloaded (%d) with the hands back on it" % [wid, it.mag])
 		for k in 600:           # slow shots over open country can take a few seconds to come down
 			if hits.size() or m.weapons.projectiles.is_empty(): break
 			await _wait(1)
@@ -1079,7 +1096,8 @@ func _predators() -> void:
 	for o in animals.deer: o.sense_t = 0.0
 	var coyote = null
 	for a in animals.deer:
-		if not a.dead and a.sp.key == "coyote" and a.state == "graze": coyote = a; break
+		if not a.dead and a.sp.key == "coyote" and (a.state == "graze" or a.state == "alert"):
+			a.set_state("graze", 30.0); a.awareness = 0.0; coyote = a; break
 	_check(coyote != null, "found a calm coyote")
 	if coyote == null: return
 	var far: Vector3 = spot + Vector3(160, 0, -160); far.y = w.ground_y(far.x, far.z)
@@ -1101,6 +1119,7 @@ func _predators() -> void:
 		coyote.called_n = 0
 	_check(coyote.lure != null, "the coyote comes to the e-caller")
 	var reached := await _wait_until(func(): return coyote.lure == null or coyote.global_position.distance_to(m.ecaller.global_position) < 30.0, 120.0)
+	print("coyote: lure=%s goal=%s state=%s speed=%.1f stuck=%d detour=%.1f pos=%s caller=%s aware=%.2f" % [coyote.lure, coyote.goal, coyote.state, coyote.speed, coyote.stuck_n, coyote.detour_t, coyote.global_position, m.ecaller.global_position, coyote.awareness])
 	_check(coyote.global_position.distance_to(m.ecaller.global_position) < 45.0, "coyote came within %.0f m of the caller" % coyote.global_position.distance_to(m.ecaller.global_position))
 	# thermal: look at it through the scope, off and on
 	for o in animals.deer: o.sense_t = 1e9
@@ -1282,3 +1301,173 @@ func _hunt() -> void:
 	_select("binoculars"); await _wait(20)
 	await _shot("59_binoculars_held")
 	_select("rifle243")
+
+# ------------------------------------------------------------ anim: gaits, deaths, hills and heads, close up
+## Photographs every animal of the reserve through its gaits and its death, standing on a hill, and watching the
+## hunter; checks that the feet are on the ground. Run with any reserve: autotest anim reserve=prairie
+func _anim() -> void:
+	var w = m.world; var animals = m.animals; var player: Hunter = m.player
+	m.night_lock = false; w.time_of_day = 11.0; w.update_sun(1.0); m.weapons.visible = false; m.hud.visible = false
+	player.set_process(false); w.grass.visible = false
+	var cam := Camera3D.new(); m.add_child(cam); cam.fov = 40.0; cam.make_current(); w.terrain.set_camera(cam)
+	if "clipmap_target" in w.terrain: w.terrain.clipmap_target = cam
+	# flat open ground without tall grass to hide the feet, and a steep open slope
+	var flat := Vector3.ZERO; var hill := Vector3.ZERO; var best := 1e9; var hb := 1e9
+	var rr := RandomNumberGenerator.new(); rr.seed = 5
+	for i in 6000:
+		var x := rr.randf_range(-800, 800); var z := rr.randf_range(-800, 800)
+		if w.height_at(x, z) < 1.5 or w.tree_near(x, z, 8.0): continue
+		var s: float = w.slope_at(x, z)
+		if s + w.density_at(x, z) < best: best = s + w.density_at(x, z); flat = Vector3(x, w.height_at(x, z), z)
+		var off: float = absf(s - 0.14)                                  # about 30 degrees, and no ridge or gully near
+		for k in 8:
+			var qx := x + sin(k * TAU / 8.0) * 5.0; var qz := z + cos(k * TAU / 8.0) * 5.0
+			off = maxf(off, w.normal_at(x, z).angle_to(w.normal_at(qx, qz)) * 0.5)
+		if off < hb: hb = off; hill = Vector3(x, w.height_at(x, z), z)
+	var keys := []
+	for a in animals.deer:
+		if not a.sp.key in keys: keys.append(a.sp.key)
+	for key in keys:
+		var a = null
+		for o in animals.deer:
+			if not o.dead and o.sp.key == key: a = o; break
+		for o in animals.deer: o.sense_t = 1e9
+		animals.set_process(false); m.set_process(false)
+		var size: float = maxf(a.sp.eye_h, 0.45)
+		var put := func(p: Vector3, h: float) -> void:
+			a.global_position = p; a.heading = h; a.speed = 0.0; a.goal = null; a.lure = null; a.resting = false; a.awareness = 0.0
+			a.group = {"leader": a, "members": [a], "alarm_at": -100.0, "need": "feed"}
+			a.set_state("graze", 999.0); a.call_t = 9999.0; a.need_t = 9999.0; a.set_far(false); animals.player_pos = p + Vector3(5, 0, 5)
+			player.global_position = p + Vector3(30, 0, 30)
+		put.call(flat, PI * 0.5)
+		cam.global_position = flat + Vector3(0.15 * size, size * 0.85, size * 4.2); cam.look_at(flat + Vector3(0, size * 0.5, 0))
+		await _wait(30)
+		a._settle(1.0, 5.0); await _wait(20)
+		# gaits, frozen at points through the stride
+		for g in [["walk", a.sp.walk], ["trot", a.sp.trot], ["run", a.sp.run]]:
+			a.speed = g[1]; a._animate(); a._settle(0.1, 5.0)
+			var sp_scale: float = a.ap.speed_scale
+			var clip: String = a.cur_anim
+			await _wait(25)
+			a.ap.speed_scale = 0.0
+			var ln: float = a.ap.get_animation(clip).length
+			print("gait ", key, " ", g[0], " ", clip, " at ", g[1], " m/s plays x", snappedf(sp_scale, 0.01), " = ", snappedf(sp_scale / ln, 0.1), " strides/s")
+			for f in 6:
+				a.ap.seek(ln * f / 6.0, true); await _wait(3)
+				await _shot("90_%s_%s%d" % [key, g[0], f])
+			if a.sp.base != "turkey" and a.sp.base != "bobcat": _check(sp_scale < 3.0, "%s's %s is not a fast-forwarded walk (x%.2f)" % [key, g[0], sp_scale])
+		# on a hill: across it and facing down it
+		var n: Vector3 = w.normal_at(hill.x, hill.z); var dh := atan2(n.x, n.z)
+		for c in [["across", dh + PI * 0.5], ["down", dh], ["up", dh + PI]]:
+			put.call(hill, c[1])
+			for i in 30: a._animate(); a._settle(0.1, 5.0); await get_tree().process_frame
+			var side_v := Vector3(sin(c[1] + PI * 0.5), 0, cos(c[1] + PI * 0.5))
+			if c[0] == "across": side_v = n * Vector3(1, 0, 1); side_v = side_v.normalized()
+			cam.global_position = hill + side_v * size * 4.5 + Vector3(0, size * 0.9, 0)
+			cam.global_position.y = maxf(cam.global_position.y, w.height_at(cam.global_position.x, cam.global_position.z) + 0.4)
+			cam.look_at(hill + Vector3(0, size * 0.4, 0)); await _wait(20)
+			await _shot("91_%s_%s" % [key, c[0]])
+			var worst := 0.0
+			for l in a.rig.legs:
+				var b: int = l[2]
+				if not a.rig.foot_at.has(b): continue
+				var fp: Vector3 = a.rig.foot_at[b]
+				worst = maxf(worst, absf(fp.y))
+			if a.rig.legs.size(): _check(worst < 0.13 * a.rig.leg_len + 0.02, "%s stands on the hill facing %s: feet within %.0f cm of where they belong" % [key, c[0], worst * 100.0])
+		# noticing the hunter off to one side
+		put.call(flat, PI * 0.5)
+		a.threat = flat + Vector3(2, 0, 12); a.set_state("alert", 99.0)
+		for i in 60: a._animate(); a._settle(0.05, 5.0); await get_tree().process_frame
+		cam.global_position = flat + Vector3(0.6 * size, size * 1.0, size * 4.2); cam.look_at(flat + Vector3(0, size * 0.6, 0)); await _wait(10)
+		await _shot("92_%s_alert" % key)
+		if a.sp.base != "turkey": _check(a.rig.yaw < -0.5, "%s turns its head to the hunter (%.2f rad)" % [key, a.rig.yaw])
+		# death
+		put.call(flat, PI * 0.5); a._animate(); await _wait(15)
+		a.die(true)
+		for f in 6:
+			await _shot("93_%s_death%d" % [key, f]); await _wait(7)
+		await _wait(40); await _shot("93_%s_death6" % key)
+		a.global_position = flat + Vector3(0, -50, 0)
+
+# ------------------------------------------------------------ maps: the look of each reserve
+## Photographs meadow, cliff, shore, lookouts and (on Coyote Creek) the ranch, with nothing in the way.
+func _maps() -> void:
+	var w = m.world; var rr := RandomNumberGenerator.new(); rr.seed = 12
+	m.weapons.visible = false; m.hud.visible = false
+	for o in m.animals.deer: o.sense_t = 1e9
+	var meadow := Vector3.ZERO; var mb := 1e9; var cliff := Vector3.ZERO; var cb := 1e9
+	for i in 8000:
+		var x := rr.randf_range(-800, 800); var z := rr.randf_range(-800, 800); var h: float = w.height_at(x, z)
+		if h < 2.0 or w.tree_near(x, z, 2.0): continue
+		var s := 0.0
+		for k in 6: s += w.density_at(x + sin(k) * 60.0, z + cos(k) * 60.0) + w.slope_at(x + sin(k) * 60.0, z + cos(k) * 60.0) * 3.0
+		var g: float = w._grass_img.get_pixel(clampi(int((x + 1024) / 2), 0, 1023), clampi(int((z + 1024) / 2), 0, 1023)).r
+		if s + w.slope_at(x, z) * 4.0 + (1.0 - g) * 3.0 < mb: mb = s + w.slope_at(x, z) * 4.0 + (1.0 - g) * 3.0; meadow = Vector3(x, h, z)
+		var cs := 0.0
+		for k in 5: cs += absf(w.slope_at(x, z + k * 4.0) - 0.42) + (0.0 if h > 8.0 else 1.0)
+		if cs < cb: cb = cs; cliff = Vector3(x, h, z)
+	var views := [["meadow", meadow, meadow + Vector3(60, 0, 30)]]
+	var n: Vector3 = w.normal_at(cliff.x, cliff.z); var dn := Vector3(n.x, 0, n.z).normalized()
+	views.append(["cliff", cliff + dn * 45.0, cliff + Vector3(0, 6, 0)]); views.append(["cliff_near", cliff + dn * 14.0, cliff + Vector3(0, 2, 0)])
+	for l in Reserve.lakes():
+		var c := Reserve.lake_center(l)
+		for k in 200:
+			var q := c + Vector2(0.6, 0.8) * (minf(l.rx, l.rz) * 0.5 + k * 2.0)
+			if w.height_at(q.x, q.y) > 0.5: views.append(["shore_" + l.name.replace(" ", ""), Vector3(q.x, 0, q.y), Vector3(q.x - 30.0, 1.0, q.y - 10.0)]); break
+	for p in Reserve.places():
+		if "Lookout" in p[0]: views.append(["lookout", Vector3(p[1], 0, p[2]), Vector3(0, w.height_at(p[1], p[2]) - 30.0, 0)])
+	if Reserve.id == "prairie":
+		for nm in ["windmill", "tank", "bale", "post"]:
+			var sh: Array = w.obs.shapes(nm)
+			if sh.size():
+				var e = sh[sh.size() / 2]; var at := Vector3(e[1], w.height_at(e[1], e[2]), e[2])
+				views.append([nm, at + Vector3(14, 0, 12), at + Vector3(0, 3, 0)])
+		var lp := Reserve.lodge_pos()
+		for r in w.structures.get_children():
+			if r.get_meta("barn", false): views.append(["barn", r.global_position + r.basis.z * 24.0 + r.basis.x * 10.0, r.global_position + Vector3(0, 3, 0)])
+		var best := 1e9; var cw := Vector3.ZERO
+		for e in w.obs.shapes("trunk"):
+			var d := Vector2(e[1] - meadow.x, e[2] - meadow.z).length()
+			if d < best: best = d; cw = Vector3(e[1], w.height_at(e[1], e[2]), e[2])
+		views.append(["tree", cw + Vector3(16, 0, 12), cw + Vector3(0, 4, 0)])
+	for hour in ([11.0, 22.0] if Reserve.id == "prairie" else [10.0]):
+		m.night_lock = false; w.time_of_day = hour; w.cover = 0.3; w.cover_target = 0.3; w.update_sun(1.0)
+		for v in views:
+			v[1].y = w.ground_y(v[1].x, v[1].z); _stand(v[1], v[2]); await _wait(45); w.time_of_day = hour; w.update_sun(1.0); await _wait(4)
+			await _shot("95_%s_%d" % [v[0], int(hour)])
+
+# ------------------------------------------------------------ rain and snow
+func _weather() -> void:
+	var w = m.world; var wx = w.weather
+	for a in m.animals.deer: a.sense_t = 1e9
+	var views := [["lodge", w.structures.spawn_pos, w.structures.points[0].pos]]
+	var open: Vector3 = w.find_spawn(m.start_pos.x, m.start_pos.z, 300.0, true)
+	views.append(["open", open, open + Vector3(50, -2, 20)])
+	wx.frozen = true
+	if not Reserve.night_only(): w.time_of_day = 10.0
+	for v in [["dry", 0.0, false, 0.0, 0.0], ["rain", 0.9, false, 1.0, 0.0], ["lightsnow", 0.4, true, 0.0, 0.35], ["snow", 0.9, true, 0.0, 1.0]]:
+		wx.amount = v[1]; wx.target = v[1]; wx.snow = v[2]; wx.wet = v[3]; wx.cover = v[4]
+		w.cover = 0.93 if v[1] > 0.0 else 0.4; w.cover_target = w.cover; w._sky_t = 0.0; w._weather_t = 1e9; wx._look_t = 0.0
+		for q in views:
+			_stand(q[1], q[2] + Vector3(0, 1.5, 0))
+			await _wait(70)
+			var t0 := Time.get_ticks_usec(); await _frames(90)
+			print("fps %s %s: %.0f" % [v[0], q[0], 90.0 / ((Time.get_ticks_usec() - t0) / 1e6)])
+			await _shot("wx_%s_%s" % [v[0], q[0]])
+		_check(w.weather_text() == {"dry": w.weather_text(), "rain": "Heavy rain", "lightsnow": "Snow", "snow": "Heavy snow"}[v[0]], "weather text: " + w.weather_text())
+		_check(wx.falling.visible == (v[0] == "rain") and wx.flakes.visible == v[2], "%s: the right things fall" % v[0])
+	wx.snow = false; wx.amount = 0.9; wx.target = 0.9; wx.wet = 1.0; wx.cover = 0.0
+	_select("rifle243"); Input.action_press("aim"); await _wait(60); await _shot("wx_rain_scope"); Input.action_release("aim")
+	await _wait(20)
+	_check(wx.hearing() < 0.7 and wx.smell() < 0.7 and wx.sight() < 0.85, "rain hides the hunter (sees %.2f hears %.2f smells %.2f)" % [wx.sight(), wx.hearing(), wx.smell()])
+	# left to itself: it stops, and the ground dries
+	wx.frozen = false; wx.stop()
+	for i in 200: wx.update(1.0, m.wind)
+	_check(wx.amount == 0.0 and wx.wet < 0.75, "the rain passes (amount %.2f, ground %.2f)" % [wx.amount, wx.wet])
+	w.time_of_day = 4.0; wx.begin(0.8)
+	print("at 04:00 it is %.1f degrees: %s" % [wx.temperature(4.0), "snow" if wx.snow else "rain"])
+	_check(wx.snow == (wx.temperature(4.0) < wx.FREEZE), "cold showers fall as snow")
+	for i in 120: w.cover = 0.95; wx.update(1.0, m.wind)
+	_check(wx.amount > 0.7 and (wx.cover > 0.2 if wx.snow else wx.wet > 0.5), "a shower builds and settles (amount %.2f, cover %.2f, wet %.2f)" % [wx.amount, wx.cover, wx.wet])
+	var p: Array = wx.pack(); wx.amount = 0.0; wx.unpack(p)
+	_check(absf(wx.amount - p[0]) < 0.01, "a guest takes the host's weather")

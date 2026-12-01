@@ -147,7 +147,7 @@ func tick(dt: float) -> void:
 	running = want_run and moving
 	var target_noise := 0.0
 	if moving:
-		target_noise = (st.run_noise if running else st.noise) * (1.6 if in_water else 1.0) * (0.8 + 0.4 * world.density_at(p.x, p.z)) * noise_mul
+		target_noise = (st.run_noise if running else st.noise) * (1.6 if in_water else 1.0) * (0.8 + 0.4 * world.density_at(p.x, p.z)) * noise_mul * (1.0 - 0.25 * world.weather.wet)          # damp leaves and grass are quiet
 		if perch != null: target_noise *= 0.5
 	target_noise = maxf(target_noise, call_noise)
 	noise = lerpf(noise, target_noise, 1.0 - exp(-dt * 6.0))

@@ -20,7 +20,11 @@ void fragment() {
 	NORMAL_MAP = mix(na, nb, 0.45);
 	NORMAL_MAP_DEPTH = mix(0.5, 0.12, clamp(dist / 500.0, 0.0, 1.0)) * (0.6 + wind);
 	float d = texture(depth_tex, SCREEN_UV).r;
+#if CURRENT_RENDERER == RENDERER_COMPATIBILITY
+	vec4 v = INV_PROJECTION_MATRIX * vec4(vec3(SCREEN_UV, d) * 2.0 - 1.0, 1.0);          // OpenGL stores depth over -1..1
+#else
 	vec4 v = INV_PROJECTION_MATRIX * vec4(SCREEN_UV * 2.0 - 1.0, d, 1.0);
+#endif
 	float thick = max(0.0, -v.z / v.w + VERTEX.z);          // water between the surface and what lies behind it
 	float fres = pow(1.0 - clamp(dot(NORMAL, VIEW), 0.0, 1.0), 4.0);
 	ALBEDO = mix(shallow, deep, clamp(thick / 5.0, 0.0, 1.0));

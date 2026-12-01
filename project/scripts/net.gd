@@ -11,7 +11,8 @@ const MAX_PEERS := 7                 # plus the host = 8 hunters
 const ANIM_NAMES := ["Stand_Eating_01", "Stand_Idle_02", "Stand_Breathing_01", "Lying_Breathing_01", "Walk", "Trot", "Run", "Sprint",
 	"Death_Stand_R01", AnimalManager.TURKEY_WALK, AnimalManager.TURKEY_STRUT,
 	"Wolf|Wolf_WalkFast_F", "Wolf|Wolf_Howl", "Fox|Fox_WalkFast_F", "Fox|Fox_Stand", "Fox|Fox_Howl", "Racoon_Walk", "Racoon_Idle", "Racoon_StandUp-Idle",
-	"metarig|walk", "metarig|run", "metarig|idle", "metarig|eating", "metarig|idle_001"]
+	"metarig|walk", "metarig|run", "metarig|idle", "metarig|eating", "metarig|idle_001",
+	"gait_trot", "gait_gallop", "collapse_l", "collapse_r", "stand_square"]
 const STATES := ["graze", "alert", "flee", "wounded", "dead"]
 
 var m                                # the main scene
@@ -263,7 +264,7 @@ func _animal_snapshot(list: Array) -> void:
 func world_state() -> Dictionary:
 	var w = m.world; var wd = m.wind
 	return {"time": w.time_of_day, "cover": w.cover, "cover_t": w.cover_target, "clock": m.animals.tracks.clock if m.animals and m.animals.tracks else 0.0,
-		"wa": wd.angle, "wta": wd.target_angle, "wb": wd.base, "wtb": wd.target_base, "wt": wd.t, "day": float(Game.settings.day_minutes)}
+		"wa": wd.angle, "wta": wd.target_angle, "wb": wd.base, "wtb": wd.target_base, "wt": wd.t, "day": float(Game.settings.day_minutes), "wx": w.weather.pack()}
 
 @rpc("authority", "call_remote", "reliable")
 func _world(ws: Dictionary) -> void:
@@ -275,7 +276,8 @@ func apply_world(ws: Dictionary) -> void:
 	# small drift is eased away; a jump (the host rested) is taken at once
 	var dt_h: float = wrapf(float(ws.time) - w.time_of_day, -12.0, 12.0)
 	w.time_of_day = fposmod(w.time_of_day + (dt_h if absf(dt_h) > 0.05 else dt_h * 0.5), 24.0)
-	w.cover = ws.cover; w.cover_target = ws.cover_t
+	w.cover = ws.cover; w.cover_target = ws.cover_t; w.weather.frozen = false; w._weather_t = 1e9
+	w.weather.unpack(ws.get("wx", []))
 	wd.angle = ws.wa; wd.target_angle = ws.wta; wd.base = ws.wb; wd.target_base = ws.wtb; wd.t = ws.wt; wd.change = 1e9
 	m.day_minutes_override = ws.day
 	if m.animals and m.animals.tracks and absf(float(ws.clock) - m.animals.tracks.clock) > 0.05: m.animals.tracks.clock = ws.clock

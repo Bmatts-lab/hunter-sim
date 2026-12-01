@@ -56,12 +56,19 @@ var _zero := {}
 var models := []                 # view model per item (or null)
 var flash: OmniLight3D
 var device
+var arms: FPArms
+var _raise := 1.0                # 0 just taken in hand, 1 up
+var _body := [Vector3.ZERO, Vector3.ZERO]      # the weapon's shift and turn while it is worked (eased)
+var _snd_t := 0.0
+var _lag := Vector2.ZERO
+var _last_aim := Vector2.ZERO
 
 func _ready() -> void:
 	base_fov = Game.settings.fov
 	device = preload("res://scripts/device.gd").new(); add_child(device)
 	flash = OmniLight3D.new(); flash.light_color = Color(1, 0.7, 0.4); flash.omni_range = 14; flash.light_energy = 0
 	add_child(flash); flash.position = Vector3(0.1, -0.05, -1.2)
+	arms = FPArms.new(); add_child(arms)
 	rebuild()
 
 var current: Dictionary:
@@ -89,7 +96,7 @@ func rebuild() -> void:
 		var m: Node3D = null
 		match it.kind:
 			"weapon":
-				m = _rifle_model(it.def) if it.def.model == "rifle" else ViewModels.build(it.def.model)
+				m = rifle_model(it.def) if it.def.model == "rifle" else ViewModels.build(it.def.model)
 				if it.def.has("tint") and it.def.model != "rifle": ViewModels.tint(m, it.def.tint)
 			"binoculars": m = ViewModels.build_binoculars()
 			"call", "spray": m = ViewModels.build(it.id)
@@ -113,7 +120,7 @@ func scope_range() -> Array:
 func bino_range() -> Array:
 	return [6.0, 12.0] if Game.owns("binos_rf") else [8.0, 8.0]
 
-func _rifle_model(def: Dictionary) -> Node3D:
+static func rifle_model(def: Dictionary) -> Node3D:
 	var root := Node3D.new()
 	var r: Node3D = load("res://assets/polyhaven/models/bolt_action_rifle_7_62/bolt_action_rifle_7_62_2k.gltf").instantiate()
 	# model: barrel along +X, scope on top. Turn it so the barrel points down -Z (camera forward)
@@ -124,7 +131,7 @@ func _rifle_model(def: Dictionary) -> Node3D:
 	for n in ["bolt_action_rifle_7_62_bolt_a", "bolt_action_rifle_7_62_bolt_b"]:
 		var b: Node3D = r.find_child(n, true, false)
 		if b: bolts.append(b); rest.append(b.position)
-	root.set_meta("bolts", bolts); root.set_meta("bolt_rest", rest)
+	if bolts.size() == 2: ViewModels.part(root, "bolt", bolts[0]); ViewModels.part(root, "bolt_b", bolts[1])
 	var bullet := r.find_child("bolt_action_rifle_7_62_bullet_54mm", true, false)
 	if bullet: bullet.visible = false
 	for mi in r.find_children("*", "MeshInstance3D", true, false):
@@ -189,6 +196,7 @@ func select(i: int) -> void:
 	if i < 0 or i >= items.size() or i == index: return
 	index = i; aiming = false; reloading = 0.0; draw = 0.0; hold_t = 0.0; use_t = 0.0
 	_auto_reload_t = 0.4 if _empty_single(current) else 0.0
+	_raise = 0.0
 	if audio: audio.ui_click()
 
 ## Can this item show a thermal picture? Any scoped gun with the thermal scope, or the binoculars with the monocular.
@@ -304,46 +312,84 @@ func update(dt: float, active: bool) -> void:
 				cooldown = 4.0 if it.kind == "call" else 2.0; use_t = 1.6
 				used.emit(it.id)
 
-	_place_viewmodel(it)
+	_raise = minf(1.0, _raise + dt / 0.35)
+	_place_viewmodel(it, dt)
 	flash.light_energy = maxf(0.0, flash.light_energy - dt * 80.0)
 	_update_projectiles(dt)
 
-func _place_viewmodel(it: Dictionary) -> void:
+func _place_viewmodel(it: Dictionary, dt: float) -> void:
 	for i in models.size():
 		if models[i]: models[i].visible = i == index
 	var m: Node3D = models[index]
-	if m == null: return
+	var kind: String = it.def.model if it.kind == "weapon" else ("device" if it.kind == "device" else str(it.id))
+	if it.kind == "device": m = device
+	if m == null: arms.visible = false; return
 	var bob := sin(player.head_bob) * 0.012 if player.moving and not aiming else 0.0
+	var bobx := cos(player.head_bob * 0.5) * 0.008 if player.moving and not aiming else 0.0
+	# the weapon trails a little behind a quick turn of the body
+	var aim_now := Vector2(player.yaw, player.pitch)
+	var turn := Vector2(wrapf(aim_now.x - _last_aim.x, -PI, PI), aim_now.y - _last_aim.y); _last_aim = aim_now
+	if turn.length() > 0.5: turn = Vector2.ZERO
+	_lag = (_lag - turn * 0.35) * exp(-dt * 11.0); _lag = _lag.limit_length(0.06)
+	var lag := _lag * (1.0 - aim_blend)
+	var up := _raise * _raise * (3.0 - 2.0 * _raise)
+	var low := Vector3(0.02, -0.28, 0.06) * (1.0 - up)
+	var move := {}; var t := 0.0; var state := "idle"
+	var px := {}
+	var bow_hand := 0.0
 	match it.kind:
 		"binoculars":
 			m.visible = aim_blend < 0.92
-			m.position = Vector3(lerpf(0.07, 0.0, aim_blend), lerpf(-0.12, -0.03, aim_blend) + bob, lerpf(-0.3, -0.12, aim_blend))
+			m.position = Vector3(lerpf(0.07, 0.0, aim_blend), lerpf(-0.12, -0.03, aim_blend) + bob, lerpf(-0.3, -0.12, aim_blend)) + low
 			m.rotation = Vector3(lerpf(-0.5, 0.0, aim_blend), lerpf(0.12, 0.0, aim_blend), lerpf(-0.06, 0.0, aim_blend))
 		"call", "spray":
-			var up := clampf(sin(clampf(use_t / 1.6, 0.0, 1.0) * PI), 0.0, 1.0)
-			m.position = Vector3(lerpf(0.15, 0.05, up), lerpf(-0.17, -0.07, up) + bob, lerpf(-0.34, -0.24, up))
-			m.rotation = Vector3(lerpf(0.3, 1.1 if it.id == "call_elk" else 0.5, up), lerpf(-0.3, 0.0, up), 0.0) if it.kind == "call" else Vector3(0, 0.4, 0)
-			if it.id == "call_elk": m.rotation.x = lerpf(0.5, -0.3, up)
+			var lift := clampf(sin(clampf(use_t / 1.6, 0.0, 1.0) * PI), 0.0, 1.0)
+			m.position = Vector3(lerpf(0.15, 0.05, lift), lerpf(-0.17, -0.07, lift) + bob, lerpf(-0.34, -0.24, lift)) + low
+			m.rotation = Vector3(lerpf(0.3, 1.1 if it.id == "call_elk" else 0.5, lift), lerpf(-0.3, 0.0, lift), 0.0) if it.kind == "call" else Vector3(0, 0.4, 0)
+			if it.id == "call_elk": m.rotation.x = lerpf(0.5, -0.3, lift)
 		"weapon":
 			var def: Dictionary = it.def
 			var v: Array = VIEW[def.model]
 			var scoped: bool = def.has("zoom")
+			var is_bow: bool = def.kind == "bow"
 			m.visible = not scoped or aim_blend < 0.92
-			var dip := 0.12 if reloading > 0.0 else 0.0
 			var cyc := 0.0
-			if cooldown > 0.0 and def.kind != "bow": cyc = clampf(1.0 - cooldown / def.cycle_time, 0.0, 1.0)
-			var kick := sin(cyc * PI) * 0.03 if cyc > 0.0 and scoped else 0.0
-			var t := aim_blend if def.kind != "bow" else maxf(draw, aim_blend)
-			var p: Vector3 = (v[0] as Vector3).lerp(v[2], t); var r: Vector3 = (v[1] as Vector3).lerp(v[3], t)
-			m.position = p + Vector3(0, bob - dip - kick + recoil * 0.25, recoil * 0.6)
-			m.rotation = r + Vector3(dip * 2.0 + kick + recoil * 1.2, 0, kick * 3.0)
-			if m.has_meta("bolts"):     # bolt: lift handle, pull back, push forward, lock
-				var bolts: Array = m.get_meta("bolts"); var rest: Array = m.get_meta("bolt_rest")
-				var back := sin((cyc - 0.15) / 0.7 * PI) * 0.085 if cyc > 0.15 and cyc < 0.85 else 0.0
-				for k in bolts.size(): bolts[k].position = rest[k] - Vector3(back, 0, 0)
-			var pump := m.get_node_or_null("pump")
-			if pump: pump.position.z = sin(clampf((cyc - 0.2) / 0.6, 0.0, 1.0) * PI) * 0.085 if cyc > 0.0 else 0.0
-			if def.kind == "bow": ViewModels.set_draw(m, draw, it.mag > 0)
+			if cooldown > 0.0: cyc = clampf(1.0 - cooldown / def.cycle_time, 0.0, 1.0)
+			var moves: Dictionary = FPGrips.MOVES.get(kind, {})
+			if reloading > 0.0 and moves.has("reload"):
+				move = moves.reload; t = clampf(1.0 - reloading / def.reload_time, 0.0, 1.0); state = "reload"
+			elif cooldown > 0.0 and moves.has("cycle"): move = moves.cycle; t = cyc; state = "cycle"
+			for s in move.get("snd", []):
+				if _snd_t < s[0] and t >= s[0] and audio: audio.play(s[1], s[2], s[3])
+			_snd_t = t
+			px = FPGrips.parts_at(kind, move, t)
+			for n in m.get_meta("parts", {}): ViewModels.set_part(m, n, px.get(n, Transform3D()))
+			var b := FPGrips.body_at(move, t)
+			var ease_b := 1.0 - exp(-dt * 13.0)
+			_body = [(_body[0] as Vector3).lerp(b[0], ease_b), (_body[1] as Vector3).lerp(b[1], ease_b)]
+			var kick := sin(cyc * PI) * 0.03 if cyc > 0.0 and scoped and not is_bow else 0.0
+			var bt := aim_blend if not is_bow else maxf(draw, aim_blend)
+			var p: Vector3 = (v[0] as Vector3).lerp(v[2], bt); var r: Vector3 = (v[1] as Vector3).lerp(v[3], bt)
+			m.position = p + _body[0] + low + Vector3(bobx, bob - kick + recoil * 0.25, recoil * 0.6)
+			m.rotation = r + (_body[1] as Vector3) * (PI / 180.0) + Vector3(kick + recoil * 1.2 - 0.5 * (1.0 - up), 0, kick * 3.0)
+			if is_bow:
+				var vis := smoothstep(0.2, 1.0, draw)
+				bow_hand = smoothstep(0.0, 0.2, draw)
+				ViewModels.set_draw(m, vis, it.mag > 0 or (state == "cycle" and t > 0.74))
+				px["nock"] = Transform3D(Basis(), Vector3(0, 0, vis * float(m.get_meta("pull"))))
+			if m.has_meta("bolt_arrow"): m.get_meta("bolt_arrow").visible = it.mag > 0 or (state == "reload" and t > 0.78)
+	if it.kind != "device":
+		m.position += Vector3(-lag.x * 0.5, lag.y * 0.5, 0); m.rotation += Vector3(lag.y, lag.x, 0)
+	arms.visible = m.visible
+	if not m.visible or not FPGrips.GRIPS.has(kind): arms.visible = false; return
+	var want := [FPGrips.hand_at(kind, move, "L", t, px), FPGrips.hand_at(kind, move, "R", t, px)]
+	if it.kind == "weapon" and it.def.kind == "bow" and state == "idle":         # the string hand comes up to draw
+		want[1] = [["pocket", 1.0 - bow_hand, Transform3D()], ["R", bow_hand, px.nock]]
+	arms.pose(m, kind, state, want, dt)
+	var prop := ""; var hand := 1
+	for q in move.get("prop", []):
+		if t >= q[0] and t < q[1]: prop = q[2]; hand = q[3]
+	arms.hold_prop(prop, hand)
 
 func _fire(it: Dictionary) -> void:
 	var def: Dictionary = it.def
