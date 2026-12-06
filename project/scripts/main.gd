@@ -125,6 +125,9 @@ func _build() -> void:
 		if d.global_position.distance_to(player.global_position) < 450.0: tr.seed_trail(d)
 	animals.snort.connect(func(d): if d.global_position.distance_to(player.global_position) < 260.0: sfx.alarm(d.sp.base, d.global_position))
 	animals.hooves.connect(func(d): if d.global_position.distance_to(player.global_position) < 160.0: sfx.flee_steps(d.sp.base, d.global_position))
+	sfx.lightning.connect(func(k): world.flash = maxf(world.flash, k))
+	animals.stomped.connect(func(d): if d.global_position.distance_to(player.global_position) < 90.0: sfx.stomp(d.global_position))
+	animals.stepped.connect(func(d): sfx.animal_step(d.sp.base, d.global_position, world.density_at(d.global_position.x, d.global_position.z)))
 	animals.spooked.connect(_on_spooked)
 	animals.called.connect(_on_called)
 	animals.floated.connect(_on_floated)
@@ -251,6 +254,10 @@ func _process(dt: float) -> void:
 		if water_t < 0.0: water_t = 0.5; water_near = _water_near()
 		_weather_notice()
 		sfx.set_rain(0.0 if world.weather.snow else world.weather.amount)
+		sfx.ground_snow = world.weather.cover; sfx.ground_wet = world.weather.wet
+		sfx.temp_c = world.weather.temperature(world.time_of_day)
+		sfx.heavy_rain = 0.0 if world.weather.snow else world.weather.amount
+		sfx.cover = world.density_at(player.global_position.x, player.global_position.z)
 		sfx.update(dt, wind.speed, world.daylight, player.global_position, world.time_of_day, water_near)
 		_t = _p("sound+water", _t)
 		world.water_mat.set_shader_parameter("wind", clampf(wind.speed / 8.0, 0.1, 1.0))
@@ -281,7 +288,7 @@ func _process(dt: float) -> void:
 	var status := []
 	if player.scent_t > 0.0: status.append("Scent masked  %d:%02d" % [int(player.scent_t) / 60, int(player.scent_t) % 60])
 	if player.perch != null: status.append("In the tower: harder to see and smell")
-	if Game.settings.head_tracking and not ht.receiving(): status.append("Head tracking: waiting for OpenTrack")
+	if Game.settings.head_tracking and not ht.receiving(): status.append("Head tracking: waiting for OpenTrack (Output must be \"UDP over network\", port %d)" % int(Game.settings.ht_port))
 	hud.state = {"heading": player.heading_deg(), "wind": wind, "time": world.time_of_day, "player": player, "weapons": weapons,
 		"cash": Game.profile.cash, "prompt": prompt, "waypoint": waypoint, "bino_range": bino_range, "bino_id": bino_id, "lodge": start_pos,
 		"tracks": animals.tracks, "heard": heard, "clock": animals.tracks.clock, "aim_px": aim_px, "pins": weapons.pins(), "holds": weapons.holds(), "zero": weapons.current.def.get("zero", 0) if weapons.current.kind == "weapon" else 0, "fov": cam.fov,
@@ -302,7 +309,8 @@ func _ht_status(dt: float) -> void:
 	if not Game.settings.head_tracking: hud.ht_status.text = "In OpenTrack choose Output: \"UDP over network\", address 127.0.0.1, port 4242."
 	elif not ht.bound: hud.ht_status.text = "Head tracking: could not open UDP port %d (is another program using it?)" % int(Game.settings.ht_port)
 	elif ht.receiving(): hud.ht_status.text = "Head tracking: receiving  ·  turn %+.0f°  nod %+.0f°" % [rad_to_deg(-ht.rot.y), rad_to_deg(ht.rot.x)]
-	else: hud.ht_status.text = "Head tracking: listening on port %d, no data yet. Press Start in OpenTrack." % int(Game.settings.ht_port)
+	elif ht.odd > 0: hud.ht_status.text = "Head tracking: OpenTrack is sending, but in another format. In OpenTrack set Output to \"UDP over network\" (not FreeTrack)."
+	else: hud.ht_status.text = "Head tracking: listening on port %d, nothing yet. In OpenTrack: Output \"UDP over network\" (click the hammer: 127.0.0.1, port %d), then Start. The tracker preview must be moving." % [int(Game.settings.ht_port), int(Game.settings.ht_port)]
 
 var _wx_told := {}
 ## Says what the weather means for the hunt, once for rain and once for snow.
@@ -647,6 +655,7 @@ func remote_gunshot(origin: Vector3) -> void:
 	if player == null: return
 	var d := origin.distance_to(player.global_position)
 	sfx.play_at("gunshot", origin, 0.0, 5000.0, d / 340.0, 60.0, randf_range(0.97, 1.03))
+	sfx.echo(-linear_to_db(maxf(d / 60.0, 1.0)) * 0.5, d / 340.0)
 
 func _friends() -> Array:
 	var out := []

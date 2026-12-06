@@ -13,11 +13,13 @@ var _rot_t := Vector3.ZERO
 var _lean_t := Vector3.ZERO
 var _last := -100.0
 var packets := 0
+var odd := 0                     # packets that arrived but weren't OpenTrack's 48-byte "UDP over network" format
 
 func start(p: int) -> bool:
 	stop()
 	port = p
-	bound = udp.bind(p, "127.0.0.1") == OK
+	# every address on this PC: OpenTrack may be set to send to 127.0.0.1, "localhost" or the PC's own network address
+	bound = udp.bind(p, "*") == OK
 	return bound
 
 func stop() -> void:
@@ -34,6 +36,7 @@ func poll(dt: float, inv_yaw: bool, inv_pitch: bool) -> void:
 	while udp.get_available_packet_count() > 0:
 		var p := udp.get_packet()
 		if p.size() >= 48: raw = p
+		else: odd += 1
 	if raw.size() >= 48:
 		packets += 1
 		_last = Time.get_ticks_msec() / 1000.0

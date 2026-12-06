@@ -1,5 +1,6 @@
 extends Node
 class_name SoundFX
+signal lightning(strength)
 ## Game audio. Wildlife, footsteps, water, wind and the rifle report are field recordings
 ## (assets/sounds, see CREDITS.md); only small mechanical clicks and UI tones are synthesised.
 
@@ -18,6 +19,14 @@ var gust_t := 30.0
 var rain: AudioStreamPlayer
 var rain_amount := 0.0
 var rng := RandomNumberGenerator.new()
+var crickets: AudioStreamPlayer
+var thunder_t := 40.0
+var ground_snow := 0.0          # 0..1, set by main from the weather: footsteps crunch
+var ground_wet := 0.0
+var temp_c := 15.0              # air temperature: crickets only sing on mild nights
+var heavy_rain := 0.0
+var cover := 0.0                # forest density where the hunter stands: thick forest swallows echoes
+const ECHO_BUS := "Echo"
 
 func _ready() -> void:
 	rng.randomize()
@@ -43,6 +52,21 @@ func _ready() -> void:
 	streams.rain = _rain()
 	rain = AudioStreamPlayer.new(); rain.stream = streams.rain; rain.volume_db = -60.0; add_child(rain)
 	gust = AudioStreamPlayer.new(); gust.stream = streams.wind_gust; gust.volume_db = -20.0; add_child(gust)
+	for i in 4: streams["step_snow_%d" % i] = _crunch(i)
+	streams.stomp = _stomp()
+	streams.thunder_0 = _thunder(0); streams.thunder_1 = _thunder(1)
+	streams.crickets = _crickets()
+	crickets = _loop_player("crickets")
+	_make_echo_bus()
+
+## Echoes: a copy of the shot sent through a dull, roomy bus, as the report comes back off hills and timber.
+func _make_echo_bus() -> void:
+	if AudioServer.get_bus_index(ECHO_BUS) >= 0: return
+	AudioServer.add_bus(); var b := AudioServer.bus_count - 1
+	AudioServer.set_bus_name(b, ECHO_BUS); AudioServer.set_bus_send(b, "Master")
+	var lp := AudioEffectLowPassFilter.new(); lp.cutoff_hz = 1400.0; AudioServer.add_bus_effect(b, lp)
+	var rv := AudioEffectReverb.new(); rv.room_size = 0.95; rv.damping = 0.75; rv.spread = 1.0; rv.wet = 0.55; rv.dry = 0.45; rv.predelay_msec = 60.0
+	AudioServer.add_bus_effect(b, rv)
 
 func _loop_player(n: String) -> AudioStreamPlayer:
 	var s: AudioStreamWAV = streams[n]
@@ -176,9 +200,107 @@ func _distress() -> AudioStreamWAV:
 		for i in int(gap * RATE): out.append(0.0); t_all += 1.0 / RATE
 	return _wav(out)
 
-func play(name: String, db := 0.0, pitch := 1.0) -> void:
-	var p := AudioStreamPlayer.new(); p.stream = streams[name]; p.volume_db = db; p.pitch_scale = pitch
+## A boot in snow: a quick run of tiny crackles as the crust gives, low and soft underneath.
+func _crunch(seed_n: int) -> AudioStreamWAV:
+	var r := RandomNumberGenerator.new(); r.seed = 7001 + seed_n * 31
+	var n := int(0.3 * RATE); var out := PackedFloat32Array(); out.resize(n)
+	var lp := 0.0
+	for i in n:
+		var t := float(i) / RATE
+		var env := minf(1.0, t / 0.02) * exp(-t * 9.0)
+		var w := r.randf_range(-1.0, 1.0)
+		lp += (w - lp) * 0.25                                   # body of the crunch
+		var grain := 0.0
+		if r.randf() < 0.035 * env * 4.0: grain = r.randf_range(-1.0, 1.0) * 1.4      # crystals snapping
+		var v := (lp * 0.9 + grain) * env
+		out[i] = v
+	return _wav(out)
+
+## A deer stamping a front hoof: a dull knock in the ground.
+func _stomp() -> AudioStreamWAV:
+	var n := int(0.18 * RATE); var out := PackedFloat32Array(); out.resize(n)
+	var lp := 0.0
+	for i in n:
+		var t := float(i) / RATE
+		lp += (rng.randf_range(-1.0, 1.0) - lp) * 0.08
+		out[i] = (sin(TAU * 70.0 * t) * 0.8 + lp * 2.5) * exp(-t * 30.0) * minf(1.0, t / 0.002)
+	return _wav(out)
+
+## Far thunder: brown noise in slow swells that roll on for several seconds.
+func _thunder(v: int) -> AudioStreamWAV:
+	var r := RandomNumberGenerator.new(); r.seed = 4242 + v
+	var dur := 6.5 + v * 1.5
+	var n := int(dur * RATE); var out := PackedFloat32Array(); out.resize(n)
+	var b := 0.0; var lp := 0.0
+	var swells := []
+	for k in 5 + v * 2: swells.append([r.randf_range(0.0, dur * 0.6), r.randf_range(0.4, 1.0), r.randf_range(0.6, 2.0)])
+	for i in n:
+		var t := float(i) / RATE
+		b = clampf(b + r.randf_range(-1.0, 1.0) * 0.06, -1.0, 1.0) * 0.998
+		lp += (b - lp) * 0.05
+		var env := 0.0
+		for sw in swells:
+			var x: float = (t - sw[0]) / sw[2]
+			if x > 0.0: env += sw[1] * x * exp(1.0 - x * 2.0)
+		out[i] = lp * env * 2.2 * minf(1.0, (dur - t) / 1.5)
+	return _wav(out)
+
+## Field crickets on a summer night: several insects at different distances, each with its own pitch and pace.
+func _crickets() -> AudioStreamWAV:
+	var dur := 8.0
+	var n := int(dur * RATE); var out := PackedFloat32Array(); out.resize(n)
+	var r := RandomNumberGenerator.new(); r.seed = 99
+	for c in 6:
+		var f := r.randf_range(3900.0, 4900.0)
+		var gain := r.randf_range(0.04, 0.16)
+		var period := r.randf_range(0.42, 0.75)           # one chirp each period
+		var pulses := r.randi_range(2, 4)
+		var t0 := r.randf_range(0.0, period)
+		var t := t0
+		while t < dur - 0.2:
+			for k in pulses:
+				var start := int((t + k * 0.034) * RATE)
+				for j in int(0.022 * RATE):
+					var i := start + j
+					if i >= n: break
+					var e := sin(PI * float(j) / (0.022 * RATE))
+					out[i] += sin(TAU * f * float(i) / RATE) * e * gain
+			t += period * r.randf_range(0.93, 1.07)
+	# fade the seam so the loop doesn't click
+	for i in 400: out[i] *= i / 400.0; out[n - 1 - i] *= i / 400.0
+	return _wav(out)
+
+func play(name: String, db := 0.0, pitch := 1.0, bus := "Master") -> void:
+	var p := AudioStreamPlayer.new(); p.stream = streams[name]; p.volume_db = db; p.pitch_scale = pitch; p.bus = bus
 	add_child(p); p.play(); p.finished.connect(p.queue_free)
+
+## The shot rolling back off the hills: a few late, dull copies. Open country echoes most; thick timber
+## soaks it up. delay: when the report itself reaches the hunter (far shots).
+func echo(db := 0.0, delay := 0.0, pitch := 1.0) -> void:
+	var open := 1.0 - clampf(cover, 0.0, 1.0) * 0.6
+	var t := delay
+	for k in 3:
+		t += rng.randf_range(0.35, 1.1) * (1.0 + k * 0.6)
+		var lvl := db - 12.0 - k * 6.0 + linear_to_db(open)
+		_later("gunshot", t, lvl, pitch * rng.randf_range(0.86, 0.94))
+
+func _later(name: String, t: float, db: float, pitch: float) -> void:
+	await get_tree().create_timer(t).timeout
+	play(name, db, pitch, ECHO_BUS)
+
+## A suspicious deer stamping a hoof.
+func stomp(pos: Vector3) -> void:
+	play_at("stomp", pos, -4.0, 90.0, 0.0, 8.0, rng.randf_range(0.9, 1.1))
+	play_at("stomp", pos, -6.0, 90.0, rng.randf_range(0.5, 0.9), 8.0, rng.randf_range(0.9, 1.1))
+
+## An undisturbed animal walking close by: soft steps in grass, leaves or snow.
+func animal_step(base: String, pos: Vector3, forest: float) -> void:
+	var big: bool = base in ["elk", "bear"]
+	var small: bool = base in ["fox", "raccoon", "bobcat", "turkey", "coyote"]
+	var n := "step_leaf_%d" % (rng.randi() % 5) if rng.randf() < forest * 1.3 else "step_grass_%d" % (rng.randi() % 8)
+	if ground_snow > 0.45: n = "step_snow_%d" % (rng.randi() % 4)
+	var db := -13.0 if big else (-24.0 if small else -17.0)
+	play_at(n, pos, db, 45.0, 0.0, 4.0, rng.randf_range(0.7, 0.8) if big else rng.randf_range(0.95, 1.15))
 
 ## Positional one-shot. `unit` is the distance (m) at which the clip plays at full level.
 func play_at(name: String, pos: Vector3, db := 0.0, max_dist := 400.0, delay := 0.0, unit := 12.0, pitch := 1.0) -> void:
@@ -190,7 +312,9 @@ func play_at(name: String, pos: Vector3, db := 0.0, max_dist := 400.0, delay := 
 	if delay > 0.0: await get_tree().create_timer(delay).timeout
 	if is_instance_valid(p): p.play(); p.finished.connect(p.queue_free)
 
-func gunshot(pitch := 1.0, db := 0.0) -> void: play("gunshot", db, pitch * rng.randf_range(0.97, 1.03))
+func gunshot(pitch := 1.0, db := 0.0) -> void:
+	play("gunshot", db, pitch * rng.randf_range(0.97, 1.03))
+	echo(db, 0.0, pitch)
 func bolt_cycle(pitch := 1.0) -> void:
 	await get_tree().create_timer(0.3 * pitch).timeout; play("bolt", -6.0, pitch)
 	await get_tree().create_timer(0.35 * pitch).timeout; play("bolt2", -6.0, pitch)
@@ -221,6 +345,7 @@ func impact(kind: String, dist: float, arrow := false) -> void:
 func footstep(loud: float, water: bool, cover := 0.0) -> void:
 	var n := "step_grass_%d" % (rng.randi() % 8)
 	if rng.randf() < cover * 1.4: n = "step_leaf_%d" % (rng.randi() % 5)
+	if ground_snow > 0.45 and not water: n = "step_snow_%d" % (rng.randi() % 4)
 	if water: n = "step_water"
 	play(n, lerpf(-17.0, -1.0, sqrt(clampf(loud, 0.0, 1.0))), rng.randf_range(0.94, 1.06))
 func ui_click() -> void: play("click", -10.0)
@@ -267,6 +392,19 @@ func update(dt: float, wind_speed: float, daylight: float, pos := Vector3.ZERO, 
 	elif rain.playing:
 		rain.volume_db = move_toward(rain.volume_db, -60.0, dt * 12.0)
 		if rain.volume_db < -55.0: rain.stop()
+	# crickets on mild nights (not in rain or snow); in thick forest a little quieter
+	var night := 1.0 - smoothstep(4.8, 5.8, hour) if hour < 12.0 else smoothstep(20.0, 21.2, hour)
+	var warm := smoothstep(7.0, 13.0, temp_c)
+	var cr := night * warm * (1.0 - clampf(rain_amount * 2.0, 0.0, 1.0)) * (1.0 - ground_snow) * 0.5
+	crickets.volume_db = lerpf(crickets.volume_db, linear_to_db(maxf(cr, 0.0005)), minf(1.0, dt * 0.4))
+	# thunder now and then in a downpour
+	if heavy_rain > 0.7:
+		thunder_t -= dt
+		if thunder_t < 0.0:
+			thunder_t = rng.randf_range(35.0, 110.0)
+			var ang := rng.randf() * TAU; var d := rng.randf_range(1200.0, 4500.0)
+			lightning.emit(clampf(1.6 - d / 3000.0, 0.25, 1.0))           # the flash now, the thunder when the sound gets here
+			play_at("thunder_%d" % (rng.randi() % 2), pos + Vector3(sin(ang) * d, 300.0, cos(ang) * d), 0.0, 20000.0, minf(d / 340.0, 9.0), 3000.0, rng.randf_range(0.8, 1.05))
 	# wind is heard as occasional gusts through the trees, not a constant hiss
 	gust_t -= dt
 	if gust_t < 0.0:

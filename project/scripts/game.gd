@@ -1,13 +1,19 @@
 extends Node
 ## Autoload: input bindings, settings and the saved hunter profile (cash, gear, ammunition, harvest log).
 
-const SETTINGS_PATH := "user://settings.json"
-const PROFILE_PATH := "user://profile.json"
+## Progress and settings live in a "Saved" folder next to the game, so a copy on a thumb drive keeps its
+## hunter on every PC. If that folder can't be written (the game sits in Program Files, a read-only share),
+## they fall back to the per-PC folder (user://). Graphics mode stays per PC on purpose: each PC has its own card.
+const SAVE_FOLDER := "Saved"
+var data_dir := "user://"
+var data_dir_portable := false
+var SETTINGS_PATH := "user://settings.json"
+var PROFILE_PATH := "user://profile.json"
 const WELCOME_GRANT := 1000
 
 var settings := {"quality": "medium", "sensitivity": 1.0, "volume": 0.8, "fov": 70.0, "day_minutes": 48.0, "start_hour": 5.67,
 	"reserve": "cascade", "head_tracking": false, "ht_port": 4242, "ht_inv_yaw": false, "ht_inv_pitch": false, "vsync": "smooth",
-	"player_name": "", "mp_address": "", "yards": true, "precip": true}
+	"player_name": "", "mp_address": "", "yards": true, "precip": true, "fps_limit": "screen", "render_scale": "auto"}
 var profile := {"cash": 0, "harvests": []}
 var testing := false            # automated test run: uses a throw-away profile and never saves
 var auto_start := false         # set before reloading the scene to travel straight into another reserve
@@ -16,6 +22,7 @@ var pending_join := ""          # set before reloading the scene to join a multi
 func _ready() -> void:
 	testing = OS.get_cmdline_user_args().has("autotest")
 	_bind_inputs()
+	_pick_data_dir()
 	settings.merge(_load(SETTINGS_PATH), true)
 	if testing:
 		profile = {"cash": 50000, "harvests": [], "owned": ["rifle243", "binoculars", "scout"], "ammo": {"a243": 24}, "uses": {}, "loadout": ["rifle243", ""], "v": 3}
@@ -31,6 +38,7 @@ func _ready() -> void:
 	Reserve.select(str(settings.reserve))
 	AudioServer.set_bus_volume_db(0, linear_to_db(settings.volume))
 	apply_vsync()
+	apply_render_scale.call_deferred()
 	# started from one of the "If it crashes - try Mode N" files: that mode works on this PC, so keep it for
 	# the next start too (and after updates, which restart the game without the batch file)
 	var cl := OS.get_cmdline_args()
@@ -67,6 +75,62 @@ func text(s: String) -> String:
 const VSYNC_MODES := {"smooth": DisplayServer.VSYNC_MAILBOX, "off": DisplayServer.VSYNC_DISABLED, "classic": DisplayServer.VSYNC_ENABLED}
 func apply_vsync() -> void:
 	DisplayServer.window_set_vsync_mode(VSYNC_MODES.get(str(settings.vsync), DisplayServer.VSYNC_MAILBOX))
+	apply_fps_limit()
+
+# ------------------------------------------------------------------ frame limit and render scale
+## "Smooth" V-Sync (mailbox) keeps drawing frames the screen never shows: a 60 Hz screen and a card that
+## can do 140 fps meant the card ran flat out for nothing. The limit stops at the screen's rate (or 60/30).
+const FPS_LIMITS := ["screen", "60", "30", "off"]
+func screen_hz() -> float:
+	var hz := DisplayServer.screen_get_refresh_rate()
+	return hz if hz > 20.0 else 60.0
+func fps_target() -> float:
+	match str(settings.get("fps_limit", "screen")):
+		"60": return 60.0
+		"30": return 30.0
+		"off": return 0.0
+	return roundf(screen_hz())
+func apply_fps_limit() -> void:
+	Engine.max_fps = 0 if testing else int(fps_target())     # tests measure the real speed
+
+## 3D drawn at a lower resolution and scaled up (FSR sharpening on Vulkan; plain on OpenGL). The HUD stays
+## sharp. "auto" lowers the scale only while the game can't keep up, and raises it again when it can.
+const RENDER_SCALES := ["auto", "100", "85", "70", "55"]
+var render_scale := 1.0
+var _rs_slow := 0.0; var _rs_fast := 0.0; var _rs_hold := 0.0; var _rs_frames := 0; var _rs_time := 0.0
+func apply_render_scale() -> void:
+	var v := str(settings.get("render_scale", "auto"))
+	if v != "auto": render_scale = float(v) / 100.0
+	elif testing: render_scale = 1.0
+	_set_scale(render_scale)
+func _set_scale(x: float) -> void:
+	render_scale = clampf(x, 0.5, 1.0)
+	var vp := get_viewport()
+	if vp == null: return
+	var gl := RenderingServer.get_current_rendering_method() == "gl_compatibility"
+	vp.scaling_3d_mode = Viewport.SCALING_3D_MODE_BILINEAR if gl or render_scale >= 0.999 else Viewport.SCALING_3D_MODE_FSR
+	vp.fsr_sharpness = 0.35
+	vp.scaling_3d_scale = render_scale
+
+func _process(dt: float) -> void:
+	if testing or str(settings.get("render_scale", "auto")) != "auto": return
+	if get_tree().paused: return
+	_rs_frames += 1; _rs_time += dt; _rs_hold = maxf(_rs_hold - dt, 0.0)
+	if _rs_time < 1.0: return
+	var fps := _rs_frames / _rs_time
+	_rs_frames = 0; _rs_time = 0.0
+	if dt > 0.5: return                         # loading hitch, not a slow card
+	var target := fps_target()
+	if target <= 0.0: target = 60.0
+	target = minf(target, 60.0) * 0.92          # aim for a steady 55+; higher refresh screens don't push the scale down
+	if fps < target:
+		_rs_slow += 1.0; _rs_fast = 0.0
+		if _rs_slow >= 3.0 and render_scale > 0.6:
+			_set_scale(render_scale - 0.05); _rs_slow = 0.0; _rs_hold = 20.0
+	else:
+		_rs_slow = 0.0; _rs_fast += 1.0
+		if _rs_fast >= 6.0 and _rs_hold <= 0.0 and render_scale < 1.0:
+			_set_scale(render_scale + 0.05); _rs_fast = 0.0; _rs_hold = 8.0
 
 # ------------------------------------------------------------------ graphics mode (renderer)
 ## Which renderer the game starts with. Saved in user://graphics.cfg, which project.godot names as its settings
@@ -145,10 +209,15 @@ func _bind_inputs() -> void:
 		InputMap.action_add_event(pair[0], mb)
 
 func _load(path: String) -> Dictionary:
-	if not FileAccess.file_exists(path): return {}
-	var f := FileAccess.open(path, FileAccess.READ)
-	var d = JSON.parse_string(f.get_as_text())
-	return d if d is Dictionary else {}
+	for p in [path, path + ".bak"]:        # a damaged save (drive pulled mid-write) falls back to the last good one
+		if not FileAccess.file_exists(p): continue
+		var f := FileAccess.open(p, FileAccess.READ)
+		if f == null: continue
+		var d = JSON.parse_string(f.get_as_text())
+		if d is Dictionary:
+			if p != path: print("saves: %s was damaged, using the backup" % path.get_file())
+			return d
+	return {}
 
 ## Loads a raw image shipped with the game (works in exported builds).
 func load_image(path: String) -> Image:
@@ -163,11 +232,53 @@ func load_raw_f32(path: String) -> Image:
 func save_settings() -> void:
 	AudioServer.set_bus_volume_db(0, linear_to_db(settings.volume))
 	if testing: return   # test runs never touch the real settings either
-	var f := FileAccess.open(SETTINGS_PATH, FileAccess.WRITE); f.store_string(JSON.stringify(settings))
+	_write_safely(SETTINGS_PATH, JSON.stringify(settings))
 
 func save_profile() -> void:
 	if testing: return   # test runs never touch the real save
-	var f := FileAccess.open(PROFILE_PATH, FileAccess.WRITE); f.store_string(JSON.stringify(profile))
+	_write_safely(PROFILE_PATH, JSON.stringify(profile))
+
+# ------------------------------------------------------------ where saves live
+## Exported game: <game folder>/Saved when it can be written there. The first time, the hunter saved on
+## this PC by an older version (in user://) is copied in, so nobody loses progress. Editor and tests: user://.
+func _pick_data_dir() -> void:
+	var args := OS.get_cmdline_user_args()
+	var forced := ""
+	for a in args:
+		if a.begins_with("save_dir="): forced = a.substr(9)      # tests: try the portable folder somewhere else
+	if forced == "" and (testing or not OS.has_feature("template")): return
+	var dir := forced if forced != "" else OS.get_executable_path().get_base_dir().path_join(SAVE_FOLDER)
+	if DirAccess.make_dir_recursive_absolute(dir) != OK and not DirAccess.dir_exists_absolute(dir): return
+	var probe := dir.path_join(".write_test")
+	var f := FileAccess.open(probe, FileAccess.WRITE)
+	if f == null: return
+	f.store_string("ok"); f.close(); DirAccess.remove_absolute(probe)
+	data_dir = dir; data_dir_portable = true
+	SETTINGS_PATH = dir.path_join("settings.json")
+	PROFILE_PATH = dir.path_join("profile.json")
+	# first start of a portable copy: bring this PC's existing hunter along
+	for n in ["profile.json", "settings.json"]:
+		var src := ProjectSettings.globalize_path("user://" + n)
+		var dst := dir.path_join(n)
+		if not FileAccess.file_exists(dst) and not FileAccess.file_exists(dst + ".bak") and FileAccess.file_exists(src):
+			DirAccess.copy_absolute(src, dst)
+			print("saves: copied %s from %s" % [n, src])
+	print("saves: %s" % dir)
+
+## Writes a save so that pulling a thumb drive mid-save can't wipe it: new file first, the old one kept as
+## .bak, then the new one moved into place. _load falls back to the .bak if the main file is damaged.
+func _write_safely(path: String, text: String) -> void:
+	var tmp := path + ".tmp"
+	var f := FileAccess.open(tmp, FileAccess.WRITE)
+	if f == null:
+		push_warning("couldn't save %s (%s)" % [path, error_string(FileAccess.get_open_error())]); return
+	f.store_string(text); f.flush(); f.close()
+	var gp := ProjectSettings.globalize_path(path)
+	if FileAccess.file_exists(path):
+		DirAccess.remove_absolute(gp + ".bak")
+		DirAccess.rename_absolute(gp, gp + ".bak")
+	if DirAccess.rename_absolute(ProjectSettings.globalize_path(tmp), gp) != OK:
+		DirAccess.copy_absolute(ProjectSettings.globalize_path(tmp), gp)
 
 # ------------------------------------------------------------ inventory
 func owns(id: String) -> bool:

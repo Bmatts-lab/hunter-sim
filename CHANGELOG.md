@@ -2,6 +2,24 @@
 
 Versions follow MAJOR.MINOR.PATCH: PATCH = bug fixes, MINOR = new features/content, MAJOR = 1.0 public release / breaking changes (saves).
 
+## 0.14.0 — 2026-12-05
+- **Progress travels with the game.** Your hunter, money, gear and settings are now saved in a "Saved" folder inside the game folder, so a copy on a thumb drive keeps its progress on every PC. The first time the new version starts, it brings in the hunter already saved on that PC. Updates never touch the Saved folder. If the game folder can't be written (for example in Program Files), it saves on the PC as before. The main menu says which, bottom left. The graphics mode is still remembered per PC.
+- **Saves can't be wiped by pulling the drive.** The game writes a new save next to the old one and keeps the previous one as a backup, so a drive pulled mid-save falls back to the last good save.
+- **Trees are solid where the bark is.** Every tree's trunk is now measured from its actual model. Big Douglas firs were solid only to half their real thickness, so you walked half a metre into them; thin pines blocked you a hand's width before the bark; and on two pines and both dead snags the solid part sat up to 0.9 m beside the trunk. Bullets hit the same real trunks.
+- **Your gun doesn't go through things.** Walk up to a tree, rock or wall and the gun draws back toward you and tips its muzzle up along it, instead of sticking into it.
+- **Head tracking is easier to set up.** The game now accepts OpenTrack data sent to any of this PC's addresses, not only 127.0.0.1. Settings tells you if OpenTrack is sending in the wrong format (its default "freetrack" output instead of "UDP over network"), and the README walks through it.
+- **Easier on the graphics card.** A new **Frame limit** setting stops the game drawing frames your screen can't show. Before, "Smooth" V-Sync let a fast card run flat out at 140+ fps on a 60 Hz screen. It now matches your screen by default, with 60 fps, 30 fps (quiet and cool) and no limit to choose from.
+- **Render resolution.** Draws the 3D world at a lower resolution and sharpens it back up (FSR on Normal mode), while the HUD stays sharp. **Auto** (the default) lowers it only while the game can't hold a steady frame rate, and raises it again when it can. You can also fix it at 100/85/70/55%.
+- **Shots echo.** Every shot rolls back off the hills, more in open country, less in thick timber. Other hunters' shots echo too.
+- **Snow crunches** underfoot (yours and the animals').
+- **Crickets** sing on mild nights, and stop in rain, snow and cold.
+- **Thunderstorms.** Heavy rain brings lightning that lights up the land, and thunder that arrives seconds later, depending on how far away the strike was.
+- **Hear them coming.** A calm animal walking within about 30 m can be heard stepping through grass, leaves or snow. Elk and bears sound heavier than deer, and small animals are barely audible.
+- **Deer and elk stamp a hoof** when they're suspicious but haven't placed you yet.
+- **Herds keep watch together.** When one animal stares at you, the others near it stop feeding and look the same way.
+- **They run for cover.** Spooked and wounded animals bend their escape toward the nearest thick timber instead of running in a dead straight line.
+- **The look back.** A spooked deer or elk often stops once, 60–170 m out, to look back over its shoulder for a few seconds before running on. It does this less often after it smelled you, and rarely after a shot.
+
 ## 0.13.0 — 2026-11-30
 Everything from 0.12.0 and 0.11.0 below, plus:
 - **Your own hands.** Gloved hands and jacket sleeves hold every gun, bow, call, the binoculars, scent spray and the Scout. The fingers close on whatever they hold.

@@ -1,4 +1,4 @@
-HUNTER SIM v0.13.0 - early access
+HUNTER SIM v0.14.0 - early access
 ================================
 (Version shown bottom-right of the main menu. Changes per version: CHANGELOG.md)
 
@@ -100,9 +100,14 @@ Multiplayer (co-op, up to 8 hunters)
 
 Head tracking (optional, needs a webcam)
   1. Install OpenTrack (free). Input: "neuralnet tracker". Output: "UDP over network", address 127.0.0.1, port 4242.
-  2. Press Start in OpenTrack, then turn on Head tracking in the game's Settings.
+     (Output is a drop-down in OpenTrack's main window; the default "freetrack 2.0 Enhanced" does NOT
+     work. Click the hammer button next to it to set the address and port.)
+  2. Press Start in OpenTrack - the little face/octopus preview should move with your head - then turn on
+     Head tracking in the game's Settings. The Settings screen says whether data is arriving.
   3. Turning your head looks around; the weapon stays where your body aims. It switches off while you aim.
   If left and right are swapped, tick the reverse boxes in Settings.
+  "Waiting for OpenTrack" means nothing is arriving: OpenTrack isn't started, its Output isn't "UDP over
+  network", or the port isn't 4242 on both sides.
 
 Settings also let you pick the time of day and how long a full day lasts.
 
@@ -113,5 +118,10 @@ Updates
   (If the game folder is somewhere Windows won't let it write, e.g. Program Files, it tells you; move the folder
   to Desktop or Documents instead.) Every version is also on the Releases page of the game's GitHub.
 
-Saves are kept in %APPDATA%\Godot\app_userdata\Hunter Sim\ - they survive updates and reinstalls.
+Your hunter (money, gear, harvests) and settings are saved in the "Saved" folder inside the game folder,
+so a copy on a thumb drive keeps your progress on every PC. Updates never touch that folder. To move to a
+new copy of the game, copy the Saved folder into it. (If the game folder can't be written, for example in
+Program Files, saves go to %APPDATA%\Godot\app_userdata\Hunter Sim\ on that PC instead; the main menu says
+which, bottom left.) The first time a copy starts, it brings in the hunter already saved on that PC.
+The graphics mode (Mode 2/3/4) is remembered per PC, because every PC has its own graphics card.
 Credits for the 3D models, textures and sounds are in CREDITS.md; engine licenses in THIRD_PARTY_LICENSES.txt.

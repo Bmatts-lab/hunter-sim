@@ -177,6 +177,8 @@ func run() -> void:
 		await _maps(); print("FAILS=%d" % fails); get_tree().quit(); return
 	if args.has("anim"):
 		await _anim(); print("FAILS=%d" % fails); get_tree().quit(); return
+	if args.has("savefile"):
+		_savefile(); print("FAILS=%d" % fails); get_tree().quit(); return
 	if args.has("weather"):
 		await _weather(); print("FAILS=%d" % fails); get_tree().quit(); return
 	if args.has("predators"):
@@ -372,6 +374,22 @@ func _solids(w) -> void:
 	m.weapons.hit.disconnect(cb)
 	_check(hits.size() > 0 and hits[0] == "wood", "a rifle shot at the cabin hits its wall: %s" % str(hits))
 	await _shot("18b_wall_hit")
+	# --- a rifle held against a big trunk: it draws back and tips up instead of going into the bark
+	var big = null
+	for e in obs.shapes("trunk"):
+		if int(e[0]) == Obstacles.CYL and e[3] > 0.95 and w.slope_at(e[1], e[2]) < 0.2 and w.in_bounds(e[1], e[2], 150.0) and w.height_at(e[1], e[2]) > w.WATER_LEVEL + 1.0:
+			big = e; break
+	if big != null:
+		var ftc := Vector3(big[1], 0, big[2])
+		var tsp: Vector3 = ftc + Vector3(big[3] + 0.5, 0, 0); tsp.y = w.height_at(tsp.x, tsp.z)
+		m.player.spawn(tsp); m.player.set_stance("stand"); await _wait(5)
+		Input.action_press("move_forward")
+		_look(ftc + Vector3(0, w.height_at(ftc.x, ftc.z) + 1.5, 0))
+		await _wait(60); Input.action_release("move_forward"); await _wait(30)
+		var fgap: float = Vector2(m.player.global_position.x - ftc.x, m.player.global_position.z - ftc.z).length() - big[3]
+		_check(fgap > 0.3, "against a big fir: the body stops at its bark (%.2f m from the trunk's edge, trunk radius %.2f)" % [fgap, big[3]])
+		_check(m.weapons._block > 0.2, "against a big fir: the rifle is pushed back %.2f m instead of going into it" % m.weapons._block)
+		await _shot("18g_rifle_at_tree")
 	# --- pictures: every solid shape drawn over the models
 	w.time_of_day = 11.0; w._sky_t = 0.0
 	var places := [["18c_lodge", lodge.pos - out * 2.0, 15.0, 12.0, 2.0]]
@@ -1471,3 +1489,18 @@ func _weather() -> void:
 	_check(wx.amount > 0.7 and (wx.cover > 0.2 if wx.snow else wx.wet > 0.5), "a shower builds and settles (amount %.2f, cover %.2f, wet %.2f)" % [wx.amount, wx.cover, wx.wet])
 	var p: Array = wx.pack(); wx.amount = 0.0; wx.unpack(p)
 	_check(absf(wx.amount - p[0]) < 0.01, "a guest takes the host's weather")
+
+## Saves: a new save replaces the old one and keeps it as .bak; a damaged save falls back to the .bak.
+func _savefile() -> void:
+	var dir := ProjectSettings.globalize_path("user://savefile_test")
+	DirAccess.make_dir_recursive_absolute(dir)
+	var f := dir.path_join("profile.json")
+	for x in [f, f + ".bak", f + ".tmp"]: DirAccess.remove_absolute(x)
+	Game._write_safely(f, JSON.stringify({"cash": 1}))
+	_check(Game._load(f).get("cash") == 1.0, "first save reads back")
+	Game._write_safely(f, JSON.stringify({"cash": 2}))
+	_check(Game._load(f).get("cash") == 2.0 and FileAccess.file_exists(f + ".bak") and not FileAccess.file_exists(f + ".tmp"), "second save replaces it, the first kept as .bak, no .tmp left")
+	var w := FileAccess.open(f, FileAccess.WRITE); w.store_string("{\"cash\": 3"); w.close()        # cut off mid-write
+	_check(Game._load(f).get("cash") == 1.0, "a damaged save falls back to the backup (%s)" % str(Game._load(f)))
+	for x in [f, f + ".bak"]: DirAccess.remove_absolute(x)
+	DirAccess.remove_absolute(dir)

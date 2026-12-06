@@ -16,6 +16,7 @@ signal progress(text: String)
 var terrain: Terrain3D
 var sun: DirectionalLight3D
 var env: Environment
+var flash := 0.0                # lightning, 0..1, fades in a fraction of a second
 var sky_mat: ShaderMaterial
 var density_img: Image
 var time_of_day := 6.0      # hours
@@ -181,6 +182,9 @@ func update_sun(dt := 0.0, wind = null) -> void:
 	env.ambient_light_energy = lerpf((0.6 if compat else 0.32) if Reserve.night_only() else 0.9, 1.0, daylight)        # the sky shader itself darkens at night
 	if compat and not Reserve.night_only():          # OpenGL gets little light from the sky: fill the shadows with a plain sky colour
 		env.ambient_light_sky_contribution = 0.35; env.ambient_light_color = Color(0.85, 0.95, 1.1) * lerpf(0.1, 1.0, daylight)
+	if flash > 0.0:                  # lightning: the whole landscape lights up for a moment
+		env.ambient_light_energy += flash * lerpf(3.0, 1.0, daylight)
+		flash = maxf(0.0, flash - dt * 7.0)
 	# weather: cloud cover wanders slowly, clouds drift on the wind
 	_weather_t -= dt
 	if _weather_t < 0.0:
@@ -453,13 +457,15 @@ func _scatter() -> void:
 				elif r < 0.97: id = 5; s = rng.randf_range(0.8, 1.6)
 				elif r < 0.985: id = 6; s = rng.randf_range(0.9, 1.3)
 				else: id = 7; s = rng.randf_range(0.9, 1.3)
-				lists[id].append(_xf(px, pz, s, 0.3, 0.03, 1.1 if id == 0 else 0.8))
+				var txf := _xf(px, pz, s, 0.3, 0.03, 1.1 if id == 0 else 0.8)
+				lists[id].append(txf)
 				if id == 22: pass                                  # sagebrush: you push through it
-				elif id != 5: _add_tree(px, pz, 0.45 * s)
+				elif id != 5: _add_tree_fit(id, txf)
 				else: obs.add_cylinder(px, pz, 0.12 * s, h - 1.0, h + 2.6 * s, TRUNK, Obstacles.WOOD, "sapling")
 			# lone trees in meadows
 			elif h > 1.5 and not on_trail and d < 0.1 and rng.randf() < 0.015:
-				lists[20 if prairie else 0].append(_xf(px, pz, rng.randf_range(1.0, 1.4), 0.3, 0.02, 0.75)); _add_tree(px, pz, 0.5)
+				var lxf := _xf(px, pz, rng.randf_range(1.0, 1.4), 0.3, 0.02, 0.75)
+				lists[20 if prairie else 0].append(lxf); _add_tree_fit(20 if prairie else 0, lxf)
 			x += spacing
 		z += spacing
 	# --- understory, rocks, grass
@@ -553,6 +559,17 @@ var last_hit_kind := "tree"      # what segment_tree_hit() last hit: "tree", "ro
 var _aabb_cache := {}
 const STEP_UP := Obstacles.STEP_UP
 const TRUNK := Obstacles.WALK | Obstacles.SHOT | Obstacles.COVER
+
+## Each tree model's real trunk at scale 1, measured from its bark mesh by tools/measure_trunks.gd:
+## [centre x, centre z, radius] around chest height. Several models' trunks are well off their origin.
+const TRUNK_FIT := {0: [-0.06, -0.09, 1.08], 1: [-0.08, 0.08, 0.17], 2: [0.21, -0.26, 0.21], 3: [-0.15, -0.02, 0.09],
+	4: [0.01, 0.5, 0.08], 6: [0.88, 0.11, 0.31], 7: [-0.41, 0.41, 0.31], 20: [0.02, -0.01, 0.5], 21: [0.02, 0.03, 0.41]}
+
+## The trunk of a placed tree, where the drawn trunk actually is (the model is turned and scaled by xf).
+func _add_tree_fit(id: int, xf: Transform3D) -> void:
+	var f: Array = TRUNK_FIT.get(id, [0.0, 0.0, 0.3])
+	var c := xf * Vector3(f[0], 1.2, f[1])
+	_add_tree(c.x, c.z, f[2] * xf.basis.get_scale().x)
 
 ## A standing tree trunk: blocks walking and bullets up to 9 m, and is partial cover.
 func _add_tree(x: float, z: float, r: float) -> void:

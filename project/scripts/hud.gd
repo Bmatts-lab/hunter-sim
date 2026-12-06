@@ -358,6 +358,11 @@ func _build_menu() -> void:
 	var ver := _label("v" + str(ProjectSettings.get_setting("application/config/version", "0.0.0")), 14, MUTED)
 	ver.set_anchors_and_offsets_preset(Control.PRESET_BOTTOM_RIGHT); ver.offset_left = -160; ver.offset_top = -32; ver.offset_right = -14; ver.offset_bottom = -8
 	ver.horizontal_alignment = HORIZONTAL_ALIGNMENT_RIGHT; menu.add_child(ver)
+	# where the hunter is saved: the game's own folder (travels on a thumb drive) or this PC only
+	var where := _label("Progress saved in the game folder (Saved)" if Game.data_dir_portable else "Progress saved on this PC", 12, MUTED)
+	where.tooltip_text = ProjectSettings.globalize_path(Game.PROFILE_PATH); where.mouse_filter = Control.MOUSE_FILTER_PASS
+	where.set_anchors_and_offsets_preset(Control.PRESET_BOTTOM_LEFT); where.offset_left = 14; where.offset_top = -30; where.offset_right = 520; where.offset_bottom = -8
+	menu.add_child(where)
 	var v := VBoxContainer.new(); v.custom_minimum_size = Vector2(660, 0); v.add_theme_constant_override("separation", 10); center.add_child(v)
 	var title := HBoxContainer.new(); title.alignment = BoxContainer.ALIGNMENT_CENTER; v.add_child(title)
 	title.add_child(_label("HUNTER", 64)); title.add_child(_label(" SIM", 64, ACCENT))
@@ -406,6 +411,16 @@ func _build_menu() -> void:
 	vs.selected = maxi(0, vkeys.find(str(Game.settings.vsync)))
 	vs.item_selected.connect(func(i): Game.settings.vsync = vkeys[i]; Game.save_settings(); Game.apply_vsync())
 	menu_settings.add_child(_row("V-Sync (Smooth is best; Off may tear; Classic drops to 30 fps when busy)", vs))
+	var fl := OptionButton.new()
+	for o in ["Match screen (%d fps)" % roundi(Game.screen_hz()), "60 fps", "30 fps (quiet, cool)", "No limit"]: fl.add_item(o)
+	fl.selected = maxi(0, Game.FPS_LIMITS.find(str(Game.settings.get("fps_limit", "screen"))))
+	fl.item_selected.connect(func(i): Game.settings.fps_limit = Game.FPS_LIMITS[i]; Game.save_settings(); Game.apply_fps_limit())
+	menu_settings.add_child(_row("Frame limit (lower = less work for the graphics card)", fl))
+	var rs := OptionButton.new()
+	for o in ["Auto (drops only when the game can't keep up)", "100% (sharpest)", "85%", "70%", "55% (fastest)"]: rs.add_item(o)
+	rs.selected = maxi(0, Game.RENDER_SCALES.find(str(Game.settings.get("render_scale", "auto"))))
+	rs.item_selected.connect(func(i): Game.settings.render_scale = Game.RENDER_SCALES[i]; Game.save_settings(); Game.apply_render_scale())
+	menu_settings.add_child(_row("Render resolution (lower = faster on slow graphics cards)", rs))
 	var gm := OptionButton.new(); var gkeys: Array = Game.GRAPHICS_MODES.keys()
 	for k in gkeys: gm.add_item(Game.GRAPHICS_MODES[k].name)
 	gm.selected = maxi(0, gkeys.find(Game.graphics_mode()))

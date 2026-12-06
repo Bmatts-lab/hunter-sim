@@ -61,6 +61,7 @@ var _raise := 1.0                # 0 just taken in hand, 1 up
 var _body := [Vector3.ZERO, Vector3.ZERO]      # the weapon's shift and turn while it is worked (eased)
 var _snd_t := 0.0
 var _lag := Vector2.ZERO
+var _block := 0.0               # metres the held thing is pushed back by something solid in front of it
 var _last_aim := Vector2.ZERO
 
 func _ready() -> void:
@@ -380,6 +381,7 @@ func _place_viewmodel(it: Dictionary, dt: float) -> void:
 			if m.has_meta("bolt_arrow"): m.get_meta("bolt_arrow").visible = it.mag > 0 or (state == "reload" and t > 0.78)
 	if it.kind != "device":
 		m.position += Vector3(-lag.x * 0.5, lag.y * 0.5, 0); m.rotation += Vector3(lag.y, lag.x, 0)
+	if it.kind != "device": _push_back(m, dt)       # (the Scout's pose isn't rebuilt every frame)
 	arms.visible = m.visible
 	if not m.visible or not FPGrips.GRIPS.has(kind): arms.visible = false; return
 	var want := [FPGrips.hand_at(kind, move, "L", t, px), FPGrips.hand_at(kind, move, "R", t, px)]
@@ -390,6 +392,33 @@ func _place_viewmodel(it: Dictionary, dt: float) -> void:
 	for q in move.get("prop", []):
 		if t >= q[0] and t < q[1]: prop = q[2]; hand = q[3]
 	arms.hold_prop(prop, hand)
+
+## Held things are solid too: when a tree, rock or wall is closer than the muzzle (or the front of whatever
+## is in hand), the gun is drawn back toward the body and its muzzle tips up along the obstacle instead of
+## passing into it.
+func _push_back(m: Node3D, dt: float) -> void:
+	var reach := _reach(m)
+	var cam := player.camera
+	var a := cam.global_position
+	var dir := -cam.global_transform.basis.z
+	var into := 0.0
+	if world != null and reach > 0.05:
+		var t: float = world.obs.ray(a, a + dir * reach, Obstacles.WALK | Obstacles.SHOT)
+		if t >= 0.0: into = reach * (1.0 - t)
+	_block = lerpf(_block, into, 1.0 - exp(-dt * (20.0 if into > _block else 8.0)))
+	if _block < 0.002: return
+	var k := clampf(_block / maxf(reach * 0.6, 0.1), 0.0, 1.0)
+	# a little back toward the chest; the rest is taken up by raising the muzzle, so the gun stays in view
+	m.position += Vector3(0.04 * k, -0.06 * k, minf(_block, 0.22))
+	m.rotation.x += 1.15 * k             # muzzle up, along the trunk
+	m.rotation.z -= 0.3 * k
+
+## How far in front of the eye the held model reaches, measured from the model once.
+func _reach(m: Node3D) -> float:
+	if not m.has_meta("reach"):
+		var box := ShapeFit.node_aabb(m)
+		m.set_meta("reach", maxf(-box.position.z, box.end.z) * maxf(m.scale.z, 0.01))
+	return float(m.get_meta("reach")) - m.position.z
 
 func _fire(it: Dictionary) -> void:
 	var def: Dictionary = it.def

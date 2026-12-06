@@ -9,6 +9,8 @@ signal hooves(animal)           # crashing away through cover
 signal spooked(animal, cause)   # cause: "scent", "sight", "sound", "shot"
 signal called(animal, kind)     # contact calls made by undisturbed animals
 signal floated(animal)          # died in water: the carcass floats and drifts ashore
+signal stomped(animal)          # a suspicious deer or elk stamping a hoof
+signal stepped(animal)          # a footfall of a calm animal close to the hunter (audio only)
 
 const DOE_SCENE := preload("res://assets/sketchfab/doe.glb")
 const ELK_SCENE := preload("res://assets/sketchfab/elk.glb")
@@ -291,6 +293,13 @@ func herd_alarm(src, from: Vector3) -> void:
 			if a.state != "wounded": a.set_state("flee", 8.0 + rng.randf() * 8.0)
 			a.awareness = 1.2
 
+## One animal staring at something makes the herd mates near it stop feeding and look the same way.
+func herd_alert(src, at: Vector3) -> void:
+	for a in src.group.members:
+		if a != src and not a.dead and a.state == "graze" and a.global_position.distance_to(src.global_position) < 60.0:
+			a.threat = at; a.awareness = maxf(a.awareness, 0.4)
+			a.set_state("alert", 3.0 + rng.randf() * 5.0)
+
 func on_gunshot(origin: Vector3, loud := 650.0) -> void:
 	for a in deer: a.hear_shot(origin, loud)
 
@@ -547,6 +556,10 @@ class Deer extends Node3D:
 	var hit_pos = null
 	var death_pos = null
 	var cur_anim := ""
+	var look_d := 0.0             # how far into a flight it stops to look back (0: it won't this time)
+	var look_t := 0.0             # seconds left of that look back
+	var flee_dir := Vector3.ZERO  # chosen escape line (away from danger, bending toward cover)
+	var flee_pick_t := 0.0
 	var rig: AnimalRig            # plants the feet and turns the head (see AnimalRig)
 	var slope_pitch := 0.0
 	var slope_roll := 0.0
@@ -750,6 +763,7 @@ class Deer extends Node3D:
 	func look_at_point():
 		if dead or speed > 2.0 or resting or sp.base == "turkey": return null
 		if puppet: return mgr.player_pos + Vector3(0, 1.4, 0) if state == "alert" and mgr.player_pos.distance_squared_to(global_position) < 22500.0 else null
+		if look_t > 0.0 and flee_from != null: return flee_from + Vector3(0, 1.4, 0)
 		if state == "alert" or (state == "graze" and awareness > 0.15): return threat + Vector3(0, 1.4, 0)
 		return null
 
@@ -815,7 +829,9 @@ class Deer extends Node3D:
 		if awareness > 1.0: spook(pp, last_cause)
 		elif awareness > 0.35 and state != "alert":
 			set_state("alert", 4.0 + rnd.randf() * 6.0)
+			mgr.herd_alert(self, threat)
 			if not snorted and rnd.randf() < 0.3: snorted = true; mgr.snort.emit(self)
+			elif sp.base in ["deer", "elk"] and rnd.randf() < 0.45: mgr.stomped.emit(self)      # stamp to make the danger move
 
 	func hear_shot(origin: Vector3, loud := 650.0) -> void:
 		if dead: return
@@ -830,6 +846,11 @@ class Deer extends Node3D:
 		if cause == "": cause = last_cause
 		var was_calm := state != "flee" and state != "wounded"
 		flee_from = from; awareness = 1.2
+		look_t = 0.0; flee_pick_t = 0.0
+		if was_calm:
+			# deer and elk that weren't shot at often stop once, 60-170 m out, to look back at what scared them
+			var odds := 0.15 if cause == "shot" else (0.35 if cause == "scent" else 0.55)
+			look_d = rnd.randf_range(60.0, 170.0) if sp.base in ["deer", "elk"] and rnd.randf() < odds else 0.0
 		if state != "wounded": set_state("flee", 10.0 + rnd.randf() * 10.0)
 		if was_calm:
 			mgr.alarm_sound(self); mgr.spooked.emit(self, cause); mgr.herd_alarm(self, from)
@@ -948,11 +969,32 @@ class Deer extends Node3D:
 				var away: Vector3 = global_position - (flee_from if flee_from != null else global_position); away.y = 0.0
 				if away.length_squared() < 1.0: away = Vector3(sin(heading), 0, cos(heading))
 				away = away.normalized()
-				turn_to = global_position + away * 30.0
+				# run for cover: of the lines leading away, take the one into the thickest timber
+				flee_pick_t -= dt
+				if flee_pick_t <= 0.0 or flee_dir == Vector3.ZERO:
+					flee_pick_t = 1.2
+					flee_dir = away; var best := -9.0
+					for k in 7:
+						var off := (k - 3) * 0.3
+						var dv := away.rotated(Vector3.UP, off)
+						var q := global_position + dv * 45.0
+						var score: float = world.density_at(q.x, q.z) * 0.8 + cos(off) * 1.0
+						if not world.in_bounds(q.x, q.z, 60.0): score -= 2.0
+						if score > best: best = score; flee_dir = dv
+				turn_to = global_position + flee_dir * 30.0
 				var leg_slow := clampf(1.0 - leg_hits * 0.35, 0.3, 1.0)
 				var blood_slow := lerpf(0.15, 1.0, blood / 0.35) if blood < 0.35 else 1.0
 				target_speed = sp.run * leg_slow * blood_slow
 				var dist_from: float = global_position.distance_to(flee_from) if flee_from != null else 999.0
+				if state == "flee":
+					if look_t > 0.0:                                 # stopped broadside-ish, staring back
+						look_t -= dt; target_speed = 0.0; turn_to = null
+						var back := atan2(flee_from.x - global_position.x, flee_from.z - global_position.z)
+						var want := back + (1.2 if nid % 2 == 0 else -1.2)        # head turned back over the shoulder
+						heading += clampf(wrapf(want - heading, -PI, PI), -1.5 * dt, 1.5 * dt)
+						if look_t <= 0.0: state_t = maxf(state_t, 6.0)
+					elif look_d > 0.0 and dist_from > look_d:
+						look_d = 0.0; look_t = rnd.randf_range(1.8, 4.0)
 				if state == "flee" and state_t < 0.0 and dist_from > 220.0:
 					set_state("alert", 6.0); awareness = 0.5
 				if state == "wounded":
@@ -1010,6 +1052,7 @@ class Deer extends Node3D:
 			_stride += speed * dt
 			if _stride > (1.5 if speed < 2.5 else (2.8 if speed < 7.0 else 5.0)):
 				_stride = 0.0; _foot = not _foot
+				if state == "graze" and not puppet and p.distance_squared_to(mgr.player_pos) < 900.0: mgr.stepped.emit(self)
 				if mgr.tracks and p.distance_squared_to(mgr.player_pos) < 122500.0 and p.y > world.WATER_LEVEL:
 					mgr.tracks.add(self, p, heading, speed, _foot)
 		elif not far:
@@ -1043,6 +1086,7 @@ class Deer extends Node3D:
 		if _stride > (1.5 if speed < 2.5 else (2.8 if speed < 7.0 else 5.0)):
 			_stride = 0.0; _foot = not _foot
 			if mgr.tracks and p.y > world.WATER_LEVEL: mgr.tracks.add(self, p, heading, speed, _foot)
+			if state == "graze" and speed < 2.5 and p.distance_squared_to(mgr.player_pos) < 900.0: mgr.stepped.emit(self)
 		_settle(dt, p.distance_to(mgr.player_pos))
 		if net_anim >= 0 and net_anim < Net.ANIM_NAMES.size(): _play(Net.ANIM_NAMES[net_anim], 0.25)
 		ap.speed_scale = net_anim_speed
@@ -1064,7 +1108,7 @@ class Deer extends Node3D:
 				for gn in gait:                                        # trot, then gallop (with slack so it doesn't flicker between them)
 					if s > gait[gn][1] * scale_f * (0.85 if cur_anim == gn else 1.0): n = gn
 			elif howl_t > 0.0 and sc.voice != "": n = sc.voice
-			elif state == "alert": n = sc.alert
+			elif state == "alert" or look_t > 0.0: n = sc.alert
 			else: n = sc.graze if sc.has("graze") and state == "graze" and posmod(int(home.x * 13.0 + home.z * 7.0) + Time.get_ticks_msec() / 9000, 2) == 0 else sc.idle      # feed and look up by turns
 			_play(n, 0.3)
 			var hold: bool = n == sc.idle and sc.has("idle_hold")
@@ -1075,7 +1119,7 @@ class Deer extends Node3D:
 			if hold and absf(ap.current_animation_position - float(sc.idle_hold)) > 0.05: ap.seek(float(sc.idle_hold), true)
 			return
 		if bedded or (resting and s < 0.15): n = "Lying_Breathing_01"
-		elif s < 0.15: n = "Stand_Eating_01" if state == "graze" and awareness < 0.15 else ("Stand_Idle_02" if state == "alert" else "Stand_Breathing_01")
+		elif s < 0.15: n = "Stand_Eating_01" if state == "graze" and awareness < 0.15 else ("Stand_Idle_02" if state == "alert" or look_t > 0.0 else "Stand_Breathing_01")
 		elif s < 2.6: n = "Walk"
 		elif s < 6.5: n = "Trot"
 		elif s < 10.5: n = "Run"
