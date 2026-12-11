@@ -38,6 +38,9 @@ var cooldown := 0.0
 var reloading := 0.0
 var breath := 1.0
 var holding := false
+var winded := false             # ran out of breath: no holding again until you have some back
+var sway_amp := 0.0             # the sway size, eased twice (no kinks): breath held, stopping or a rest never jerk the view
+var _amp_to := 0.0
 var exertion := 0.0
 var sway_t := randf() * 100.0
 var sway := Vector2.ZERO
@@ -263,7 +266,9 @@ func update(dt: float, active: bool) -> void:
 	zoom_factor = base_fov / cam.fov
 
 	exertion = clampf(exertion + (dt * 0.12 if player.running else -dt * 0.05), 0.0, 1.0)
-	holding = aiming and Input.is_action_pressed("run") and breath > 0.05
+	if breath <= 0.02: winded = true
+	elif winded and breath >= (0.35 if not Input.is_action_pressed("run") else 1.0): winded = false
+	holding = aiming and Input.is_action_pressed("run") and not winded
 	breath = clampf(breath + (-dt / 6.0 if holding else dt / 4.0), 0.0, 1.0)
 	sway_t += dt * (1.0 + exertion * 1.5)
 	var rest := steady if not player.moving and player.stance != "prone" else 1.0
@@ -271,7 +276,9 @@ func update(dt: float, active: bool) -> void:
 	var fatigue := 1.0 + clampf((hold_t - float(def.get("hold", 99.0))) / 3.0, 0.0, 1.0) * 3.5 if is_bow else 1.0
 	var amp: float = (def.sway if it.kind == "weapon" else 0.5) * stance_sway() * rest * fatigue * (1.0 + exertion * 2.5) * (0.15 if holding else 1.0) * 0.0018
 	if not scoped: amp *= 2.2       # open sights and bows wander more in the hand (no magnification hides it)
-	sway = Vector2(sin(sway_t * 0.9) * 0.7 + sin(sway_t * 2.3) * 0.3, sin(sway_t * 1.3 + 1.0) * 0.6 + sin(sway_t * 0.5) * 0.4) * amp * aim_blend
+	var ease := 1.0 - exp(-dt * 5.0)
+	_amp_to = lerpf(_amp_to, amp, ease); sway_amp = lerpf(sway_amp, _amp_to, ease)
+	sway = Vector2(sin(sway_t * 0.9) * 0.7 + sin(sway_t * 2.3) * 0.3, sin(sway_t * 1.3 + 1.0) * 0.6 + sin(sway_t * 0.5) * 0.4) * sway_amp * aim_blend
 	recoil = lerpf(recoil, 0.0, 1.0 - exp(-dt * 7.0))
 	cam.rotation.x += sway.y + recoil
 	cam.rotation.y += sway.x

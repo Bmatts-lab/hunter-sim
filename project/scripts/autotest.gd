@@ -177,6 +177,8 @@ func run() -> void:
 		await _maps(); print("FAILS=%d" % fails); get_tree().quit(); return
 	if args.has("anim"):
 		await _anim(); print("FAILS=%d" % fails); get_tree().quit(); return
+	if args.has("steady"):
+		await _steady(); print("FAILS=%d" % fails); get_tree().quit(); return
 	if args.has("savefile"):
 		_savefile(); print("FAILS=%d" % fails); get_tree().quit(); return
 	if args.has("weather"):
@@ -1269,7 +1271,7 @@ func _hunt() -> void:
 	var hit_pts := []
 	weapons.hit.connect(func(h): hit_pts.append([h.point, h.dist]))
 	weapons.hit.connect(func(h): hits.append(h.kind + (":" + ",".join(h.zones.map(func(z): return z.name)) if h.kind == "animal" else "")))
-	Input.action_press("run"); await _wait(25)        # hold breath to steady the crosshair
+	Input.action_press("run"); await _wait(60)        # hold breath to steady the crosshair (it eases in)
 	aim_at.call(); await _wait(1)
 	await _wait(1); Input.action_press("fire"); await _wait(2); Input.action_release("fire")
 	await _wait(15)
@@ -1504,3 +1506,47 @@ func _savefile() -> void:
 	_check(Game._load(f).get("cash") == 1.0, "a damaged save falls back to the backup (%s)" % str(Game._load(f)))
 	for x in [f, f + ".bak"]: DirAccess.remove_absolute(x)
 	DirAccess.remove_absolute(dir)
+
+## Looking through a scope must be smooth: the sway may change size (breath held, run out of breath) but
+## never jump from one frame to the next, and V-Sync (not a timer) paces the frames at the screen's rate.
+func _steady() -> void:
+	var w = m.weapons
+	for a in m.animals.deer: a.sense_t = 1e9
+	_select("rifle243"); await _wait(10)
+	Input.action_press("aim"); w.scope_zoom = 6.0; await _wait(60)
+	var rec := func(secs: float) -> Array:
+		var out := []
+		var flips := 0; var was: bool = w.holding
+		var n := 0
+		while n < int(secs * 60.0):
+			await get_tree().process_frame
+			out.append(w.sway)
+			if out.size() > 2 and (out[-1] - 2.0 * out[-2] + out[-3]).length() > 2e-5: print("jump at %d: dt %.4f holding %s winded %s breath %.2f amp %.6f" % [n, get_process_delta_time(), w.holding, w.winded, w.breath, w.sway_amp])
+			if w.holding != was: flips += 1; was = w.holding
+			n += 1
+		return [out, flips]
+	var jerk := func(a: Array) -> float:
+		var mx := 0.0
+		for i in range(2, a.size()): mx = maxf(mx, (a[i] - 2.0 * a[i - 1] + a[i - 2]).length())
+		return mx
+	var free: Array = await rec.call(4.0)
+	var base: float = jerk.call(free[0])
+	Input.action_press("run")
+	var held: Array = await rec.call(11.0)          # holds, runs out (~6 s), gets some back
+	Input.action_release("run")
+	var after: Array = await rec.call(3.0)
+	Input.action_release("aim")
+	var j: float = maxf(jerk.call(held[0]), jerk.call(after[0]))
+	print("steady: free jerk %.7f, holding/winded jerk %.7f, hold flips %d" % [base, j, held[1]])
+	# frame-time hitches alone give ~1e-5; the old on/off flicker when breath ran out gave ~4e-3
+	_check(j < 2e-5, "scope view never jumps while holding breath (jerk %.7f, normal sway %.7f)" % [j, base])
+	_check(held[1] <= 3, "holding breath doesn't flicker on and off when it runs out (%d changes)" % held[1])
+	_check(w.winded or w.breath > 0.0, "out-of-breath state is tracked")
+	Game.testing = false
+	var old_v = Game.settings.vsync; var old_l = Game.settings.get("fps_limit", "screen")
+	var res := []
+	for c in [["smooth", "screen", true], ["classic", "screen", true], ["off", "screen", false], ["smooth", "30", false], ["smooth", "off", false]]:
+		Game.settings.vsync = c[0]; Game.settings.fps_limit = c[1]
+		res.append(Game.vsync_paces() == c[2])
+	Game.settings.vsync = old_v; Game.settings.fps_limit = old_l; Game.testing = true
+	_check(not res.has(false), "screen-rate limit is paced by V-Sync, other limits by the timer: " + str(res))

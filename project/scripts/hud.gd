@@ -240,7 +240,7 @@ func _process_inner(dt: float) -> void:
 	bow_sight.visible = is_bow and ws.draw > 0.2
 	status_lbl.text = state.get("status", "")
 	zoom_lbl.visible = scope.visible
-	zoom_lbl.text = "%.1fx%s%s" % [ws.scope_zoom, "  ·  holding breath" if ws.holding else "", "  ·  THERMAL" if ws.thermal_view() else ("  ·  V: thermal" if ws.has_thermal(it) else "")]
+	zoom_lbl.text = "%.1fx%s%s" % [ws.scope_zoom, "  ·  holding breath" if ws.holding else ("  ·  out of breath" if ws.winded else ""), "  ·  THERMAL" if ws.thermal_view() else ("  ·  V: thermal" if ws.has_thermal(it) else "")]
 	thermal_rect.visible = ws.thermal_view()
 	if thermal_rect.visible: thermal_rect.material.set_shader_parameter("t", float(Time.get_ticks_msec() % 100000) * 0.001)
 	range_lbl.visible = binos.visible
@@ -414,7 +414,7 @@ func _build_menu() -> void:
 	var fl := OptionButton.new()
 	for o in ["Match screen (%d fps)" % roundi(Game.screen_hz()), "60 fps", "30 fps (quiet, cool)", "No limit"]: fl.add_item(o)
 	fl.selected = maxi(0, Game.FPS_LIMITS.find(str(Game.settings.get("fps_limit", "screen"))))
-	fl.item_selected.connect(func(i): Game.settings.fps_limit = Game.FPS_LIMITS[i]; Game.save_settings(); Game.apply_fps_limit())
+	fl.item_selected.connect(func(i): Game.settings.fps_limit = Game.FPS_LIMITS[i]; Game.save_settings(); Game.apply_vsync())
 	menu_settings.add_child(_row("Frame limit (lower = less work for the graphics card)", fl))
 	var rs := OptionButton.new()
 	for o in ["Auto (drops only when the game can't keep up)", "100% (sharpest)", "85%", "70%", "55% (fastest)"]: rs.add_item(o)

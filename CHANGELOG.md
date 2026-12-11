@@ -2,6 +2,10 @@
 
 Versions follow MAJOR.MINOR.PATCH: PATCH = bug fixes, MINOR = new features/content, MAJOR = 1.0 public release / breaking changes (saves).
 
+## 0.14.1 — 2026-12-10
+- **No more jitter when holding your breath.** When your breath ran out with Shift still held, the game switched breath-holding on and off many times a second, so the scope or binoculars shook. Now, when you run out, you're "out of breath" (shown next to the zoom) until you get some back, and the view settles in and out of a held breath smoothly instead of snapping.
+- **Smoother view through scopes and binoculars.** The 0.14.0 frame limit used a timer set to 60 fps, but most "60 Hz" screens really run at 59.94 Hz. Every few seconds a frame was shown twice and the next one skipped, which you see most through a scope, where every tiny movement is magnified. With Frame limit on "Match screen" (the default) and V-Sync on, V-Sync now paces the frames itself: one per screen refresh, and the graphics card still rests in between.
+
 ## 0.14.0 — 2026-12-05
 - **Progress travels with the game.** Your hunter, money, gear and settings are now saved in a "Saved" folder inside the game folder, so a copy on a thumb drive keeps its progress on every PC. The first time the new version starts, it brings in the hunter already saved on that PC. Updates never touch the Saved folder. If the game folder can't be written (for example in Program Files), it saves on the PC as before. The main menu says which, bottom left. The graphics mode is still remembered per PC.
 - **Saves can't be wiped by pulling the drive.** The game writes a new save next to the old one and keeps the previous one as a backup, so a drive pulled mid-save falls back to the last good save.

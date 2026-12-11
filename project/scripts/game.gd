@@ -74,7 +74,9 @@ func text(s: String) -> String:
 ## V-Sync: "smooth" (mailbox: no tearing, and no drop to 30 fps when a frame runs long), "off", or "classic" (strict 60/30).
 const VSYNC_MODES := {"smooth": DisplayServer.VSYNC_MAILBOX, "off": DisplayServer.VSYNC_DISABLED, "classic": DisplayServer.VSYNC_ENABLED}
 func apply_vsync() -> void:
-	DisplayServer.window_set_vsync_mode(VSYNC_MODES.get(str(settings.vsync), DisplayServer.VSYNC_MAILBOX))
+	var mode: int = VSYNC_MODES.get(str(settings.vsync), DisplayServer.VSYNC_MAILBOX)
+	if vsync_paces(): mode = DisplayServer.VSYNC_ENABLED
+	DisplayServer.window_set_vsync_mode(mode)
 	apply_fps_limit()
 
 # ------------------------------------------------------------------ frame limit and render scale
@@ -90,8 +92,16 @@ func fps_target() -> float:
 		"30": return 30.0
 		"off": return 0.0
 	return roundf(screen_hz())
+## A timer-made limit at the screen's rate never lines up with the screen: a "60" Hz screen really runs at
+## 59.94, so every few seconds a frame is shown twice and the next one skipped - a jitter you see most through
+## a scope, where the slightest motion is magnified. So when the limit is the screen's rate and V-Sync is on,
+## V-Sync itself paces the frames (one per refresh, the card idles in between) and the timer stays off.
+func vsync_paces() -> bool:
+	if testing or str(settings.vsync) == "off": return false
+	var lim := str(settings.get("fps_limit", "screen"))
+	return lim == "screen" or (lim == "60" and absf(screen_hz() - 60.0) < 1.5)
 func apply_fps_limit() -> void:
-	Engine.max_fps = 0 if testing else int(fps_target())     # tests measure the real speed
+	Engine.max_fps = 0 if testing or vsync_paces() else int(fps_target())     # tests measure the real speed
 
 ## 3D drawn at a lower resolution and scaled up (FSR sharpening on Vulkan; plain on OpenGL). The HUD stays
 ## sharp. "auto" lowers the scale only while the game can't keep up, and raises it again when it can.
