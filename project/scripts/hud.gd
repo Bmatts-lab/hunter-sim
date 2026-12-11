@@ -1044,6 +1044,10 @@ class MapView extends Control:
 			if pt.kind == "camp":
 				draw_colored_polygon(PackedVector2Array([q + Vector2(0, -7), q + Vector2(7, 5), q + Vector2(-7, 5)]), Color(0.93, 0.87, 0.7))
 				draw_string(font, q + Vector2(9, 5), pt.name, HORIZONTAL_ALIGNMENT_LEFT, -1, 12, ACCENT)
+			elif pt.kind == "atv":
+				draw_circle(q, 5, Color(0.42, 0.66, 0.36))
+				draw_arc(q, 5, 0, TAU, 16, Color(0.1, 0.14, 0.1), 1.5)
+				if zoom >= 2.0: draw_string(font, q + Vector2(9, 4), "Quad", HORIZONTAL_ALIGNMENT_LEFT, -1, 11, Color(0.6, 0.85, 0.55))
 			elif pt.kind == "tower":
 				draw_rect(Rect2(q - Vector2(4, 4), Vector2(8, 8)), Color(0.95, 0.9, 0.75), false, 2.0)
 				if zoom >= 2.0: draw_string(font, q + Vector2(8, 4), pt.name, HORIZONTAL_ALIGNMENT_LEFT, -1, 11, Color(0.95, 0.9, 0.75))

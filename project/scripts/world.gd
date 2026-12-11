@@ -387,8 +387,50 @@ func _prop_nodes(path: String, xfs: Array, vis: float) -> void:
 			mi.visibility_range_fade_mode = GeometryInstance3D.VISIBILITY_RANGE_FADE_DISABLED
 		add_child(n)
 
+## 0..1 patchiness from two coarse sine waves: used so rocks and deadfall come in bands and pockets
+## instead of an even sprinkle over the whole map.
+func _patch(x: float, z: float, f: float, seed := 0.0) -> float:
+	var v := sin(x * f + seed) * sin(z * f * 0.83 + 1.7 + seed) + 0.6 * sin((x + z) * f * 1.7 + 2.3 + seed)
+	return clampf(v * 0.6 + 0.55, 0.0, 1.0)
+
+## Storm blowdown: in a few pockets of old timber, a dozen trees are down, all lying the same way, with
+## root plates and broken-off stumps. Hard going on foot, impassable on the quad, and deer bed in it.
+func _scatter_blowdowns(lists: Dictionary) -> Array:
+	var out := []
+	var want := 10 if Reserve.id != "prairie" else 3
+	var placed := 0
+	var centres := []
+	for i in 600:
+		if placed >= want: break
+		var cx := rng.randf_range(-HALF + 120.0, HALF - 120.0)
+		var cz := rng.randf_range(-HALF + 120.0, HALF - 120.0)
+		# old timber on ground the wind can get at, well away from the trails and from the last patch
+		if density_at(cx, cz) < (0.45 if i < 300 else 0.3) or height_at(cx, cz) < 3.0 or slope_at(cx, cz) > 0.35: continue
+		if trail_at(cx, cz) > 0.2: continue
+		var crowded := false
+		for c in centres:
+			if c.distance_to(Vector2(cx, cz)) < 150.0: crowded = true; break
+		if crowded: continue
+		centres.append(Vector2(cx, cz)); placed += 1
+		var fall := rng.randf() * TAU                       # the way the wind laid them
+		var n := rng.randi_range(5, 10)
+		for k in n:
+			var ang := rng.randf() * TAU; var rad := sqrt(rng.randf()) * rng.randf_range(10.0, 22.0)
+			var px := cx + cos(ang) * rad; var pz := cz + sin(ang) * rad
+			if not in_bounds(px, pz, 40.0) or trail_at(px, pz) > 0.3 or slope_at(px, pz) > 0.4: continue
+			var h := height_at(px, pz)
+			var yaw := Basis(Vector3.UP, fall + rng.randf_range(-0.45, 0.45))
+			out.append(Transform3D(yaw.scaled(Vector3.ONE * rng.randf_range(1.3, 2.4)), Vector3(px, h - 0.05, pz)))
+			if rng.randf() < 0.45:                          # the stump it broke off, and the root plate
+				var sxf := _xf(px + cos(fall) * rng.randf_range(4.0, 7.0), pz + sin(fall) * rng.randf_range(4.0, 7.0), rng.randf_range(0.9, 1.5), 0.1, 0.1, 0.4)
+				lists[15].append(sxf); _add_stump(sxf)
+			if rng.randf() < 0.5:
+				lists[19].append(_xf(px + rng.randf_range(-3.0, 3.0), pz + rng.randf_range(-3.0, 3.0), rng.randf_range(0.9, 1.6), 0.1, 0.2, 0.3))
+	return out
+
 func _scatter_props() -> void:
 	var logs := []; var logs2 := []; var drift := []
+	logs += _blowdown
 	var step := 30.0
 	var z: float = -HALF + step
 	while z < HALF - step:
@@ -425,6 +467,8 @@ func _xf(x: float, z: float, s: float, sink := 0.15, tilt := 0.04, base_r := 0.0
 	var n := normal_at(x, z)
 	var grad := sqrt(maxf(0.0, 1.0 - n.y * n.y)) / maxf(n.y, 0.2)
 	return Transform3D(b.scaled(Vector3.ONE * s), Vector3(x, height_at(x, z) - sink - grad * base_r * s, z))
+
+var _blowdown := []       # fallen trees of the storm patches, laid out with the rest of the scatter
 
 func _scatter() -> void:
 	var spacing: float = {"low": 11.0, "medium": 8.5, "high": 7.0}[quality]
@@ -483,7 +527,13 @@ func _scatter() -> void:
 				var r := rng.randf()
 				if prairie and d < 0.3 and h > 1.2 and r > 0.9 and (_sage(px, pz) > 0.12 and r < 0.9 + 0.09 * _sage(px, pz) * 4.0):
 					lists[22].append(_xf(px, pz, rng.randf_range(0.6, 1.25), 0.04, 0.1, 0.3))
-				elif sl > 0.42: pass
+				elif sl > 0.42:
+					# broken rock on the steep ground: cliff bands and outcrops, in patches rather than evenly
+					if r < (0.10 + (sl - 0.42) * 0.6) * _patch(px, pz, 0.013) and not _open_view(px, pz, 14.0):
+						var cid: int = [11, 12, 13, 14, 14][rng.randi() % 5]
+						var cxf := _xf(px, pz, rng.randf_range(0.9, 2.3), 0.5, 0.5, 1.15)
+						lists[cid].append(cxf)
+						_add_rock(cid, cxf, h)
 				elif sl > 0.25 and r < 0.04 + sl * 0.25 and not _open_view(px, pz, 14.0):
 					var rid: int = [11, 12, 13, 14][rng.randi() % 4]
 					var rxf := _xf(px, pz, rng.randf_range(0.6, 1.6), 0.35, 0.6, 1.15)
@@ -501,6 +551,7 @@ func _scatter() -> void:
 			x += us
 		z += us
 	_scatter_shores(lists)
+	_blowdown = _scatter_blowdowns(lists)
 	var total := 0
 	for id in lists:
 		if lists[id].size():

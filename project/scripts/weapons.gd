@@ -20,7 +20,8 @@ const VIEW := {   # model kind -> [hip position, hip rotation, aimed position, a
 ## Guns that are cycled by hand (a bolt or lever sound after each shot).
 const HAND_CYCLED := ["rifle", "r700", "lever", "shotgun"]
 
-signal fired(origin: Vector3, loud: float)
+## kind: "gun", "quiet" (suppressed) or "bow"
+signal fired(origin: Vector3, loud: float, kind: String)
 signal hit(info: Dictionary)
 signal used(id: String)          # a call was blown or scent spray applied
 signal changed                   # the item list changed (hotbar needs a refresh)
@@ -54,6 +55,7 @@ var hold_t := 0.0                # seconds at full draw
 var use_t := 0.0                 # call / spray raise animation
 var steady := 1.0                # shooting sticks etc.
 var bipod := false               # owns a bipod: steadier prone and crouched with rifles and the crossbow
+var suppressor := false          # owns a suppressor: fitted to every rifle but the muzzleloader
 var thermal := false             # the scope / monocular is showing the thermal picture (toggled with T)
 var _zero := {}
 var models := []                 # view model per item (or null)
@@ -102,6 +104,7 @@ func rebuild() -> void:
 			"weapon":
 				m = rifle_model(it.def) if it.def.model == "rifle" else ViewModels.build(it.def.model)
 				if it.def.has("tint") and it.def.model != "rifle": ViewModels.tint(m, it.def.tint)
+				if suppressed(it.def): ViewModels.add_suppressor(m)
 			"binoculars": m = ViewModels.build_binoculars()
 			"call", "spray": m = ViewModels.build(it.id)
 		if m: add_child(m); m.visible = false
@@ -112,6 +115,9 @@ func rebuild() -> void:
 	reloading = 0.0; cooldown = 0.0; _auto_reload_t = 0.0
 	scope_zoom = clampf(scope_zoom, scope_range()[0], scope_range()[1])
 	changed.emit()
+
+func suppressed(def: Dictionary) -> bool:
+	return suppressor and def.get("kind", "") == "rifle" and def.get("model", "") != "muzzle"
 
 ## Zoom range of the scope on the gun in hand: guns with their own optic keep it; the bolt rifles take the best
 ## scope you own.
@@ -448,19 +454,21 @@ func _fire(it: Dictionary) -> void:
 		var shaft: bool = def.kind in ["bow", "crossbow"]
 		projectiles.append({"pos": origin, "start": origin, "vel": d * v0, "v0": v0, "drag": am.drag, "life": 7.0 if shaft else 3.0,
 			"power": am.power * def.get("power_mul", 1.0), "cut": am.get("cut", 1.0), "weapon": it.id, "arrow": shaft})
-	recoil += def.recoil * (0.5 if player.stance == "prone" else 1.0)
+	var quiet := suppressed(def)
+	recoil += def.recoil * (0.5 if player.stance == "prone" else 1.0) * (0.8 if quiet else 1.0)
 	if def.kind == "bow":
 		draw = 0.0; hold_t = 0.0
 		if audio: audio.bow_shot()
 	elif def.kind == "crossbow":
 		if audio: audio.bow_shot()
 	else:
-		flash.light_energy = 6.0
+		flash.light_energy = 1.2 if quiet else 6.0
 		if audio:
-			audio.gunshot(def.pitch, def.db)
+			if quiet: audio.gunshot_quiet(def.pitch, def.db)
+			else: audio.gunshot(def.pitch, def.db)
 			if def.model in HAND_CYCLED: audio.bolt_cycle(0.8 if def.kind == "shotgun" else 1.0)
 	if def.get("auto_reload", false) and it.mag <= 0: _auto_reload_t = def.cycle_time
-	fired.emit(origin, def.loud)
+	fired.emit(origin, def.loud * (0.4 if quiet else 1.0), "bow" if def.kind in ["bow", "crossbow"] else ("quiet" if quiet else "gun"))
 
 func _update_projectiles(dt: float) -> void:
 	var h := 1.0 / 400.0

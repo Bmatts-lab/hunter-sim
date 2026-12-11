@@ -300,8 +300,8 @@ func herd_alert(src, at: Vector3) -> void:
 			a.threat = at; a.awareness = maxf(a.awareness, 0.4)
 			a.set_state("alert", 3.0 + rng.randf() * 5.0)
 
-func on_gunshot(origin: Vector3, loud := 650.0) -> void:
-	for a in deer: a.hear_shot(origin, loud)
+func on_gunshot(origin: Vector3, loud := 650.0, muffled := false) -> void:
+	for a in deer: a.hear_shot(origin, loud, muffled)
 
 ## What an undisturbed herd wants at this hour.
 static func need_at(hr: float) -> String:
@@ -808,7 +808,7 @@ class Deer extends Node3D:
 				stim += vis * (1.4 if player.moving else 0.3)
 		var s_sight := stim
 		# hearing
-		var hear_r: float = player.noise * 120.0 * sp.hearing * (1.0 - 0.4 * minf(1.0, wind.speed / 8.0)) * world.weather.hearing()
+		var hear_r: float = player.noise * 120.0 * player.noise_reach * sp.hearing * (1.0 - 0.4 * minf(1.0, wind.speed / 8.0)) * world.weather.hearing()
 		var s_hear := 0.0
 		if d < hear_r: s_hear = (1.0 - d / hear_r) * 1.6; stim += s_hear
 		# scent: is this deer downwind of the hunter?
@@ -833,9 +833,14 @@ class Deer extends Node3D:
 			if not snorted and rnd.randf() < 0.3: snorted = true; mgr.snort.emit(self)
 			elif sp.base in ["deer", "elk"] and rnd.randf() < 0.45: mgr.stomped.emit(self)      # stamp to make the danger move
 
-	func hear_shot(origin: Vector3, loud := 650.0) -> void:
+	func hear_shot(origin: Vector3, loud := 650.0, muffled := false) -> void:
 		if dead: return
 		var d := global_position.distance_to(origin)
+		# a suppressed shot is mostly the bullet's crack, which seems to come from anywhere: past 80 m the
+		# animal guesses where the danger is, and as often as not runs the wrong way
+		if muffled and d > 80.0:
+			var guess := rnd.randf_range(-PI, PI) * clampf((d - 80.0) / 120.0, 0.0, 1.0)
+			origin = global_position + (origin - global_position).rotated(Vector3.UP, guess)
 		if d < loud: spook(origin, "shot")
 		elif d < loud * 2.0 and state != "flee":
 			awareness = maxf(awareness, 0.6); threat = origin; set_state("alert", 8.0)

@@ -38,6 +38,8 @@ var head_rot := Vector3.ZERO    # extra (pitch, yaw, roll) of the head relative 
 var head_lean := Vector3.ZERO
 # hunting tower: {"pos": Vector3 (platform centre, world), "base": Vector3 (ladder foot)}
 var perch = null
+var riding = null               # the ATV under you, or null
+var noise_reach := 1.0          # how far the noise you make carries (an engine carries much further)
 
 func _ready() -> void:
 	camera = Camera3D.new()
@@ -52,6 +54,8 @@ func _ready() -> void:
 	camera.add_child(flashlight); flashlight.position = Vector3(0.2, -0.15, 0)
 
 func spawn(p: Vector3, facing_yaw := 0.0) -> void:
+	if riding != null:
+		riding.dismount(); riding = null; noise_reach = 1.0      # the quad stays where it was left
 	perch = null
 	global_position = Vector3(p.x, world.ground_y(p.x, p.z), p.z)
 	yaw = facing_yaw
@@ -80,6 +84,20 @@ func forward() -> Vector3:
 func scent_factor() -> float:
 	return (0.34 if scent_t > 0.0 else 1.0) * (0.5 if perch != null else 1.0)
 
+## Get on and off a quad. Riding, the hunter sits on the seat and the quad does the moving.
+func mount(atv) -> void:
+	perch = null; riding = atv; stance = "stand"; vel = Vector3.ZERO
+	atv.mount(self)
+	yaw = atv.heading
+	global_position = atv.seat_point()
+
+func dismount() -> void:
+	if riding == null: return
+	var p = riding.dismount()
+	riding = null; noise_reach = 1.0
+	global_position = Vector3(p.x, world.ground_y(p.x, p.z), p.z)
+	vel = Vector3.ZERO
+
 func climb(tower: Dictionary) -> void:
 	perch = tower; stance = "stand"; vel = Vector3.ZERO
 	global_position = tower.pos
@@ -96,6 +114,9 @@ func tick(dt: float) -> void:
 	scent_t = maxf(0.0, scent_t - dt)
 	call_noise = maxf(0.0, call_noise - dt * 0.5)
 	var st: Dictionary = STANCES[stance]
+	if riding != null:
+		_ride(dt)
+		return
 	var f := 0.0; var r := 0.0; var want_run := false
 	if enabled:
 		f = Input.get_action_strength("move_forward") - Input.get_action_strength("move_back")
@@ -163,10 +184,33 @@ func tick(dt: float) -> void:
 	head_bob += moved * (4.2 if running else 6.5)
 	_update_camera(moved / maxf(dt, 1e-4))
 
+## Aboard the quad: W/S throttle, A/D steer, Shift brake. The view turns with the machine, and you can
+## still look around with the mouse. An engine is heard a long way off.
+func _ride(dt: float) -> void:
+	var throttle := 0.0; var turn := 0.0; var brake := false
+	if enabled:
+		throttle = Input.get_action_strength("move_forward") - Input.get_action_strength("move_back")
+		turn = Input.get_action_strength("move_left") - Input.get_action_strength("move_right")
+		brake = Input.is_action_pressed("run")
+	var was: float = riding.heading
+	riding.drive(dt, throttle, turn, brake)
+	yaw += riding.heading - was                 # the view goes round with the machine
+	global_position = riding.seat_point()
+	var spd: float = absf(riding.speed)
+	moving = spd > 0.3
+	running = false
+	noise = clampf(0.55 + riding.engine * 0.45, 0.0, 1.0) * noise_mul
+	noise_reach = 2.4
+	visibility = clampf(1.25 * (0.3 + 0.7 * world.daylight) * vis_mul, 0.0, 1.0)
+	eye = lerpf(eye, 0.78, 1.0 - exp(-dt * 8.0))      # a seated rider: eyes about 1.55 m up, looking over the bars
+	head_bob += spd * dt * 7.0
+	_update_camera(spd)
+
 func _update_camera(spd: float) -> void:
 	var bob := 0.0 if aiming else (0.06 if running else 0.025) * minf(1.0, spd / 2.0)
+	if riding != null: bob = riding.bump * 0.035
 	var target_y := global_position.y + eye
-	if perch == null: target_y = maxf(target_y, world.WATER_LEVEL + 0.25)
+	if perch == null and riding == null: target_y = maxf(target_y, world.WATER_LEVEL + 0.25)
 	if _cam_y < -0.5 or absf(_cam_y - target_y) > 3.0: _cam_y = target_y
 	_cam_y = lerpf(_cam_y, target_y, 1.0 - exp(-get_process_delta_time() * 14.0))
 	var lean := Basis(Vector3.UP, yaw) * Vector3(head_lean.x, head_lean.y, head_lean.z)

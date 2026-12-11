@@ -1,4 +1,4 @@
-HUNTER SIM v0.14.1 - early access
+HUNTER SIM v0.15.0 - early access
 ================================
 (Version shown bottom-right of the main menu. Changes per version: CHANGELOG.md)
 
@@ -43,7 +43,15 @@ Controls
   E            harvest an animal, read tracks, enter the lodge or a camp, climb a tower
   M or Tab     map (zoom with wheel, drag to pan, click = waypoint)
   F            flashlight           Esc     pause / settings
+  On the quad: W/S drive, A/D steer, Shift brake, E get off
   T            chat (multiplayer)
+
+The quad (ATV)
+  - Buy it once and one is parked at the lodge and at each camp. Walk up and press E to get on.
+  - W and S drive, A and D steer, Shift brakes, E gets off. The view turns with the machine.
+  - It will not climb a cliff, swim, or push through trees, and the rifle stays slung while you ride.
+  - Every animal within about 300 yd hears the engine, so park well short of where you mean to hunt.
+  - Parked quads are green dots on the map. One stays wherever you leave it.
 
 Lodge, camps and towers
   - You start at the lodge. Walk to the door and press E: Outfitter (store), Loadout, Trophy Room, Rest & Travel.
@@ -61,6 +69,8 @@ Gear that matters
   - Predator calls: the mouth call works where you stand. The e-caller: left click to set it down, walk off
     50-100 yd crosswind, left click again to play it from the remote (left click beside it picks it up).
   - Camo, quiet boots, shooting sticks, a longer scope and rangefinder binoculars work as soon as you own them.
+  - Suppressor: fits every rifle except the muzzleloader. The shot carries 40% as far and animals past {80}
+    cannot tell where it came from, so a herd often stays put. Nothing is silent: the bullet still cracks.
   - Calls: select one, left click, then stay still. Scent spray hides your scent for five minutes.
 
 Finding animals

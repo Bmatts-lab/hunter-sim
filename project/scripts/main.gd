@@ -28,6 +28,8 @@ var water_t := 0.0
 var msg_cool := 0.0
 var heard = null          # last animal call the hunter heard: {text, x, z, at}
 var near_point = null     # lodge / camp / tower within reach
+var atvs := []            # parked quads (one at the lodge and at each camp) if the hunter owns one
+var near_atv = null
 var point_t := 0.0
 var track_near := -1
 var track_t := 0.0
@@ -134,9 +136,9 @@ func _build() -> void:
 	weapons = WeaponSystem.new()
 	weapons.player = player; weapons.world = world; weapons.animals = animals; weapons.audio = sfx
 	player.camera.add_child(weapons)
-	weapons.fired.connect(func(o, loud):
-		if not net.is_client(): animals.on_gunshot(o, loud)
-		if net.active: net.send_shot(o, loud))
+	weapons.fired.connect(func(o, loud, kind):
+		if not net.is_client(): animals.on_gunshot(o, loud, kind == "quiet")
+		if net.active: net.send_shot(o, loud, kind))
 	weapons.hit.connect(_on_hit)
 	weapons.used.connect(_on_used)
 	weapons.changed.connect(func(): hud.set_hotbar(weapons.items, weapons.index))
@@ -152,6 +154,8 @@ func _apply_gear() -> void:
 	player.noise_mul = 0.72 if Game.owns("boots_soft") else 1.0
 	weapons.steady = 0.6 if Game.owns("sticks") else 1.0
 	weapons.bipod = Game.owns("bipod")
+	weapons.suppressor = Game.owns("suppressor")
+	_park_atvs()
 	weapons.rebuild()
 	hud.set_hotbar(weapons.items, weapons.index)
 
@@ -245,7 +249,8 @@ func _process(dt: float) -> void:
 		player.enabled = playing and not hud.chat_open
 		player.tick(dt)
 		_t = _p("player", _t)
-		weapons.update(dt, playing and not hud.chat_open)
+		weapons.update(dt, playing and not hud.chat_open and player.riding == null)
+		if weapons.visible == (player.riding != null): weapons.visible = player.riding == null
 		_update_thermal()
 		_t = _p("weapons", _t)
 		animals.update(dt, player, wind, net.remote_hunters() if net.is_host else [])
@@ -269,7 +274,10 @@ func _process(dt: float) -> void:
 		var c = animals.nearest_carcass(player.global_position, 3.2)
 		point_t -= dt
 		if point_t < 0.0: point_t = 0.2; near_point = _point_near()
-		if player.perch != null: prompt = "[E]  Climb down"
+		near_atv = _atv_near()
+		if player.riding != null: prompt = "[E]  Get off the quad"
+		elif near_atv != null: prompt = "[E]  Ride the quad"
+		elif player.perch != null: prompt = "[E]  Climb down"
 		elif c: prompt = "[E]  Harvest " + c.sp.name
 		elif near_point != null:
 			prompt = "[E]  Climb the tower" if near_point.kind == "tower" else ("[E]  Enter the lodge" if near_point.kind == "lodge" else "[E]  Use the camp")
@@ -288,11 +296,12 @@ func _process(dt: float) -> void:
 	var status := []
 	if player.scent_t > 0.0: status.append("Scent masked  %d:%02d" % [int(player.scent_t) / 60, int(player.scent_t) % 60])
 	if player.perch != null: status.append("In the tower: harder to see and smell")
+	if player.riding != null: status.append("On the quad: %d mph%s  ·  the engine carries far  ·  no shooting from the saddle" % [roundi(absf(player.riding.speed) * 2.237), "  ·  on the trail" if player.riding.on_trail else ""])
 	if Game.settings.head_tracking and not ht.receiving(): status.append("Head tracking: waiting for OpenTrack (Output must be \"UDP over network\", port %d)" % int(Game.settings.ht_port))
 	hud.state = {"heading": player.heading_deg(), "wind": wind, "time": world.time_of_day, "player": player, "weapons": weapons,
 		"cash": Game.profile.cash, "prompt": prompt, "waypoint": waypoint, "bino_range": bino_range, "bino_id": bino_id, "lodge": start_pos,
 		"tracks": animals.tracks, "heard": heard, "clock": animals.tracks.clock, "aim_px": aim_px, "pins": weapons.pins(), "holds": weapons.holds(), "zero": weapons.current.def.get("zero", 0) if weapons.current.kind == "weapon" else 0, "fov": cam.fov,
-		"status": "\n".join(status), "points": world.structures.points, "weather": world.weather_text(), "friends": _friends()}
+		"status": "\n".join(status), "points": _map_points(), "weather": world.weather_text(), "friends": _friends()}
 	var dev = weapons.device
 	var hold: bool = weapons.current.kind == "device"
 	if dev.visible != hold: dev.set_held(hold)
@@ -321,6 +330,14 @@ func _weather_notice() -> void:
 	if _wx_told.has(k): return
 	_wx_told[k] = true
 	hud.show_toast("Snow: animals see and smell you from less far." if wx.snow else "Rain: your scent and footsteps carry less far, and animals see less.", 6.0)
+
+## What the map shows: the lodge, camps and towers, plus any quad that is parked out in the country.
+func _map_points() -> Array:
+	if atvs.is_empty(): return world.structures.points
+	var out: Array = world.structures.points.duplicate()
+	for a in atvs:
+		if a.rider == null: out.append({"kind": "atv", "name": "Quad", "pos": a.global_position, "radius": 2.6})
+	return out
 
 func _point_near():
 	var p := player.global_position
@@ -491,8 +508,37 @@ func _update_effects(dt: float) -> void:
 		effects[i].t -= dt
 		if effects[i].t <= 0.0: effects[i].node.queue_free(); effects.remove_at(i)
 
+## One quad at the lodge and one at each camp, the first time the hunter owns one. They stay wherever
+## they are left after that.
+func _park_atvs() -> void:
+	if not Game.owns("atv") or not atvs.is_empty() or world == null: return
+	var spots := [start_pos]
+	for pt in world.structures.points:
+		if pt.kind == "camp": spots.append(pt.pos)
+	for s in spots:
+		var p: Vector3 = world.find_spawn(s.x, s.z, 14.0, false, 2.2)
+		var a := ATV.new()
+		a.world = world; a.audio = sfx
+		add_child(a)
+		a.park(p, randf() * TAU)
+		atvs.append(a)
+
+func _atv_near():
+	if player.riding != null or atvs.is_empty(): return null
+	var p := player.global_position
+	for a in atvs:
+		if Vector2(a.global_position.x - p.x, a.global_position.z - p.z).length() < 2.6: return a
+	return null
+
 # ------------------------------------------------------------------ interaction
 func _interact() -> void:
+	if player.riding != null:
+		player.dismount(); sfx.ui_click(); hud.show_toast("", 0.0); return
+	var quad = _atv_near()
+	if quad != null:
+		player.mount(quad); sfx.ui_click()
+		hud.show_toast("W and S drive, A and D steer, Shift brakes, E gets off. Animals hear the engine a long way off.", 6.0)
+		return
 	if player.perch != null:
 		player.climb_down(); sfx.ui_click(); hud.show_toast("", 0.0); return
 	if animals.nearest_carcass(player.global_position, 3.2): _try_harvest(); return
@@ -651,11 +697,17 @@ func leave_multiplayer() -> void:
 		get_tree().reload_current_scene()
 
 ## Another hunter's shot, heard from where it was fired.
-func remote_gunshot(origin: Vector3) -> void:
+func remote_gunshot(origin: Vector3, kind := "gun") -> void:
 	if player == null: return
 	var d := origin.distance_to(player.global_position)
-	sfx.play_at("gunshot", origin, 0.0, 5000.0, d / 340.0, 60.0, randf_range(0.97, 1.03))
-	sfx.echo(-linear_to_db(maxf(d / 60.0, 1.0)) * 0.5, d / 340.0)
+	match kind:
+		"bow": sfx.play_at("twang", origin, -4.0, 80.0, d / 340.0, 6.0, randf_range(0.95, 1.05))
+		"quiet":
+			sfx.play_at("shot_quiet", origin, 0.0, 1500.0, d / 340.0, 25.0, randf_range(0.95, 1.05))
+			sfx.echo(-14.0 - linear_to_db(maxf(d / 60.0, 1.0)) * 0.5, d / 340.0)
+		_:
+			sfx.play_at("gunshot", origin, 0.0, 5000.0, d / 340.0, 60.0, randf_range(0.97, 1.03))
+			sfx.echo(-linear_to_db(maxf(d / 60.0, 1.0)) * 0.5, d / 340.0)
 
 func _friends() -> Array:
 	var out := []

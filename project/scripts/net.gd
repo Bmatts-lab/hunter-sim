@@ -345,13 +345,13 @@ func remote_hunters() -> Array:
 
 # ------------------------------------------------------------ hunting events
 ## Client -> host: a shot was fired (animals hear it); everyone else hears it too.
-func send_shot(origin: Vector3, loud: float) -> void:
-	_shot.rpc(origin, loud)
+func send_shot(origin: Vector3, loud: float, kind := "gun") -> void:
+	_shot.rpc(origin, loud, kind)
 
 @rpc("any_peer", "call_remote", "reliable")
-func _shot(origin: Vector3, loud: float) -> void:
-	if is_host: m.animals.on_gunshot(origin, loud)
-	m.remote_gunshot(origin)
+func _shot(origin: Vector3, loud: float, kind: String) -> void:
+	if is_host: m.animals.on_gunshot(origin, loud, kind == "quiet")
+	m.remote_gunshot(origin, kind)
 
 ## Client -> host: my bullet struck animal `nid`.
 func send_hit(nid: int, zones: Array, energy: float, from: Vector3, cut: float) -> void:

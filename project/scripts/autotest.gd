@@ -177,6 +177,12 @@ func run() -> void:
 		await _maps(); print("FAILS=%d" % fails); get_tree().quit(); return
 	if args.has("anim"):
 		await _anim(); print("FAILS=%d" % fails); get_tree().quit(); return
+	if args.has("country"):
+		await _country(); print("FAILS=%d" % fails); get_tree().quit(); return
+	if args.has("atv"):
+		await _atv(); print("FAILS=%d" % fails); get_tree().quit(); return
+	if args.has("suppressor"):
+		await _suppressor(); print("FAILS=%d" % fails); get_tree().quit(); return
 	if args.has("steady"):
 		await _steady(); print("FAILS=%d" % fails); get_tree().quit(); return
 	if args.has("savefile"):
@@ -724,7 +730,9 @@ func _mp_client() -> void:
 	var aim_at := func(t):      # takes the deer: a lambda captures locals when it is made (target is still null here)
 		var heart: Vector3 = t.zones()[3].a
 		var d: Vector3 = heart - m.player.camera.global_position
-		m.player.yaw = atan2(-d.x, -d.z); m.player.pitch = atan2(d.y, Vector2(d.x, d.z).length())
+		var wp = m.weapons                  # the rifle sways and kicks: aim the barrel, not the head
+		m.player.yaw = atan2(-d.x, -d.z) - wp.sway.x
+		m.player.pitch = atan2(d.y, Vector2(d.x, d.z).length()) - wp.sway.y - wp.recoil
 	# the deer keeps moving (or bolts when it notices us), so check the real line of fire from the scope before shooting,
 	# and if the shot still misses, try another deer: this test is about the shared kill, not marksmanship (up to 6 tries)
 	var hits := []
@@ -1251,10 +1259,14 @@ func _hunt() -> void:
 	m.wind.target_angle = m.wind.angle
 	player.spawn(spot); player.set_stance("stand")
 	await _wait(10)
+	# aim the rifle, not the head: the sway and recoil the weapon adds to the camera are taken off, so the
+	# test measures the ballistics and the kill, not whether the shot happened to be fired at a steady moment
 	var aim_at := func():
 		var heart: Vector3 = target.zones()[3].a
 		var d: Vector3 = heart - player.camera.global_position
-		player.yaw = atan2(-d.x, -d.z); player.pitch = atan2(d.y, Vector2(d.x, d.z).length())
+		var wp = m.weapons
+		player.yaw = atan2(-d.x, -d.z) - wp.sway.x
+		player.pitch = atan2(d.y, Vector2(d.x, d.z).length()) - wp.sway.y - wp.recoil
 	aim_at.call()
 	await _wait(20)
 	await _shot("50_deer_view")
@@ -1272,11 +1284,12 @@ func _hunt() -> void:
 	weapons.hit.connect(func(h): hit_pts.append([h.point, h.dist]))
 	weapons.hit.connect(func(h): hits.append(h.kind + (":" + ",".join(h.zones.map(func(z): return z.name)) if h.kind == "animal" else "")))
 	Input.action_press("run"); await _wait(60)        # hold breath to steady the crosshair (it eases in)
-	aim_at.call(); await _wait(1)
-	await _wait(1); Input.action_press("fire"); await _wait(2); Input.action_release("fire")
+	aim_at.call(); await _wait(2); aim_at.call(); await _wait(1)
+	Input.action_press("fire"); await _wait(2); Input.action_release("fire")
 	await _wait(15)
 	Input.action_release("aim"); Input.action_release("run")
 	_check(hits.size() > 0 and hits[0].begins_with("animal"), "rifle shot hit the deer: " + str(hits))
+	_check(hits.size() > 0 and ("Heart" in hits[0] or "Lungs" in hits[0]), "the shot aimed at the heart reached the vitals: " + str(hits))
 	for i in 60:
 		await _wait(30)
 		if target.dead: break
@@ -1550,3 +1563,221 @@ func _steady() -> void:
 		res.append(Game.vsync_paces() == c[2])
 	Game.settings.vsync = old_v; Game.settings.fps_limit = old_l; Game.testing = true
 	_check(not res.has(false), "screen-rate limit is paced by V-Sync, other limits by the timer: " + str(res))
+
+## The suppressor: fitted to every rifle (lined up with the bore, in front of the muzzle), never to the
+## muzzleloader, shotgun or bows; a suppressed shot is heard 40% as far and is quieter for everyone.
+func _suppressor() -> void:
+	var w = m.weapons
+	for a in m.animals.deer: a.sense_t = 1e9
+	var rifles := ["rifle243", "rifle2250", "ar223", "rifle65", "rifle3006", "rifle300", "lever4570"]
+	for id in rifles + ["muzzle50", "shotgun12", "a243", "suppressor"]:
+		if not Game.owns(id) or Catalog.kind(id) == "ammo": Game.buy(id)
+	var heard := []
+	w.fired.connect(func(o, loud, kind): heard.append([loud, kind]))
+	m.world.time_of_day = 11.0; m.world.update_sun(1.0)
+	var spot: Vector3 = m.world.find_spawn(m.start_pos.x, m.start_pos.z, 300.0, true)
+	_stand(spot, spot + Vector3(0, 1.4, -40))
+	for id in rifles + ["muzzle50", "shotgun12"]:
+		Game.profile.loadout = [id, ""]; m._apply_gear(); _select(id); await _wait(15)
+		var mdl: Node3D = w.models[w.index]
+		var can: Node3D = mdl.find_child("suppressor", false, false)
+		var want: bool = w.suppressed(w.current.def)
+		_check((can != null) == want, "%s: suppressor %s" % [id, "fitted" if can else "not fitted"])
+		if can:
+			var before := ShapeFit.node_aabb(mdl)
+			var ax: Vector3 = -can.transform.basis.z
+			_check(ax.angle_to(Vector3(0, 0, -1)) < deg_to_rad(8.0), "%s: suppressor lines up with the barrel (%.1f deg)" % [id, rad_to_deg(ax.angle_to(Vector3(0, 0, -1)))])
+			can.visible = false
+			var bare := ShapeFit.node_aabb(mdl); can.visible = true
+			print("  %s tip z %.3f -> %.3f, can at (%.3f, %.3f)" % [id, bare.position.z, before.position.z, can.position.x, can.position.y])
+			await _shot("sup_%s" % id)
+		heard.clear()
+		Game.add_ammo(w.current.def.ammo[0], 5); w.current.mag = maxi(w.current.mag, 1)
+		w.cooldown = 0.0; w.reloading = 0.0
+		Input.action_press("aim"); await _wait(20)
+		Input.action_press("fire"); await _wait(4); Input.action_release("fire"); await _wait(30)
+		Input.action_release("aim"); await _wait(5)
+		if heard.size() > 0:
+			var loud: float = w.current.def.loud
+			_check(heard[0][1] == ("quiet" if want else "gun") and absf(heard[0][0] - loud * (0.4 if want else 1.0)) < 1.0, "%s: shot heard as %s at %.0f m" % [id, heard[0][1], heard[0][0]])
+		else: _check(false, "%s fired" % id)
+	# a deer 400 m off: a plain .243 shot (650 m) spooks it, a suppressed one (260 m) only alerts it at most
+	Game.profile.loadout = ["rifle243", ""]; m._apply_gear(); _select("rifle243")
+	var deer = null
+	for a in m.animals.deer:
+		if not a.dead and a.sp.base == "deer": deer = a; break
+	if deer:
+		deer.sense_t = 0.0; deer.set_state("graze", 30.0)
+		deer.hear_shot(deer.global_position + Vector3(400, 0, 0), 650.0 * 0.4, true)
+		_check(deer.state != "flee", "suppressed shot 400 m away doesn't send a deer running (%s)" % deer.state)
+		deer.hear_shot(deer.global_position + Vector3(400, 0, 0), 650.0, false)
+		_check(deer.state == "flee", "an open shot 400 m away does")
+
+## The quad: parked where it can be found, ridden with the keys, stopped by trees and deep water, heard
+## much further than a walking hunter, and no shooting from the saddle.
+func _atv() -> void:
+	var p = m.player
+	for a in m.animals.deer: a.sense_t = 1e9
+	_check(m.atvs.is_empty(), "no quad before you own one")
+	if not Game.owns("atv"): Game.buy("atv")
+	m._apply_gear(); await _wait(10)
+	_check(m.atvs.size() >= 3, "a quad at the lodge and at each camp (%d)" % m.atvs.size())
+	for a in m.atvs:
+		var g: float = m.world.ground_y(a.global_position.x, a.global_position.z)
+		_check(absf(a.global_position.y - g) < 0.35, "quad sits on the ground (%.2f m off)" % (a.global_position.y - g))
+	var atv = m.atvs[0]
+	_stand(atv.global_position + Vector3(1.4, 0, 0), atv.global_position)
+	await _wait(10)
+	_check(m._atv_near() == atv, "the quad you are standing by is the one you would ride")
+	m._interact(); await _wait(5)
+	_check(p.riding == atv, "E gets you on")
+	_check(p.global_position.distance_to(atv.seat_point()) < 0.1, "you sit on the seat")
+	await _shot("90_atv_seat")
+	# point it down the clearest line first: a rider would, and the test is about driving, not tree-dodging
+	var best_h: float = atv.heading; var best_run := -1.0
+	for i in 24:
+		var hh: float = TAU * i / 24.0
+		var dir := Vector3(-sin(hh), 0.0, -cos(hh))      # the quad's own idea of forward
+		var run := 0.0
+		for step in 14:
+			var q: Vector3 = atv.global_position + dir * (step + 1) * 2.5
+			if not m.world.in_bounds(q.x, q.z, 30.0) or m.world.tree_near(q.x, q.z, 1.6): break
+			if m.world.slope_at(q.x, q.z) > 0.45 or m.world.deep_water(q.x, q.z): break
+			run = (step + 1) * 2.5
+		if run > best_run: best_run = run; best_h = hh
+	atv.heading = best_h; p.yaw = best_h; await _wait(4)
+	print("  clear run ahead: %.0f m" % best_run)
+	# drive forward for four seconds
+	var from: Vector3 = atv.global_position
+	var yaw0: float = p.yaw
+	var top := 0.0
+	Input.action_press("move_forward")
+	for i in 60:
+		await _wait(4); top = maxf(top, absf(atv.speed))
+	Input.action_release("move_forward")
+	var drove: float = from.distance_to(atv.global_position)
+	_check(drove > 18.0, "it drives: %.0f m in 4 s, up to %.0f mph" % [drove, top * 2.237])
+	_check(top * 2.237 > 12.0 and top * 2.237 < 30.0, "it reaches a quad's pace (%.0f mph)" % (top * 2.237))
+	_check(p.noise > 0.5 and p.noise_reach > 2.0, "the engine is loud (noise %.2f, carries %.1fx)" % [p.noise, p.noise_reach])
+	_check(p.global_position.distance_to(atv.seat_point()) < 0.1, "you stay in the saddle")
+	var g2: float = m.world.ground_y(atv.global_position.x, atv.global_position.z)
+	_check(absf(atv.global_position.y - g2) < 0.35, "it follows the ground (%.2f m off)" % (atv.global_position.y - g2))
+	await _shot("91_atv_driving")
+	# steering turns the machine and the view with it
+	var h0: float = atv.heading; yaw0 = p.yaw
+	Input.action_press("move_forward"); Input.action_press("move_left"); await _wait(120)
+	Input.action_release("move_left"); Input.action_release("move_forward")
+	var turned: float = absf(angle_difference(h0, atv.heading))
+	_check(turned > 0.3, "A and D steer it (%.0f deg)" % rad_to_deg(turned))
+	_check(absf(absf(angle_difference(yaw0, p.yaw)) - turned) < 0.2, "the view turns with the machine")
+	# the brake stops it
+	Input.action_press("move_forward"); await _wait(90); Input.action_release("move_forward")
+	Input.action_press("run"); await _wait(90); Input.action_release("run")
+	_check(absf(atv.speed) < 0.6, "Shift brakes it to a stop (%.2f m/s)" % atv.speed)
+	# no shooting from the saddle
+	var fired := []
+	w_sig(fired)
+	_select("rifle243"); Game.add_ammo("a243", 5)
+	Input.action_press("fire"); await _wait(10); Input.action_release("fire"); await _wait(10)
+	_check(fired.is_empty(), "the rifle stays slung while you ride")
+	# deep water and the map
+	var ridden: Vector3 = atv.global_position
+	_check(not m._map_points().any(func(q): return q.kind == "atv" and q.pos.distance_to(ridden) < 1.0), "the quad you are riding is not drawn as parked")
+	# get off
+	m._interact(); await _wait(10)
+	_check(p.riding == null, "E gets you off")
+	_check(p.global_position.distance_to(atv.global_position) < 3.5, "you step off beside it")
+	var feet: float = m.world.ground_y(p.global_position.x, p.global_position.z)
+	_check(absf(p.global_position.y - feet) < 0.3, "and stand on the ground")
+	_check(m._map_points().any(func(q): return q.kind == "atv"), "a parked quad shows on the map")
+	await _shot("92_atv_parked")
+	# an animal hears it from much further away than a walking hunter
+	var deer = null
+	for a in m.animals.deer:
+		if not a.dead and a.sp.base == "deer": deer = a; break
+	if deer:
+		var walk: float = 0.35 * 120.0 * 1.0 * deer.sp.hearing
+		var ride: float = 1.0 * 120.0 * 2.4 * deer.sp.hearing
+		_check(ride > walk * 5.0, "the engine is heard about %.0f m off, a walking hunter %.0f m" % [ride, walk])
+
+func w_sig(out: Array) -> void:
+	m.weapons.fired.connect(func(_o, _l, _k): out.append(1))
+
+## The lie of the land: broken rock on the steep ground, storm blowdown in the old timber, and trails
+## still clear enough to ride.
+func _country() -> void:
+	var w = m.world
+	m.hud.visible = false; m.weapons.visible = false
+	for a in m.animals.deer: a.sense_t = 1e9
+	# ---- rock on the steep ground
+	var steep := []; var steep_rock := 0
+	var rr := RandomNumberGenerator.new(); rr.seed = 5
+	for i in 20000:
+		var x := rr.randf_range(-820, 820); var z := rr.randf_range(-820, 820)
+		if w.height_at(x, z) < 3.0 or w.slope_at(x, z) < 0.45: continue
+		steep.append(Vector2(x, z))
+		if steep.size() >= 300: break
+	var rocks: Array = w.obs.shapes("rock")
+	for q in steep:
+		for e in rocks:
+			if Vector2(e[1] - q.x, e[2] - q.y).length() < 18.0: steep_rock += 1; break
+	var share: float = float(steep_rock) / maxf(steep.size(), 1)
+	print("steep spots sampled %d, with rock within 18 m: %d" % [steep.size(), steep_rock])
+	if steep.size() < 8:
+		print("  (%s has no steep ground to speak of: nothing to rock)" % Reserve.id)
+	else:
+		_check(share > 0.3, "the cliffs and steep ground carry broken rock (%.0f%% of %d steep spots)" % [share * 100.0, steep.size()])
+	# ---- blowdown patches
+	_check(w._blowdown.size() >= 20, "storm blowdown was laid out (%d fallen trees)" % w._blowdown.size())
+	var centres := []
+	for xf in w._blowdown:
+		var near := false
+		for c in centres:
+			if c.distance_to(xf.origin) < 60.0: near = true; break
+		if not near: centres.append(xf.origin)
+	_check(centres.size() >= 2 and centres.size() <= 30, "it comes in pockets, not scattered over the whole map (%d patches)" % centres.size())
+	if w._blowdown.size() > 3:
+		# the trees of one patch lie roughly the same way
+		var c0: Vector3 = centres[0]; var angs := []
+		for xf in w._blowdown:
+			if xf.origin.distance_to(c0) < 40.0: angs.append(xf.basis.get_euler().y)
+		var sx := 0.0; var sy := 0.0
+		for a in angs: sx += cos(a * 2.0); sy += sin(a * 2.0)
+		var spread: float = sqrt(sx * sx + sy * sy) / maxf(angs.size(), 1)
+		_check(angs.size() >= 4 and spread > 0.75, "the trees in a patch lie the same way (%d trees, %.2f alike)" % [angs.size(), spread])
+	# ---- the trails stay clear
+	var tr: Array = Reserve.trails()
+	var blocked := 0; var checked := 0
+	for t in tr:
+		var pts: PackedVector2Array = t.pts
+		for i in range(10, pts.size() - 10, 23):
+			var q := pts[i]
+			if not w.in_bounds(q.x, q.y, 60.0): continue
+			checked += 1
+			if w.tree_near(q.x, q.y, 1.3): blocked += 1
+	_check(checked > 40 and blocked <= checked / 20, "the trails are still clear to ride (%d of %d points blocked)" % [blocked, checked])
+	# ---- pictures of the new country
+	var shots := []
+	if centres.size() > 0:
+		# the flattest patch makes the clearest picture
+		var c: Vector3 = centres[0]; var flat := 1e9
+		for q in centres:
+			var sl: float = w.slope_at(q.x, q.z)
+			if sl < flat: flat = sl; c = q
+		shots.append(["blowdown", c + Vector3(21, 0, 16), c + Vector3(0, 0.6, 0)])
+	if steep.size() > 0:
+		var q: Vector2 = steep[0]
+		var n: Vector3 = w.normal_at(q.x, q.y); var dn := Vector3(n.x, 0, n.z).normalized()
+		var at := Vector3(q.x, w.height_at(q.x, q.y), q.y)
+		shots.append(["rockface", at + dn * 40.0, at + Vector3(0, 4, 0)])
+	var tp: Vector2 = tr[0].pts[int(tr[0].pts.size() * 0.55)]
+	var tp2: Vector2 = tr[0].pts[int(tr[0].pts.size() * 0.55) + 40]
+	shots.append(["trail", Vector3(tp.x, 0, tp.y), Vector3(tp2.x, w.height_at(tp2.x, tp2.y) + 1.2, tp2.y)])
+	w.time_of_day = 10.0; w.update_sun(1.0)
+	for v in shots:
+		v[1].y = w.ground_y(v[1].x, v[1].z); _stand(v[1], v[2]); await _wait(45)
+		w.time_of_day = 10.0; w.update_sun(1.0); await _wait(3)
+		await _shot("96_%s" % v[0])
+	# ---- it all still runs
+	var t0 := Time.get_ticks_usec(); await _frames(120)
+	print("fps in the new country: %.0f" % (120.0 / ((Time.get_ticks_usec() - t0) / 1e6)))

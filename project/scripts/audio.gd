@@ -54,6 +54,8 @@ func _ready() -> void:
 	gust = AudioStreamPlayer.new(); gust.stream = streams.wind_gust; gust.volume_db = -20.0; add_child(gust)
 	for i in 4: streams["step_snow_%d" % i] = _crunch(i)
 	streams.stomp = _stomp()
+	streams.shot_quiet = _quiet_shot()
+	streams.engine = _engine()
 	streams.thunder_0 = _thunder(0); streams.thunder_1 = _thunder(1)
 	streams.crickets = _crickets()
 	crickets = _loop_player("crickets")
@@ -226,6 +228,49 @@ func _stomp() -> AudioStreamWAV:
 		out[i] = (sin(TAU * 70.0 * t) * 0.8 + lp * 2.5) * exp(-t * 30.0) * minf(1.0, t / 0.002)
 	return _wav(out)
 
+## A suppressed rifle: no boom, but the bullet's supersonic crack, a deep cough from the can and the action.
+func _quiet_shot() -> AudioStreamWAV:
+	var r := RandomNumberGenerator.new(); r.seed = 7
+	var n := int(0.55 * RATE); var out := PackedFloat32Array(); out.resize(n)
+	var lp := 0.0; var lp2 := 0.0; var hp_prev := 0.0
+	for i in n:
+		var t := float(i) / RATE
+		var w := r.randf_range(-1.0, 1.0)
+		var crack := (w - hp_prev) * exp(-t * 1400.0) * 1.1; hp_prev = w          # sharp, bright: the bullet
+		lp += (w - lp) * 0.06; lp2 += (lp - lp2) * 0.12
+		var cough := (lp2 * 5.0 + sin(TAU * 85.0 * t) * 0.5) * exp(-t * 16.0) * minf(1.0, t / 0.003)
+		var tail := lp * 0.5 * exp(-t * 6.0)                                        # gas hiss out of the can
+		out[i] = clampf(crack + cough + tail, -1.0, 1.0)
+	return _wav(out)
+
+## A single-cylinder four-stroke idling: an uneven thump with a ragged exhaust note, made to be looped
+## and pitched up as the throttle opens.
+func _engine() -> AudioStreamWAV:
+	var r := RandomNumberGenerator.new(); r.seed = 31
+	var fires := 11.0                                    # thumps per second at idle
+	var n := int(RATE / fires * 8.0)                     # eight fires: loops without a click
+	var out := PackedFloat32Array(); out.resize(n)
+	var lp := 0.0; var ph := 0.0
+	for i in n:
+		var t := float(i) / RATE
+		var cyc := fmod(t * fires, 1.0)
+		var thump: float = exp(-cyc * 9.0) * (1.0 - cyc * 0.3)
+		ph += TAU * (62.0 + thump * 30.0) / RATE
+		lp += (r.randf_range(-1.0, 1.0) - lp) * 0.22
+		var body := sin(ph) * 0.55 + sin(ph * 2.0) * 0.22 + sin(ph * 3.0) * 0.1
+		out[i] = clampf((body * thump + lp * thump * 0.35 + lp * 0.05) * 0.9, -1.0, 1.0)
+	return _wav(out)
+
+## A looping engine note for the quad. The caller adds it to the machine and places it.
+func engine_at() -> AudioStreamPlayer3D:
+	var s: AudioStreamWAV = streams.engine
+	s.loop_mode = AudioStreamWAV.LOOP_FORWARD; s.loop_begin = 0; s.loop_end = s.data.size() / 2
+	var p := AudioStreamPlayer3D.new(); p.stream = s; p.volume_db = -10.0
+	p.max_distance = 600.0; p.unit_size = 14.0; p.attenuation_model = AudioStreamPlayer3D.ATTENUATION_INVERSE_DISTANCE
+	p.attenuation_filter_cutoff_hz = 20500.0; p.max_db = 0.0
+	p.autoplay = true
+	return p
+
 ## Far thunder: brown noise in slow swells that roll on for several seconds.
 func _thunder(v: int) -> AudioStreamWAV:
 	var r := RandomNumberGenerator.new(); r.seed = 4242 + v
@@ -315,6 +360,9 @@ func play_at(name: String, pos: Vector3, db := 0.0, max_dist := 400.0, delay := 
 func gunshot(pitch := 1.0, db := 0.0) -> void:
 	play("gunshot", db, pitch * rng.randf_range(0.97, 1.03))
 	echo(db, 0.0, pitch)
+func gunshot_quiet(pitch := 1.0, db := 0.0) -> void:
+	play("shot_quiet", db - 3.0, pitch * rng.randf_range(0.95, 1.05))
+	echo(db - 14.0, 0.0, pitch)
 func bolt_cycle(pitch := 1.0) -> void:
 	await get_tree().create_timer(0.3 * pitch).timeout; play("bolt", -6.0, pitch)
 	await get_tree().create_timer(0.35 * pitch).timeout; play("bolt2", -6.0, pitch)

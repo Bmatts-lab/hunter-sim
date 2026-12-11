@@ -29,6 +29,50 @@ static func cyl(parent: Node3D, front: float, back: float, length: float, pos: V
 	elif axis == "x": mi.rotation_degrees.z = 90
 	parent.add_child(mi); return mi
 
+## A suppressor screwed onto the muzzle. Where the barrel ends and which way it points are measured from
+## the model itself - a straight line fitted through every vertex in a thin tube behind the muzzle - so the
+## can fits each rifle, however that model happens to sit in the hand.
+static func add_suppressor(m: Node3D) -> void:
+	var pts := ShapeFit.mesh_points(m, 60000)
+	if pts.is_empty(): return
+	var minz := INF
+	for p in pts: minz = minf(minz, p.z)
+	var tip := _ring_centre(pts, minz, minz + 0.006, 0.03)
+	if tip == Vector3.INF: tip = _ring_centre(pts, minz, minz + 0.02, 0.03)
+	if tip == Vector3.INF: tip = Vector3(0, 0, minz)
+	# every vertex within 22 mm of the muzzle's line, over the 20 cm behind it: the barrel and nothing else
+	var n := 0; var sz := 0.0; var sx := 0.0; var sy := 0.0; var szz := 0.0; var szx := 0.0; var szy := 0.0
+	for p in pts:
+		if p.z < minz + 0.012 or p.z > minz + 0.21: continue
+		if Vector2(p.x - tip.x, p.y - tip.y).length() > 0.022: continue
+		n += 1; sz += p.z; sx += p.x; sy += p.y; szz += p.z * p.z; szx += p.z * p.x; szy += p.z * p.y
+	var axis := Vector3(0, 0, -1)
+	var den := n * szz - sz * sz
+	if n >= 20 and absf(den) > 1e-9:
+		var ax := Vector3(-(n * szx - sz * sx) / den, -(n * szy - sz * sy) / den, -1.0).normalized()
+		if ax.angle_to(Vector3(0, 0, -1)) < deg_to_rad(12.0): axis = ax
+	var can := Node3D.new(); can.name = "suppressor"
+	can.transform = Transform3D(Basis.looking_at(axis, Vector3.UP), tip)
+	var black := mat(Color(0.035, 0.037, 0.04), 0.62, 0.35); var collar := mat(Color(0.08, 0.08, 0.085), 0.4, 0.8)
+	cyl(can, 0.011, 0.011, 0.022, Vector3(0, 0, 0.004), collar)             # thread collar over the muzzle
+	cyl(can, 0.0185, 0.0185, 0.16, Vector3(0, 0, -0.085), black)            # the can
+	cyl(can, 0.016, 0.0185, 0.008, Vector3(0, 0, -0.169), black)            # rounded front cap
+	cyl(can, 0.004, 0.004, 0.0015, Vector3(0, 0, -0.1735), mat(Color(0, 0, 0), 1.0))    # bore
+	for k in 3: cyl(can, 0.0188, 0.0188, 0.003, Vector3(0, 0, -0.022 - k * 0.006), collar)   # grip rings
+	m.add_child(can); finish(can)
+	m.remove_meta("reach")
+
+## Middle of the model's vertices in a slice, ignoring the slice if it is wider than `r` across (that
+## means the slice caught a stock, scope or forend as well as the barrel).
+static func _ring_centre(pts: PackedVector3Array, z0: float, z1: float, r := 0.0) -> Vector3:
+	var lo := Vector2(INF, INF); var hi := Vector2(-INF, -INF); var n := 0
+	for p in pts:
+		if p.z < z0 or p.z > z1: continue
+		lo = Vector2(minf(lo.x, p.x), minf(lo.y, p.y)); hi = Vector2(maxf(hi.x, p.x), maxf(hi.y, p.y)); n += 1
+	if n < 3: return Vector3.INF
+	if r > 0.0 and (hi.x - lo.x > r * 2.0 or hi.y - lo.y > r * 2.0): return Vector3.INF
+	return Vector3((lo.x + hi.x) * 0.5, (lo.y + hi.y) * 0.5, (z0 + z1) * 0.5)
+
 static func finish(root: Node3D) -> Node3D:
 	for mi in root.find_children("*", "MeshInstance3D", true, false):
 		mi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF; mi.layers = 2

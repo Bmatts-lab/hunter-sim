@@ -2,6 +2,14 @@
 
 Versions follow MAJOR.MINOR.PATCH: PATCH = bug fixes, MINOR = new features/content, MAJOR = 1.0 public release / breaking changes (saves).
 
+## 0.15.0 — 2026-12-11
+- **Suppressor ($1,450).** Threads onto every rifle but the muzzleloader. The shot carries about 40% as far, so a herd 300 m off often never knows. Past {80} animals can't tell where the shot came from and as often as not run the wrong way. It also takes 20% off the kick and most of the muzzle flash. The bullet still cracks, so nothing is truly silent.
+- **Hunting quad ($9,600).** A green 4x4 parked at the lodge and at both camps. Press E to get on: W and S drive, A and D steer, Shift brakes, E gets off. It climbs what a real quad climbs, is stopped by trees, rocks and deep water, and leans into its turns. Every animal within about 300 m hears the engine, and the rifle stays slung while you ride. Parked quads show on the map as green dots; leave one where you like and it stays there. (In a multiplayer hunt the quad is your own: your friends see you move, not the machine.)
+- **The quad runs better on a trail.** On the old roads it is quicker and far smoother than crashing through the brush, and the status line says when you are on one.
+- **Broken rock on the steep ground.** Cliffs and steep hillsides were bare dirt. They now carry outcrops and boulders in bands and pockets, which look like real country and give you something to climb behind.
+- **Storm blowdown.** A few pockets of old timber are flattened, every tree lying the same way, with root plates and snapped-off stumps. Hard going on foot, impassable on the quad, and deer like to bed in it.
+
+
 ## 0.14.1 — 2026-12-10
 - **No more jitter when holding your breath.** When your breath ran out with Shift still held, the game switched breath-holding on and off many times a second, so the scope or binoculars shook. Now, when you run out, you're "out of breath" (shown next to the zoom) until you get some back, and the view settles in and out of a held breath smoothly instead of snapping.
 - **Smoother view through scopes and binoculars.** The 0.14.0 frame limit used a timer set to 60 fps, but most "60 Hz" screens really run at 59.94 Hz. Every few seconds a frame was shown twice and the next one skipped, which you see most through a scope, where every tiny movement is magnified. With Frame limit on "Match screen" (the default) and V-Sync on, V-Sync now paces the frames itself: one per screen refresh, and the graphics card still rests in between.
