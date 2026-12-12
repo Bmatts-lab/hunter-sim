@@ -1,4 +1,4 @@
-HUNTER SIM v0.15.0 - early access
+HUNTER SIM v0.16.0 - early access
 ================================
 (Version shown bottom-right of the main menu. Changes per version: CHANGELOG.md)
 

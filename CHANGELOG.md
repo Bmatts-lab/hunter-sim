@@ -2,6 +2,10 @@
 
 Versions follow MAJOR.MINOR.PATCH: PATCH = bug fixes, MINOR = new features/content, MAJOR = 1.0 public release / breaking changes (saves).
 
+## 0.16.0 — 2026-12-11
+- **The download is less than half the size.** The game was 688 MB to download and is now about 363 MB, so it comes down in a fraction of the time and updates are much quicker. Nothing was cut: every tree, rock, animal, gun and building is still there and still looks the same. The pictures that wrap the models were being stored the long way round — full-size and uncompressed, the way a photo editor keeps them, rather than the packed form a graphics card actually reads. They are now stored packed, and the ones you only ever see from a distance are kept at a sensible size instead of a wastefully large one. Because the graphics card now gets them in the form it wants, they also take less memory on older cards.
+- **No more shipping other computers' files.** The build was including the terrain add-on's Linux, Mac, Android, iPhone and web versions, plus its built-in editor's brush images, none of which a Windows game can use.
+
 ## 0.15.0 — 2026-12-11
 - **Suppressor ($1,450).** Threads onto every rifle but the muzzleloader. The shot carries about 40% as far, so a herd 300 m off often never knows. Past {80} animals can't tell where the shot came from and as often as not run the wrong way. It also takes 20% off the kick and most of the muzzle flash. The bullet still cracks, so nothing is truly silent.
 - **Hunting quad ($9,600).** A green 4x4 parked at the lodge and at both camps. Press E to get on: W and S drive, A and D steer, Shift brakes, E gets off. It climbs what a real quad climbs, is stopped by trees, rocks and deep water, and leans into its turns. Every animal within about 300 m hears the engine, and the rifle stays slung while you ride. Parked quads show on the map as green dots; leave one where you like and it stays there. (In a multiplayer hunt the quad is your own: your friends see you move, not the machine.)
