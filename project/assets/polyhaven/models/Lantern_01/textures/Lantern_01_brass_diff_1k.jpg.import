@@ -4,15 +4,16 @@ importer="texture"
 type="CompressedTexture2D"
 uid="uid://wky2bb8kts3h"
 path.s3tc="res://.godot/imported/Lantern_01_brass_diff_1k.jpg-628e5d006c5c5758242484b66aa2145b.s3tc.ctex"
+path.etc2="res://.godot/imported/Lantern_01_brass_diff_1k.jpg-628e5d006c5c5758242484b66aa2145b.etc2.ctex"
 metadata={
-"imported_formats": ["s3tc_bptc"],
+"imported_formats": ["s3tc_bptc", "etc2_astc"],
 "vram_texture": true
 }
 
 [deps]
 
 source_file="res://assets/polyhaven/models/Lantern_01/textures/Lantern_01_brass_diff_1k.jpg"
-dest_files=["res://.godot/imported/Lantern_01_brass_diff_1k.jpg-628e5d006c5c5758242484b66aa2145b.s3tc.ctex"]
+dest_files=["res://.godot/imported/Lantern_01_brass_diff_1k.jpg-628e5d006c5c5758242484b66aa2145b.s3tc.ctex", "res://.godot/imported/Lantern_01_brass_diff_1k.jpg-628e5d006c5c5758242484b66aa2145b.etc2.ctex"]
 
 [params]
 

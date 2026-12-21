@@ -301,7 +301,10 @@ func _process(dt: float) -> void:
 	hud.state = {"heading": player.heading_deg(), "wind": wind, "time": world.time_of_day, "player": player, "weapons": weapons,
 		"cash": Game.profile.cash, "prompt": prompt, "waypoint": waypoint, "bino_range": bino_range, "bino_id": bino_id, "lodge": start_pos,
 		"tracks": animals.tracks, "heard": heard, "clock": animals.tracks.clock, "aim_px": aim_px, "pins": weapons.pins(), "holds": weapons.holds(), "zero": weapons.current.def.get("zero", 0) if weapons.current.kind == "weapon" else 0, "fov": cam.fov,
-		"status": "\n".join(status), "points": _map_points(), "weather": world.weather_text(), "friends": _friends()}
+		"status": "\n".join(status), "points": _map_points(), "weather": world.weather_text(), "friends": _friends(), "shots": shots,
+		"temp_c": world.weather.temperature(world.time_of_day)}
+	shots_t -= dt
+	if shots_t < 0.0: shots_t = 0.25; shots = _open_shots()
 	var dev = weapons.device
 	var hold: bool = weapons.current.kind == "device"
 	if dev.visible != hold: dev.set_held(hold)
@@ -330,6 +333,22 @@ func _weather_notice() -> void:
 	if _wx_told.has(k): return
 	_wx_told[k] = true
 	hud.show_toast("Snow: animals see and smell you from less far." if wx.snow else "Rain: your scent and footsteps carry less far, and animals see less.", 6.0)
+
+## Animals this hunter has hit and not yet harvested, newest first, for the map, compass and Scout. The mark is
+## where the animal stood when it was hit; where it fell is only given once the hunter has found it (walked up
+## to it, or seen it lying there through the binoculars), so following the blood is still the hunter's job.
+## Read straight from the animals, so a harvested one drops off by itself.
+const FOUND_M := 20.0
+var shots := []
+var shots_t := 0.0
+func _open_shots() -> Array:
+	var out := []
+	for a in animals.deer:
+		if a.hit_pos == null or (net.active and a.shooter != 0 and a.shooter != net.my_id): continue
+		if a.dead and a.global_position.distance_to(player.global_position) < FOUND_M: a.set_meta("found", true)
+		out.append({"name": a.sp.name, "pos": a.hit_pos, "at": a.hit_clock, "found": a.global_position if a.dead and a.has_meta("found") else null})
+	out.sort_custom(func(x, y): return x.at > y.at)
+	return out
 
 ## What the map shows: the lodge, camps and towers, plus any quad that is parked out in the country.
 func _map_points() -> Array:
@@ -460,9 +479,8 @@ func _range_to_target() -> int:
 		if score < best_score and not world.terrain_blocks_sight(o, a.global_position + Vector3(0, 0.8, 0)):
 			best = a; best_score = score
 	if best:
-		var act: String = {"graze": "Feeding", "alert": "Alert", "flee": "Fleeing", "wounded": "Wounded", "dead": "Dead"}.get(best.state, "")
-		if best.bedded or best.resting: act = "Bedded"
-		elif best.lure != null: act = "Coming to the call"
+		var act: String = best.doing()
+		if best.dead: best.set_meta("found", true)         # seen lying there: the map may show it now
 		bino_id = "%s · %s%s · %s" % [best.sp.name, best.sex_name, (" · %d pts" % best.points) if best.points > 0 else "", act]
 		return int(o.distance_to(best.global_position))
 	var s := 2.0
@@ -478,7 +496,7 @@ func _on_hit(h: Dictionary) -> void:
 		var a = h.animal
 		a.shots_taken += 1
 		a.set_meta("weapon", h.weapon)
-		if a.first_hit_dist < 0.0: a.first_hit_dist = h.dist; a.hit_pos = a.global_position
+		if a.first_hit_dist < 0.0: a.first_hit_dist = h.dist; a.hit_pos = a.global_position; a.hit_clock = animals.tracks.clock
 		if a.shooter == 0: a.shooter = net.my_id
 		if net.is_client(): net.send_hit(a.nid, h.zones, h.energy, player.global_position, h.cut)
 		else: a.apply_hit(h.zones, h.energy, player.global_position, h.cut)

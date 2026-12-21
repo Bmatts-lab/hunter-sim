@@ -4,15 +4,16 @@ importer="texture"
 type="CompressedTexture2D"
 uid="uid://bpfindg4watmo"
 path.s3tc="res://.godot/imported/moss_01_arm_2k.jpg-3cabc45e65e8f2792ce1bea2e3234f2f.s3tc.ctex"
+path.etc2="res://.godot/imported/moss_01_arm_2k.jpg-3cabc45e65e8f2792ce1bea2e3234f2f.etc2.ctex"
 metadata={
-"imported_formats": ["s3tc_bptc"],
+"imported_formats": ["s3tc_bptc", "etc2_astc"],
 "vram_texture": true
 }
 
 [deps]
 
 source_file="res://assets/polyhaven/models/moss_01/textures/moss_01_arm_2k.jpg"
-dest_files=["res://.godot/imported/moss_01_arm_2k.jpg-3cabc45e65e8f2792ce1bea2e3234f2f.s3tc.ctex"]
+dest_files=["res://.godot/imported/moss_01_arm_2k.jpg-3cabc45e65e8f2792ce1bea2e3234f2f.s3tc.ctex", "res://.godot/imported/moss_01_arm_2k.jpg-3cabc45e65e8f2792ce1bea2e3234f2f.etc2.ctex"]
 
 [params]
 

@@ -1,10 +1,10 @@
 extends Node3D
 class_name FieldDevice
 ## Hand-held "Scout" unit: a rugged device held in the left hand with a live screen
-## (map, track scanner, weather, hunter stats). Left click = next page, right click = raise it,
+## (map, track scanner, shots to follow up, weather, hunter stats). Left click = next page, right click = raise it,
 ## mouse wheel = map zoom. The screen is a SubViewport drawn by the Screen control below.
 
-const PAGES := ["MAP", "TRACKS", "WEATHER", "HUNTER"]
+const PAGES := ["MAP", "TRACKS", "SHOTS", "WEATHER", "HUNTER"]
 var page := 0
 var raise := 0.0
 var map_range := 160.0          # metres from centre to screen edge
@@ -90,13 +90,14 @@ class Screen extends Control:
 		for i in dev.PAGES.size():
 			var r: Rect2 = Rect2(i * tab_w, 30, tab_w, 24)
 			draw_rect(r, Color(0.16, 0.26, 0.17) if i == dev.page else Color(0.07, 0.11, 0.08))
-			_txt(r.position + Vector2(6, 17), dev.PAGES[i], 12, FG if i == dev.page else DIM)
+			_txt(r.position + Vector2(4, 17), dev.PAGES[i], 11, FG if i == dev.page else DIM)
 		var body := Rect2(0, 56, size.x, size.y - 82)
 		match dev.page:
 			0: _map(s, body)
 			1: _tracks(s, body)
-			2: _weather(s, body)
-			3: _hunter(s, body)
+			2: _shots(s, body)
+			3: _weather(s, body)
+			4: _hunter(s, body)
 		_txt(Vector2(8, size.y - 8), "L-click: page   R-click: raise   wheel: zoom", 11, DIM)
 
 	func _map(s: Dictionary, r: Rect2) -> void:
@@ -122,6 +123,12 @@ class Screen extends Control:
 		if hd != null and float(s.clock) - float(hd.at) < 0.25:
 			var hq: Vector2 = to.call(hd.x, hd.z)
 			if r.has_point(hq): draw_arc(hq, 9, 0, TAU, 20, Color(0.5, 0.85, 1.0), 2.0); draw_circle(hq, 2.5, Color(0.5, 0.85, 1.0))
+		for sh in s.get("shots", []):
+			var hit: Vector2 = to.call(sh.pos.x, sh.pos.z)
+			if r.has_point(hit): HUD.draw_shot(self, hit, 5.0, false)
+			if sh.found != null:
+				var lies: Vector2 = to.call(sh.found.x, sh.found.z)
+				if r.has_point(lies): HUD.draw_shot(self, lies, 5.0, true)
 		if s.waypoint != null:
 			var w: Vector2 = to.call(s.waypoint.x, s.waypoint.z)
 			if r.has_point(w): draw_arc(w, 6, 0, TAU, 4, Color(1, 0.85, 0.3), 2.5)
@@ -181,6 +188,29 @@ class Screen extends Control:
 			var mins := int((float(s.clock) - float(hd.at)) * 60.0)
 			_txt(Vector2(10, y), "%s  ·  %s  ·  %d min ago" % [hd.text, names[int(round(brg2 / 45.0)) % 8], mins], 13)
 
+	## Animals hit and not yet harvested: an arrow and distance to where each was hit, or to where it lies once found.
+	func _shots(s: Dictionary, r: Rect2) -> void:
+		var y := r.position.y + 26; var pp: Vector3 = s.player.global_position
+		var list: Array = s.get("shots", [])
+		_txt(Vector2(10, y), "SHOT, NOT HARVESTED", 15, HOT); y += 30
+		if list.is_empty():
+			_txt(Vector2(10, y), "Nothing to follow up.", 15, DIM); return
+		var room := 6
+		for sh in list.slice(0, room):
+			var at: Vector3 = sh.pos if sh.found == null else sh.found
+			var d := Vector2(at.x - pp.x, at.z - pp.z)
+			var a := atan2(d.x, -d.y) - deg_to_rad(s.heading)
+			var c := Vector2(24, y + 4)
+			var arrow := PackedVector2Array([Vector2(0, -12), Vector2(8, 9), Vector2(0, 4), Vector2(-8, 9)])
+			for i in arrow.size(): arrow[i] = c + arrow[i].rotated(a)
+			draw_colored_polygon(arrow, HUD.SHOT)
+			_txt(Vector2(46, y), sh.name, 15)
+			var mins := maxi(0, int((float(s.clock) - float(sh.at)) * 60.0))
+			var ago := ("%d min ago" % mins) if mins < 60 else ("%.1f h ago" % (mins / 60.0))
+			_txt(Vector2(46, y + 18), ("Shot here  ·  %s  ·  %s" if sh.found == null else "Lying here  ·  %s  ·  %s") % [Game.dist(d.length()), ago], 12, DIM); y += 50
+		if list.size() > room: _txt(Vector2(10, y), "and %d more on the map" % (list.size() - room), 13, DIM)
+		else: _txt(Vector2(10, r.end.y - 6), "Start at the mark and look for blood.", 12, DIM)
+
 	func _weather(s: Dictionary, r: Rect2) -> void:
 		var y := r.position.y + 26
 		var wind = s.wind
@@ -196,8 +226,7 @@ class Screen extends Control:
 		_txt(c + Vector2(-46, 70), "scent drifts this way", 11, DIM)
 		y += 140
 		var t: float = s.time
-		var temp := float(Reserve.cfg.air.temp) + 7.0 * sin((t - 9.0) / 24.0 * TAU)
-		_txt(Vector2(10, y), "Temperature  %d °C" % int(temp), 15); y += 22
+		_txt(Vector2(10, y), "Temperature  %s" % Game.temp(float(s.get("temp_c", 0.0))), 15); y += 22
 		_txt(Vector2(10, y), "Sky: %s" % s.get("weather", ""), 15); y += 22
 		_txt(Vector2(10, y), "Sunrise 06:00   Sunset 18:00", 14, DIM); y += 22
 		var need := AnimalManager.need_at(t)

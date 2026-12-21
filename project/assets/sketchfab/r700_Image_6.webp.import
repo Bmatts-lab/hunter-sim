@@ -4,8 +4,9 @@ importer="texture"
 type="CompressedTexture2D"
 uid="uid://cydv2wcpchhvu"
 path.s3tc="res://.godot/imported/r700_Image_6.webp-4032107e581a0e3fdde0a8de9d3b97c0.s3tc.ctex"
+path.etc2="res://.godot/imported/r700_Image_6.webp-4032107e581a0e3fdde0a8de9d3b97c0.etc2.ctex"
 metadata={
-"imported_formats": ["s3tc_bptc"],
+"imported_formats": ["s3tc_bptc", "etc2_astc"],
 "vram_texture": true
 }
 generator_parameters={
@@ -15,7 +16,7 @@ generator_parameters={
 [deps]
 
 source_file="res://assets/sketchfab/r700_Image_6.webp"
-dest_files=["res://.godot/imported/r700_Image_6.webp-4032107e581a0e3fdde0a8de9d3b97c0.s3tc.ctex"]
+dest_files=["res://.godot/imported/r700_Image_6.webp-4032107e581a0e3fdde0a8de9d3b97c0.s3tc.ctex", "res://.godot/imported/r700_Image_6.webp-4032107e581a0e3fdde0a8de9d3b97c0.etc2.ctex"]
 
 [params]
 

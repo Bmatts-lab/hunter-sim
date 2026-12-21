@@ -553,7 +553,8 @@ class Deer extends Node3D:
 	var antler_size := 0.0
 	var shots_taken := 0
 	var first_hit_dist := -1.0
-	var hit_pos = null
+	var hit_pos = null            # where it stood when the hunter on this PC first hit it
+	var hit_clock := 0.0          # and when (hours, the tracks' clock)
 	var death_pos = null
 	var cur_anim := ""
 	var look_d := 0.0             # how far into a flight it stops to look back (0: it won't this time)
@@ -877,9 +878,19 @@ class Deer extends Node3D:
 		set_state("wounded", 0.0)
 		mgr.alarm_sound(self); mgr.herd_alarm(self, from)
 
+	## What it is doing, in the words the binoculars use. Dead comes first: nothing else matters after that.
+	func doing() -> String:
+		if dead or state == "dead": return "Dead"
+		var lying: bool = bedded or resting or (puppet and cur_anim == "Lying_Breathing_01")      # a joined player only gets the animation
+		if state == "wounded": return "Wounded, lying down" if lying else "Wounded"
+		if lying: return "Bedded"
+		if lure != null: return "Coming to the call"
+		return {"graze": "Feeding", "alert": "Alert", "flee": "Fleeing"}.get(state, "")
+
 	func die(drop := false) -> void:
 		if dead: return
 		dead = true; speed = 0.0; state = "dead"; death_pos = global_position
+		bedded = false; resting = false; lure = null            # it was often lying up when it died
 		if world.height_at(global_position.x, global_position.z) < world.WATER_LEVEL - 0.35:
 			floating = not puppet            # the host's copy drifts; joined players follow its stream
 			global_position.y = float_y()

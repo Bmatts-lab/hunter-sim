@@ -4,15 +4,16 @@ importer="texture"
 type="CompressedTexture2D"
 uid="uid://c6iqdjk6fw66n"
 path.s3tc="res://.godot/imported/boulder_01_nor_gl_2k.jpg-6fa305bbbc32b205717717f569f9e793.s3tc.ctex"
+path.etc2="res://.godot/imported/boulder_01_nor_gl_2k.jpg-6fa305bbbc32b205717717f569f9e793.etc2.ctex"
 metadata={
-"imported_formats": ["s3tc_bptc"],
+"imported_formats": ["s3tc_bptc", "etc2_astc"],
 "vram_texture": true
 }
 
 [deps]
 
 source_file="res://assets/polyhaven/models/boulder_01/textures/boulder_01_nor_gl_2k.jpg"
-dest_files=["res://.godot/imported/boulder_01_nor_gl_2k.jpg-6fa305bbbc32b205717717f569f9e793.s3tc.ctex"]
+dest_files=["res://.godot/imported/boulder_01_nor_gl_2k.jpg-6fa305bbbc32b205717717f569f9e793.s3tc.ctex", "res://.godot/imported/boulder_01_nor_gl_2k.jpg-6fa305bbbc32b205717717f569f9e793.etc2.ctex"]
 
 [params]
 

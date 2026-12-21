@@ -1,4 +1,4 @@
-HUNTER SIM v0.16.0 - early access
+HUNTER SIM v0.17.0 - early access
 ================================
 (Version shown bottom-right of the main menu. Changes per version: CHANGELOG.md)
 
@@ -81,7 +81,10 @@ Finding animals
   - When "[E] Read tracks" appears, press E. The trail ahead lights up orange - follow it.
   - Rain and snow come and go. In rain your scent and footsteps carry less far and animals see less; cold showers
     fall as snow. "Rain and snow" in Settings turns new showers off (in multiplayer the host decides).
-  - The Scout device has a live map, a track scanner, wind and weather, and your stats.
+  - The Scout device has a live map, a track scanner, a list of animals you shot and haven't harvested, wind and
+    weather, and your stats.
+  - Hit an animal and a pink X marks the spot on the map, the compass and the Scout until you harvest it. Start
+    there and follow the blood. Once you find it, a pink dot shows where it lies.
 
 Multiplayer (co-op, up to 8 hunters)
   Host:  main menu > Multiplayer > type your name > "Host a hunt". The hunt starts and the screen shows the

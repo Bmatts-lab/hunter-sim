@@ -4,15 +4,16 @@ importer="texture"
 type="CompressedTexture2D"
 uid="uid://bjwcaefntygrf"
 path.s3tc="res://.godot/imported/tree_stump_02_nor_gl_1k.jpg-0a880cc0367e3e118ff0349ed4336636.s3tc.ctex"
+path.etc2="res://.godot/imported/tree_stump_02_nor_gl_1k.jpg-0a880cc0367e3e118ff0349ed4336636.etc2.ctex"
 metadata={
-"imported_formats": ["s3tc_bptc"],
+"imported_formats": ["s3tc_bptc", "etc2_astc"],
 "vram_texture": true
 }
 
 [deps]
 
 source_file="res://assets/polyhaven/models/tree_stump_02/textures/tree_stump_02_nor_gl_1k.jpg"
-dest_files=["res://.godot/imported/tree_stump_02_nor_gl_1k.jpg-0a880cc0367e3e118ff0349ed4336636.s3tc.ctex"]
+dest_files=["res://.godot/imported/tree_stump_02_nor_gl_1k.jpg-0a880cc0367e3e118ff0349ed4336636.s3tc.ctex", "res://.godot/imported/tree_stump_02_nor_gl_1k.jpg-0a880cc0367e3e118ff0349ed4336636.etc2.ctex"]
 
 [params]
 

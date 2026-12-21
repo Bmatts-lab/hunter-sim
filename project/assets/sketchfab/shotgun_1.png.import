@@ -4,8 +4,9 @@ importer="texture"
 type="CompressedTexture2D"
 uid="uid://b0tso4lv13kbi"
 path.s3tc="res://.godot/imported/shotgun_1.png-67d1e8bd095b265383679de7b818e5b2.s3tc.ctex"
+path.etc2="res://.godot/imported/shotgun_1.png-67d1e8bd095b265383679de7b818e5b2.etc2.ctex"
 metadata={
-"imported_formats": ["s3tc_bptc"],
+"imported_formats": ["s3tc_bptc", "etc2_astc"],
 "vram_texture": true
 }
 generator_parameters={
@@ -15,7 +16,7 @@ generator_parameters={
 [deps]
 
 source_file="res://assets/sketchfab/shotgun_1.png"
-dest_files=["res://.godot/imported/shotgun_1.png-67d1e8bd095b265383679de7b818e5b2.s3tc.ctex"]
+dest_files=["res://.godot/imported/shotgun_1.png-67d1e8bd095b265383679de7b818e5b2.s3tc.ctex", "res://.godot/imported/shotgun_1.png-67d1e8bd095b265383679de7b818e5b2.etc2.ctex"]
 
 [params]
 

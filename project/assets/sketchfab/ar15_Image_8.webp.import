@@ -4,8 +4,9 @@ importer="texture"
 type="CompressedTexture2D"
 uid="uid://b3uuew0ohih1g"
 path.s3tc="res://.godot/imported/ar15_Image_8.webp-78734abb74c88ecca6b779a7f002bcb9.s3tc.ctex"
+path.etc2="res://.godot/imported/ar15_Image_8.webp-78734abb74c88ecca6b779a7f002bcb9.etc2.ctex"
 metadata={
-"imported_formats": ["s3tc_bptc"],
+"imported_formats": ["s3tc_bptc", "etc2_astc"],
 "vram_texture": true
 }
 generator_parameters={
@@ -15,7 +16,7 @@ generator_parameters={
 [deps]
 
 source_file="res://assets/sketchfab/ar15_Image_8.webp"
-dest_files=["res://.godot/imported/ar15_Image_8.webp-78734abb74c88ecca6b779a7f002bcb9.s3tc.ctex"]
+dest_files=["res://.godot/imported/ar15_Image_8.webp-78734abb74c88ecca6b779a7f002bcb9.s3tc.ctex", "res://.godot/imported/ar15_Image_8.webp-78734abb74c88ecca6b779a7f002bcb9.etc2.ctex"]
 
 [params]
 

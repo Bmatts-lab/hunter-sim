@@ -4,15 +4,16 @@ importer="texture"
 type="CompressedTexture2D"
 uid="uid://2r3y1xnvpl41"
 path.s3tc="res://.godot/imported/pack_06_impostor.png-d8c0b99e4a00b0c2cf323d550fd7054a.s3tc.ctex"
+path.etc2="res://.godot/imported/pack_06_impostor.png-d8c0b99e4a00b0c2cf323d550fd7054a.etc2.ctex"
 metadata={
-"imported_formats": ["s3tc_bptc"],
+"imported_formats": ["s3tc_bptc", "etc2_astc"],
 "vram_texture": true
 }
 
 [deps]
 
 source_file="res://assets/foliage/pack_06_impostor.png"
-dest_files=["res://.godot/imported/pack_06_impostor.png-d8c0b99e4a00b0c2cf323d550fd7054a.s3tc.ctex"]
+dest_files=["res://.godot/imported/pack_06_impostor.png-d8c0b99e4a00b0c2cf323d550fd7054a.s3tc.ctex", "res://.godot/imported/pack_06_impostor.png-d8c0b99e4a00b0c2cf323d550fd7054a.etc2.ctex"]
 
 [params]
 

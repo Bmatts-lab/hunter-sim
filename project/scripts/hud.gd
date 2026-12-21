@@ -359,7 +359,7 @@ func _build_menu() -> void:
 	ver.set_anchors_and_offsets_preset(Control.PRESET_BOTTOM_RIGHT); ver.offset_left = -160; ver.offset_top = -32; ver.offset_right = -14; ver.offset_bottom = -8
 	ver.horizontal_alignment = HORIZONTAL_ALIGNMENT_RIGHT; menu.add_child(ver)
 	# where the hunter is saved: the game's own folder (travels on a thumb drive) or this PC only
-	var where := _label("Progress saved in the game folder (Saved)" if Game.data_dir_portable else "Progress saved on this PC", 12, MUTED)
+	var where := _label("Progress saved in the game folder (Saved)" if Game.data_dir_portable else ("Progress saved on this Mac" if Game.on_mac() else "Progress saved on this PC"), 12, MUTED)
 	where.tooltip_text = ProjectSettings.globalize_path(Game.PROFILE_PATH); where.mouse_filter = Control.MOUSE_FILTER_PASS
 	where.set_anchors_and_offsets_preset(Control.PRESET_BOTTOM_LEFT); where.offset_left = 14; where.offset_top = -30; where.offset_right = 520; where.offset_bottom = -8
 	menu.add_child(where)
@@ -421,13 +421,13 @@ func _build_menu() -> void:
 	rs.selected = maxi(0, Game.RENDER_SCALES.find(str(Game.settings.get("render_scale", "auto"))))
 	rs.item_selected.connect(func(i): Game.settings.render_scale = Game.RENDER_SCALES[i]; Game.save_settings(); Game.apply_render_scale())
 	menu_settings.add_child(_row("Render resolution (lower = faster on slow graphics cards)", rs))
-	var gm := OptionButton.new(); var gkeys: Array = Game.GRAPHICS_MODES.keys()
-	for k in gkeys: gm.add_item(Game.GRAPHICS_MODES[k].name)
+	var gm := OptionButton.new(); var gkeys: Array = Game.graphics_modes()
+	for k in gkeys: gm.add_item(Game.graphics_mode_name(k))
 	gm.selected = maxi(0, gkeys.find(Game.graphics_mode()))
 	var gnote := _label("", 13, Color(0.75, 0.75, 0.7))
 	var show_note := func():
 		var now: String = Game.running_graphics_mode(); var next: String = gkeys[gm.selected]
-		gnote.text = "Running now: %s." % Game.GRAPHICS_MODES[now].name + ("" if now == next else "  Restart the game to switch.")
+		gnote.text = "Running now: %s." % Game.graphics_mode_name(now) + ("" if now == next else "  Restart the game to switch.")
 	gm.item_selected.connect(func(i): Game.set_graphics_mode(gkeys[i]); show_note.call())
 	show_note.call()
 	menu_settings.add_child(_row("Graphics mode (if the game crashes or looks wrong, try Older PCs)", gm))
@@ -602,7 +602,8 @@ func _build_update_box(parent: Control) -> void:
 	upd_bar = ProgressBar.new(); upd_bar.max_value = 1.0; upd_bar.show_percentage = false; upd_bar.custom_minimum_size.y = 8; upd_bar.visible = false; col.add_child(upd_bar)
 	upd_btn = Button.new(); upd_btn.text = "Update now"; h.add_child(upd_btn)
 	upd_btn.pressed.connect(func():
-		if updater.state == "available": updater.download()
+		if updater.state == "available" and not updater.installs(): OS.shell_open(updater.page_url)
+		elif updater.state == "available": updater.download()
 		elif updater.state == "failed": updater.state = "idle"; updater.check())
 	parent.add_child(upd_box)
 	updater.changed.connect(_refresh_update)
@@ -620,7 +621,7 @@ func _refresh_update() -> void:
 		upd_bar.value = updater.progress()
 		upd_lbl.text = "%s %d%% of %d MB" % [updater.message, int(updater.progress() * 100.0), updater.asset_size >> 20]
 	upd_btn.visible = st in ["available", "failed"]
-	upd_btn.text = "Update now" if st == "available" else "Try again"
+	upd_btn.text = ("Update now" if updater.installs() else "Get it") if st == "available" else "Try again"
 
 func _row(label: String, ctl: Control) -> HBoxContainer:
 	var h := HBoxContainer.new(); var l := _label(label, 15); l.size_flags_horizontal = Control.SIZE_EXPAND_FILL
@@ -812,6 +813,14 @@ func _render_travel() -> void:
 
 
 # ================================================================== custom-drawn widgets
+## The mark for an animal that was shot and not harvested: a cross where it was hit, a filled dot where it lies.
+const SHOT := Color(1.0, 0.3, 0.55)
+static func draw_shot(on: Control, p: Vector2, r: float, found: bool) -> void:
+	if found:
+		on.draw_circle(p, r + 1.5, Color.BLACK); on.draw_circle(p, r, SHOT); return
+	for w in [[5.0, Color.BLACK], [2.5, SHOT]]:
+		on.draw_line(p + Vector2(-r, -r), p + Vector2(r, r), w[1], w[0]); on.draw_line(p + Vector2(-r, r), p + Vector2(r, -r), w[1], w[0])
+
 class Compass extends Control:
 	var hud
 	const PX := 3.0
@@ -837,6 +846,11 @@ class Compass extends Control:
 				draw_line(Vector2(x, 4), Vector2(x, 12), Color(1, 1, 1, 0.35), 1.0)
 				var t := str(n); var w2 := font.get_string_size(t, HORIZONTAL_ALIGNMENT_LEFT, -1, 10).x
 				draw_string(font, Vector2(x - w2 / 2.0, 26), t, HORIZONTAL_ALIGNMENT_LEFT, -1, 10, Color(1, 1, 1, 0.4))
+		for sh in s.get("shots", []):              # animals hit and not yet harvested
+			var at: Vector3 = sh.pos if sh.found == null else sh.found
+			var me: Vector3 = s.player.global_position
+			var off := wrapf(rad_to_deg(atan2(at.x - me.x, -(at.z - me.z))) - heading, -180.0, 180.0)
+			if absf(off) < 92.0: HUD.draw_shot(self, Vector2(cx + off * PX, 14), 5.0, sh.found != null)
 		if s.waypoint != null:
 			var pp: Vector3 = s.player.global_position
 			var b := fposmod(rad_to_deg(atan2(s.waypoint.x - pp.x, -(s.waypoint.z - pp.z))), 360.0)
@@ -1068,6 +1082,16 @@ class MapView extends Control:
 			for e in tr.read_log:
 				var lp := _to_px(e.x, e.z)
 				draw_polyline(PackedVector2Array([lp + Vector2(0, -6), lp + Vector2(6, 0), lp + Vector2(0, 6), lp + Vector2(-6, 0), lp + Vector2(0, -6)]), Color(1.0, 0.6, 0.15), 2.0)
+		for sh in s.get("shots", []):            # animals hit and not yet harvested
+			var sq := _to_px(sh.pos.x, sh.pos.z)
+			var tag: String = sh.name + ("  ·  shot here" if sh.found == null else "  ·  lying here")
+			var tq := sq
+			if sh.found != null:
+				tq = _to_px(sh.found.x, sh.found.z)
+				draw_dashed_line(sq, tq, SHOT, 1.5, 5.0); HUD.draw_shot(self, tq, 5.0, true)
+			HUD.draw_shot(self, sq, 5.0, false)
+			draw_string_outline(font, tq + Vector2(10, 5), tag, HORIZONTAL_ALIGNMENT_LEFT, -1, 13, 4, Color(0, 0, 0, 0.75))
+			draw_string(font, tq + Vector2(10, 5), tag, HORIZONTAL_ALIGNMENT_LEFT, -1, 13, Color(1.0, 0.72, 0.82))
 		for f in s.get("friends", []):          # other hunters in a multiplayer hunt
 			var fq := _to_px(f.x, f.z)
 			draw_circle(fq, 6, Color(1.0, 0.42, 0.08)); draw_arc(fq, 6, 0, TAU, 16, Color.BLACK, 1.5)
@@ -1088,9 +1112,9 @@ class MapView extends Control:
 		draw_rect(Rect2(10, side - 30, 150, 22), Color(0, 0, 0, 0.6))
 		draw_rect(Rect2(16, side - 18, bar / _mpp(), 3), Color.WHITE)
 		draw_string(font, Vector2(22 + bar / _mpp(), side - 13), "%d %s" % [int(bar_n), Game.unit()], HORIZONTAL_ALIGNMENT_LEFT, -1, 12)
-		draw_rect(Rect2(side - 170, side - 120, 160, 110), Color(0, 0, 0, 0.6))
-		var ly := side - 100.0
-		for item in [["You", Color.WHITE], ["Waypoint", ACCENT], ["Your harvests", Color(0.85, 0.33, 0.31)], ["Tracks read / trail", Color(1.0, 0.6, 0.15)], ["Water", Color(0.2, 0.36, 0.44)]]:
+		draw_rect(Rect2(side - 170, side - 140, 160, 130), Color(0, 0, 0, 0.6))
+		var ly := side - 120.0
+		for item in [["You", Color.WHITE], ["Waypoint", ACCENT], ["Your harvests", Color(0.85, 0.33, 0.31)], ["Shot, not harvested", SHOT], ["Tracks read / trail", Color(1.0, 0.6, 0.15)], ["Water", Color(0.2, 0.36, 0.44)]]:
 			draw_circle(Vector2(side - 156, ly - 4), 5, item[1]); draw_string(font, Vector2(side - 144, ly), item[0], HORIZONTAL_ALIGNMENT_LEFT, -1, 12); ly += 20
 		draw_string(font, Vector2(14, 22), "Wheel: zoom %.1fx  ·  drag: pan  ·  dark green = timber, pale = meadow, brown = trails, ▲ camp, □ tower" % zoom, HORIZONTAL_ALIGNMENT_LEFT, -1, 12, Color(1, 1, 1, 0.85))
 		draw_string(font, Vector2(side - 46, 26), "N ↑", HORIZONTAL_ALIGNMENT_LEFT, -1, 17)

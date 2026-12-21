@@ -4,15 +4,16 @@ importer="texture"
 type="CompressedTexture2D"
 uid="uid://t5dxr8hwd0f0"
 path.s3tc="res://.godot/imported/bolt_action_rifle_7_62_accesories_diff_2k.jpg-3fbda62076db244d86ee287eba57e050.s3tc.ctex"
+path.etc2="res://.godot/imported/bolt_action_rifle_7_62_accesories_diff_2k.jpg-3fbda62076db244d86ee287eba57e050.etc2.ctex"
 metadata={
-"imported_formats": ["s3tc_bptc"],
+"imported_formats": ["s3tc_bptc", "etc2_astc"],
 "vram_texture": true
 }
 
 [deps]
 
 source_file="res://assets/polyhaven/models/bolt_action_rifle_7_62/textures/bolt_action_rifle_7_62_accesories_diff_2k.jpg"
-dest_files=["res://.godot/imported/bolt_action_rifle_7_62_accesories_diff_2k.jpg-3fbda62076db244d86ee287eba57e050.s3tc.ctex"]
+dest_files=["res://.godot/imported/bolt_action_rifle_7_62_accesories_diff_2k.jpg-3fbda62076db244d86ee287eba57e050.s3tc.ctex", "res://.godot/imported/bolt_action_rifle_7_62_accesories_diff_2k.jpg-3fbda62076db244d86ee287eba57e050.etc2.ctex"]
 
 [params]
 

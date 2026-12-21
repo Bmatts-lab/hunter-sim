@@ -2,6 +2,12 @@
 
 Versions follow MAJOR.MINOR.PATCH: PATCH = bug fixes, MINOR = new features/content, MAJOR = 1.0 public release / breaking changes (saves).
 
+## 0.17.0 — 2026-12-21
+- **See where you shot animals you haven't harvested.** Hit an animal and a pink X marks where it stood, on the map, on the compass and on the Scout, until you harvest it. The Scout has a new SHOTS page that lists them all with an arrow, the distance and how long ago. The mark is where you hit it, not where it ran to: go there and follow the blood. Once you find it, by walking up or by seeing it lying there through the binoculars, the map shows where it lies too. The marks last as long as the hunt does. In a multiplayer hunt you see your own.
+- **Dead means dead.** A wounded animal that lay down and then died still read "Bedded" through the binoculars. It now reads "Dead". One that is lying down but still alive after a shot reads "Wounded, lying down" instead of "Bedded".
+- **Joined hunters see "Bedded" too.** In a multiplayer hunt, only the host's binoculars could tell that an animal was lying down.
+- **The Scout's temperature follows your units.** It now shows °F when the game is set to yards.
+
 ## 0.16.0 — 2026-12-11
 - **The download is less than half the size.** The game was 688 MB to download and is now about 363 MB, so it comes down in a fraction of the time and updates are much quicker. Nothing was cut: every tree, rock, animal, gun and building is still there and still looks the same. The pictures that wrap the models were being stored the long way round — full-size and uncompressed, the way a photo editor keeps them, rather than the packed form a graphics card actually reads. They are now stored packed, and the ones you only ever see from a distance are kept at a sensible size instead of a wastefully large one. Because the graphics card now gets them in the form it wants, they also take less memory on older cards.
 - **No more shipping other computers' files.** The build was including the terrain add-on's Linux, Mac, Android, iPhone and web versions, plus its built-in editor's brush images, none of which a Windows game can use.

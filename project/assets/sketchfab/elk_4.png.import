@@ -4,8 +4,9 @@ importer="texture"
 type="CompressedTexture2D"
 uid="uid://bwyf4eadktg01"
 path.s3tc="res://.godot/imported/elk_4.png-a9d539af6bbab51becd53a994667b229.s3tc.ctex"
+path.etc2="res://.godot/imported/elk_4.png-a9d539af6bbab51becd53a994667b229.etc2.ctex"
 metadata={
-"imported_formats": ["s3tc_bptc"],
+"imported_formats": ["s3tc_bptc", "etc2_astc"],
 "vram_texture": true
 }
 generator_parameters={
@@ -15,7 +16,7 @@ generator_parameters={
 [deps]
 
 source_file="res://assets/sketchfab/elk_4.png"
-dest_files=["res://.godot/imported/elk_4.png-a9d539af6bbab51becd53a994667b229.s3tc.ctex"]
+dest_files=["res://.godot/imported/elk_4.png-a9d539af6bbab51becd53a994667b229.s3tc.ctex", "res://.godot/imported/elk_4.png-a9d539af6bbab51becd53a994667b229.etc2.ctex"]
 
 [params]
 

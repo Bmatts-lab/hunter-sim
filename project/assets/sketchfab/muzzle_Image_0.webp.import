@@ -4,8 +4,9 @@ importer="texture"
 type="CompressedTexture2D"
 uid="uid://bcawmboyfarq1"
 path.s3tc="res://.godot/imported/muzzle_Image_0.webp-c1db133a2d1a450d326761ebe4fe4935.s3tc.ctex"
+path.etc2="res://.godot/imported/muzzle_Image_0.webp-c1db133a2d1a450d326761ebe4fe4935.etc2.ctex"
 metadata={
-"imported_formats": ["s3tc_bptc"],
+"imported_formats": ["s3tc_bptc", "etc2_astc"],
 "vram_texture": true
 }
 generator_parameters={
@@ -15,7 +16,7 @@ generator_parameters={
 [deps]
 
 source_file="res://assets/sketchfab/muzzle_Image_0.webp"
-dest_files=["res://.godot/imported/muzzle_Image_0.webp-c1db133a2d1a450d326761ebe4fe4935.s3tc.ctex"]
+dest_files=["res://.godot/imported/muzzle_Image_0.webp-c1db133a2d1a450d326761ebe4fe4935.s3tc.ctex", "res://.godot/imported/muzzle_Image_0.webp-c1db133a2d1a450d326761ebe4fe4935.etc2.ctex"]
 
 [params]
 

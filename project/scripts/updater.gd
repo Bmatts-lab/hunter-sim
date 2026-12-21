@@ -6,6 +6,9 @@ class_name Updater
 ## unpacks the zip over the game folder and starts the game again. Saves (cash, gear, trophies, settings and the
 ## graphics mode) live in %APPDATA%\Godot\app_userdata\Hunter Sim and are never touched.
 ##
+## On a Mac it only says that a new version is out and opens the download page: macOS makes the player approve
+## a downloaded app by hand anyway, so swapping it behind their back would only leave one that won't open.
+##
 ## The repository is the project setting hunter_sim/update_repo ("owner/name"). Tests can point it elsewhere with
 ## the command-line option  -- update_api=<url of a JSON file shaped like GitHub's releases/latest reply>.
 
@@ -40,9 +43,13 @@ func _api_url() -> String:
 	if repo() == "": return ""
 	return "https://api.github.com/repos/%s/releases/latest" % repo()
 
-## Only an exported Windows build updates itself (the editor copy is the source).
+## Whether an update installs itself (Windows) or the button opens the download page (Mac).
+static func installs() -> bool: return OS.get_name() == "Windows"
+static func asset_suffix() -> String: return "-macos.zip" if OS.get_name() == "macOS" else "-windows.zip"
+
+## Only an exported build looks for updates (the editor copy is the source).
 func can_update() -> bool:
-	if _api_url() == "" or OS.get_name() != "Windows": return false
+	if _api_url() == "" or not OS.get_name() in ["Windows", "macOS"]: return false
 	for a in OS.get_cmdline_user_args():
 		if a.begins_with("update_api="): return true
 	return OS.has_feature("template") and not Game.testing
@@ -71,7 +78,7 @@ func _on_checked(result: int, code: int, _h: PackedStringArray, body: PackedByte
 	page_url = str(data.get("html_url", ""))
 	asset_url = ""
 	for a in data.get("assets", []):
-		if str(a.get("name", "")).ends_with("-windows.zip"):
+		if str(a.get("name", "")).ends_with(asset_suffix()):
 			asset_url = str(a.browser_download_url); asset_name = str(a.name); asset_size = int(a.get("size", 0))
 	if latest == "" or not newer(latest, current()): _to("current", "Up to date (v%s)" % current()); return
 	if asset_url == "": _to("failed", "v%s is out, but its download isn't ready yet - try again in a few minutes" % latest); return
@@ -82,7 +89,7 @@ func _on_checked(result: int, code: int, _h: PackedStringArray, body: PackedByte
 func _update_dir() -> String: return ProjectSettings.globalize_path("user://update")
 
 func download() -> void:
-	if state != "available": return
+	if state != "available" or not installs(): return
 	DirAccess.make_dir_recursive_absolute(_update_dir())
 	var zip := _update_dir().path_join(asset_name)
 	_http = HTTPRequest.new(); _http.timeout = 0.0; _http.download_chunk_size = 1 << 20

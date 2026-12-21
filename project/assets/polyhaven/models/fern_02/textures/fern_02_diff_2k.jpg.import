@@ -4,15 +4,16 @@ importer="texture"
 type="CompressedTexture2D"
 uid="uid://cdjb6ptw7p77t"
 path.s3tc="res://.godot/imported/fern_02_diff_2k.jpg-6e4800eca6f8950baa535a7d0284915c.s3tc.ctex"
+path.etc2="res://.godot/imported/fern_02_diff_2k.jpg-6e4800eca6f8950baa535a7d0284915c.etc2.ctex"
 metadata={
-"imported_formats": ["s3tc_bptc"],
+"imported_formats": ["s3tc_bptc", "etc2_astc"],
 "vram_texture": true
 }
 
 [deps]
 
 source_file="res://assets/polyhaven/models/fern_02/textures/fern_02_diff_2k.jpg"
-dest_files=["res://.godot/imported/fern_02_diff_2k.jpg-6e4800eca6f8950baa535a7d0284915c.s3tc.ctex"]
+dest_files=["res://.godot/imported/fern_02_diff_2k.jpg-6e4800eca6f8950baa535a7d0284915c.s3tc.ctex", "res://.godot/imported/fern_02_diff_2k.jpg-6e4800eca6f8950baa535a7d0284915c.etc2.ctex"]
 
 [params]
 

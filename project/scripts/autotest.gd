@@ -177,6 +177,8 @@ func run() -> void:
 		await _maps(); print("FAILS=%d" % fails); get_tree().quit(); return
 	if args.has("anim"):
 		await _anim(); print("FAILS=%d" % fails); get_tree().quit(); return
+	if args.has("shots"):
+		await _shots(); print("FAILS=", fails); get_tree().quit(); return
 	if args.has("country"):
 		await _country(); print("FAILS=%d" % fails); get_tree().quit(); return
 	if args.has("atv"):
@@ -1328,7 +1330,7 @@ func _hunt() -> void:
 	player.pitch = -0.2
 	await _wait(30)
 	await _shot("57_scout_held")
-	Input.action_press("aim"); weapons.device.page = 2; await _wait(30)
+	Input.action_press("aim"); weapons.device.page = 3; await _wait(30)
 	await _shot("58_scout_weather")
 	Input.action_release("aim")
 	_select("binoculars"); await _wait(20)
@@ -1781,3 +1783,62 @@ func _country() -> void:
 	# ---- it all still runs
 	var t0 := Time.get_ticks_usec(); await _frames(120)
 	print("fps in the new country: %.0f" % (120.0 / ((Time.get_ticks_usec() - t0) / 1e6)))
+
+# ------------------------------------------------------------ shots: animals hit and not yet harvested
+## The marks on the map, compass and Scout, and what the binoculars say about an animal that lay up and died.
+func _shots() -> void:
+	var w = m.world; var p: Hunter = m.player
+	w.time_of_day = 10.0; w.update_sun(1.0)
+	for a in m.animals.deer: a.sense_t = 1e9
+	await _wait(20)
+	_check(m._open_shots().is_empty(), "nothing is marked before anything is shot")
+	# two big animals on open, dry ground
+	var picks := []
+	for a in m.animals.deer:
+		var q: Vector3 = a.global_position
+		if a.dead or a.sp.base == "turkey" or AnimalManager.SIMPLE.has(a.sp.base) or q.y < 3.0 or w.density_at(q.x, q.z) > 0.2: continue
+		if picks.all(func(o): return o.global_position.distance_to(q) > 40.0): picks.append(a)
+		if picks.size() == 2: break
+	if picks.size() < 2: _check(false, "found two animals in the open"); return
+	var one = picks[0]; var two = picks[1]
+	for a in picks:
+		p.spawn(a.global_position + Vector3(60, 0, 0)); await _wait(3)
+		m._on_hit({"kind": "animal", "animal": a, "weapon": "rifle243", "dist": 60.0, "energy": 1.0, "cut": 1.0, "point": a.global_position + Vector3(0, 0.8, 0),
+			"zones": [{"name": "Stomach", "type": "organ", "bleed": 0.0035}]})
+	var at: Vector3 = one.hit_pos
+	_check(m._open_shots().size() == 2, "both animals are marked where they were hit")
+	_check(one.doing().begins_with("Wounded"), "the binoculars call it wounded: " + one.doing())
+	# it runs off and lies down, out of sight
+	var bed: Vector3 = at + Vector3(35, 0, 25); bed.y = w.ground_y(bed.x, bed.z); one.global_position = bed
+	one.bedded = true; one.speed = 0.0
+	p.spawn(at + Vector3(-80, 0, 0)); await _wait(3); one.bedded = true
+	_check(one.doing() == "Wounded, lying down", "lying up wounded: " + one.doing())
+	var one_mark := func(): return m._open_shots().filter(func(s): return s.pos == at)[0]
+	one.die(); await _wait(60)
+	_check(one.doing() == "Dead", "it died lying up and reads as dead, not bedded: " + one.doing())
+	_check(one_mark.call().found == null, "the map does not give away where it fell")
+	two.resting = true; two.die()
+	_check(two.doing() == "Dead", "one that died at rest reads as dead too")
+	# look at it through the binoculars from a place with a clear view
+	for k in 24:
+		var th := TAU * k / 24.0
+		p.spawn(one.global_position + Vector3(sin(th), 0, cos(th)) * 30.0); await _wait(2)
+		_look(one.global_position + Vector3(0, 0.5, 0)); await _wait(2)
+		m._range_to_target()
+		if m.bino_id.contains("Dead"): break
+	_check(m.bino_id.contains("Dead") and not m.bino_id.contains("Bedded"), "binoculars: " + m.bino_id)
+	var fnd = one_mark.call().found
+	_check(fnd != null and fnd.distance_to(one.global_position) < 0.5, "once seen lying there, the map shows the spot")
+	await _wait(30); await _shot("97_compass")
+	m._toggle_device(); m.hud.map_view.zoom = 5.0; m.hud.map_view.centre_on(at); m.hud.map_view.queue_redraw(); await _wait(15)
+	await _shot("97_map"); m._toggle_device(); await _wait(5)
+	_select("scout"); p.pitch = -0.2; m.weapons.device.page = 0; Input.action_press("aim"); await _wait(40)
+	await _shot("97_scout_map")
+	m.weapons.device.page = 2; await _wait(10); await _shot("97_scout_shots")
+	Input.action_release("aim")
+	# harvesting takes the mark off
+	p.spawn(one.global_position + Vector3(1.5, 0, 0.5)); await _wait(5)
+	m._try_harvest(); await _wait(5); m.hud.harvest_panel.visible = false; m._on_harvest_closed(); await _wait(20)
+	_check(m._open_shots().size() == 1 and m.shots.size() == 1 and m.shots[0].pos != at, "harvesting it takes its mark off; the other stays")
+	# what this computer offers
+	_check(Game.graphics_modes().has("dx12") == (OS.get_name() == "Windows"), "DirectX is offered on Windows only")

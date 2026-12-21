@@ -4,15 +4,16 @@ importer="texture"
 type="CompressedTexture2D"
 uid="uid://ctkw6jpleo3n7"
 path.s3tc="res://.godot/imported/rock_moss_set_02_rough_2k.jpg-67423d60ed1d51f97fbc091aef8790f7.s3tc.ctex"
+path.etc2="res://.godot/imported/rock_moss_set_02_rough_2k.jpg-67423d60ed1d51f97fbc091aef8790f7.etc2.ctex"
 metadata={
-"imported_formats": ["s3tc_bptc"],
+"imported_formats": ["s3tc_bptc", "etc2_astc"],
 "vram_texture": true
 }
 
 [deps]
 
 source_file="res://assets/polyhaven/models/rock_moss_set_02/textures/rock_moss_set_02_rough_2k.jpg"
-dest_files=["res://.godot/imported/rock_moss_set_02_rough_2k.jpg-67423d60ed1d51f97fbc091aef8790f7.s3tc.ctex"]
+dest_files=["res://.godot/imported/rock_moss_set_02_rough_2k.jpg-67423d60ed1d51f97fbc091aef8790f7.s3tc.ctex", "res://.godot/imported/rock_moss_set_02_rough_2k.jpg-67423d60ed1d51f97fbc091aef8790f7.etc2.ctex"]
 
 [params]
 

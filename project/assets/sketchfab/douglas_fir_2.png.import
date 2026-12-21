@@ -4,8 +4,9 @@ importer="texture"
 type="CompressedTexture2D"
 uid="uid://mxo1rdh5xly2"
 path.s3tc="res://.godot/imported/douglas_fir_2.png-853a179e5946ef67a8e908176157b4ea.s3tc.ctex"
+path.etc2="res://.godot/imported/douglas_fir_2.png-853a179e5946ef67a8e908176157b4ea.etc2.ctex"
 metadata={
-"imported_formats": ["s3tc_bptc"],
+"imported_formats": ["s3tc_bptc", "etc2_astc"],
 "vram_texture": true
 }
 generator_parameters={
@@ -15,7 +16,7 @@ generator_parameters={
 [deps]
 
 source_file="res://assets/sketchfab/douglas_fir_2.png"
-dest_files=["res://.godot/imported/douglas_fir_2.png-853a179e5946ef67a8e908176157b4ea.s3tc.ctex"]
+dest_files=["res://.godot/imported/douglas_fir_2.png-853a179e5946ef67a8e908176157b4ea.s3tc.ctex", "res://.godot/imported/douglas_fir_2.png-853a179e5946ef67a8e908176157b4ea.etc2.ctex"]
 
 [params]
 

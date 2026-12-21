@@ -4,15 +4,16 @@ importer="texture"
 type="CompressedTexture2D"
 uid="uid://d2ts7tgkcryur"
 path.s3tc="res://.godot/imported/dead_tree_trunk_02_arm_1k.jpg-e005860935fbe6f81bded25797f8fa6d.s3tc.ctex"
+path.etc2="res://.godot/imported/dead_tree_trunk_02_arm_1k.jpg-e005860935fbe6f81bded25797f8fa6d.etc2.ctex"
 metadata={
-"imported_formats": ["s3tc_bptc"],
+"imported_formats": ["s3tc_bptc", "etc2_astc"],
 "vram_texture": true
 }
 
 [deps]
 
 source_file="res://assets/polyhaven/models/dead_tree_trunk_02/textures/dead_tree_trunk_02_arm_1k.jpg"
-dest_files=["res://.godot/imported/dead_tree_trunk_02_arm_1k.jpg-e005860935fbe6f81bded25797f8fa6d.s3tc.ctex"]
+dest_files=["res://.godot/imported/dead_tree_trunk_02_arm_1k.jpg-e005860935fbe6f81bded25797f8fa6d.s3tc.ctex", "res://.godot/imported/dead_tree_trunk_02_arm_1k.jpg-e005860935fbe6f81bded25797f8fa6d.etc2.ctex"]
 
 [params]
 

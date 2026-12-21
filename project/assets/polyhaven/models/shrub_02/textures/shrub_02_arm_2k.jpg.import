@@ -4,15 +4,16 @@ importer="texture"
 type="CompressedTexture2D"
 uid="uid://dbfka64u1egor"
 path.s3tc="res://.godot/imported/shrub_02_arm_2k.jpg-ce8a554d45cf9fad5232c6e25ea9abb7.s3tc.ctex"
+path.etc2="res://.godot/imported/shrub_02_arm_2k.jpg-ce8a554d45cf9fad5232c6e25ea9abb7.etc2.ctex"
 metadata={
-"imported_formats": ["s3tc_bptc"],
+"imported_formats": ["s3tc_bptc", "etc2_astc"],
 "vram_texture": true
 }
 
 [deps]
 
 source_file="res://assets/polyhaven/models/shrub_02/textures/shrub_02_arm_2k.jpg"
-dest_files=["res://.godot/imported/shrub_02_arm_2k.jpg-ce8a554d45cf9fad5232c6e25ea9abb7.s3tc.ctex"]
+dest_files=["res://.godot/imported/shrub_02_arm_2k.jpg-ce8a554d45cf9fad5232c6e25ea9abb7.s3tc.ctex", "res://.godot/imported/shrub_02_arm_2k.jpg-ce8a554d45cf9fad5232c6e25ea9abb7.etc2.ctex"]
 
 [params]
 

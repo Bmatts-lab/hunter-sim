@@ -4,15 +4,16 @@ importer="texture"
 type="CompressedTexture2D"
 uid="uid://du87vy87cmh8q"
 path.s3tc="res://.godot/imported/ammo_box_nor_gl_1k.jpg-a1fa3662a2b119c6c0ede809ed89d0d8.s3tc.ctex"
+path.etc2="res://.godot/imported/ammo_box_nor_gl_1k.jpg-a1fa3662a2b119c6c0ede809ed89d0d8.etc2.ctex"
 metadata={
-"imported_formats": ["s3tc_bptc"],
+"imported_formats": ["s3tc_bptc", "etc2_astc"],
 "vram_texture": true
 }
 
 [deps]
 
 source_file="res://assets/polyhaven/models/ammo_box/textures/ammo_box_nor_gl_1k.jpg"
-dest_files=["res://.godot/imported/ammo_box_nor_gl_1k.jpg-a1fa3662a2b119c6c0ede809ed89d0d8.s3tc.ctex"]
+dest_files=["res://.godot/imported/ammo_box_nor_gl_1k.jpg-a1fa3662a2b119c6c0ede809ed89d0d8.s3tc.ctex", "res://.godot/imported/ammo_box_nor_gl_1k.jpg-a1fa3662a2b119c6c0ede809ed89d0d8.etc2.ctex"]
 
 [params]
 

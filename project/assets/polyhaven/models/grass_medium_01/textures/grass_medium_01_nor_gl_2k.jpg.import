@@ -4,15 +4,16 @@ importer="texture"
 type="CompressedTexture2D"
 uid="uid://dignyg7arqc0f"
 path.s3tc="res://.godot/imported/grass_medium_01_nor_gl_2k.jpg-11a53a716cdce041c97080a9941d47da.s3tc.ctex"
+path.etc2="res://.godot/imported/grass_medium_01_nor_gl_2k.jpg-11a53a716cdce041c97080a9941d47da.etc2.ctex"
 metadata={
-"imported_formats": ["s3tc_bptc"],
+"imported_formats": ["s3tc_bptc", "etc2_astc"],
 "vram_texture": true
 }
 
 [deps]
 
 source_file="res://assets/polyhaven/models/grass_medium_01/textures/grass_medium_01_nor_gl_2k.jpg"
-dest_files=["res://.godot/imported/grass_medium_01_nor_gl_2k.jpg-11a53a716cdce041c97080a9941d47da.s3tc.ctex"]
+dest_files=["res://.godot/imported/grass_medium_01_nor_gl_2k.jpg-11a53a716cdce041c97080a9941d47da.s3tc.ctex", "res://.godot/imported/grass_medium_01_nor_gl_2k.jpg-11a53a716cdce041c97080a9941d47da.etc2.ctex"]
 
 [params]
 

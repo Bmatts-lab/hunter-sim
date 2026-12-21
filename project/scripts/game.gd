@@ -53,6 +53,8 @@ func unit() -> String: return "yd" if yards() else "m"
 func u(n: float) -> float: return n * 0.9144 if yards() else n
 ## A measured distance in metres, as text in the player's unit: "142 yd".
 func dist(m: float) -> String: return "%d %s" % [roundi(m * 1.0936 if yards() else m), unit()]
+## Temperature as text: Fahrenheit with yards, Celsius with metres.
+func temp(c: float) -> String: return ("%d °F" % roundi(c * 1.8 + 32.0)) if yards() else ("%d °C" % roundi(c))
 ## Wind speed (m/s) as text: mph with yards, m/s with metres.
 func wind_speed(ms: float) -> String: return ("%d mph" % roundi(ms * 2.237)) if yards() else ("%.1f m/s" % ms)
 ## Muzzle velocity (m/s) as text: feet per second with yards.
@@ -154,6 +156,14 @@ const GRAPHICS_MODES := {
 	"dx12": {"name": "DirectX 12", "method": "forward_plus", "driver": "d3d12"},
 }
 
+func on_mac() -> bool: return OS.get_name() == "macOS"
+## The modes this computer can use (DirectX is Windows only).
+func graphics_modes() -> Array:
+	return GRAPHICS_MODES.keys().filter(func(k): return k != "dx12" or OS.get_name() == "Windows")
+func graphics_mode_name(k: String) -> String:
+	if on_mac(): return {"normal": "Normal (best looking)", "simple": "Simpler graphics", "older": "Older Macs (OpenGL)"}.get(k, k)
+	return GRAPHICS_MODES[k].name
+
 ## The mode saved for the next start ("normal" when there is no file).
 func graphics_mode() -> String:
 	var cf := ConfigFile.new()
@@ -169,7 +179,7 @@ func running_graphics_mode() -> String:
 
 ## Saves the mode for the next start. Normal removes the file, so a fresh install and "Normal" are the same thing.
 func set_graphics_mode(mode: String) -> void:
-	if mode == "normal" or not GRAPHICS_MODES.has(mode):
+	if mode == "normal" or not graphics_modes().has(mode):
 		if FileAccess.file_exists(GRAPHICS_PATH): DirAccess.remove_absolute(ProjectSettings.globalize_path(GRAPHICS_PATH))
 		return
 	var g: Dictionary = GRAPHICS_MODES[mode]
@@ -251,12 +261,14 @@ func save_profile() -> void:
 # ------------------------------------------------------------ where saves live
 ## Exported game: <game folder>/Saved when it can be written there. The first time, the hunter saved on
 ## this PC by an older version (in user://) is copied in, so nobody loses progress. Editor and tests: user://.
+## Mac: also user:// (Library/Application Support), because the game folder there is the app itself, and
+## replacing the app with a new version would take the saves with it.
 func _pick_data_dir() -> void:
 	var args := OS.get_cmdline_user_args()
 	var forced := ""
 	for a in args:
 		if a.begins_with("save_dir="): forced = a.substr(9)      # tests: try the portable folder somewhere else
-	if forced == "" and (testing or not OS.has_feature("template")): return
+	if forced == "" and (testing or on_mac() or not OS.has_feature("template")): return
 	var dir := forced if forced != "" else OS.get_executable_path().get_base_dir().path_join(SAVE_FOLDER)
 	if DirAccess.make_dir_recursive_absolute(dir) != OK and not DirAccess.dir_exists_absolute(dir): return
 	var probe := dir.path_join(".write_test")

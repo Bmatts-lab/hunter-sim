@@ -4,8 +4,9 @@ importer="texture"
 type="CompressedTexture2D"
 uid="uid://pqih7t3kc3ud"
 path.s3tc="res://.godot/imported/fox_1.png-38c88669409d76236192ed5d5ea7f9b7.s3tc.ctex"
+path.etc2="res://.godot/imported/fox_1.png-38c88669409d76236192ed5d5ea7f9b7.etc2.ctex"
 metadata={
-"imported_formats": ["s3tc_bptc"],
+"imported_formats": ["s3tc_bptc", "etc2_astc"],
 "vram_texture": true
 }
 generator_parameters={
@@ -15,7 +16,7 @@ generator_parameters={
 [deps]
 
 source_file="res://assets/noncommercial/fox_1.png"
-dest_files=["res://.godot/imported/fox_1.png-38c88669409d76236192ed5d5ea7f9b7.s3tc.ctex"]
+dest_files=["res://.godot/imported/fox_1.png-38c88669409d76236192ed5d5ea7f9b7.s3tc.ctex", "res://.godot/imported/fox_1.png-38c88669409d76236192ed5d5ea7f9b7.etc2.ctex"]
 
 [params]
 
