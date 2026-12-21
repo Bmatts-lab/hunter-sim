@@ -133,13 +133,14 @@ func _settle(turned := 0.0, dt := 0.0) -> void:
 	var fy: float = world.ground_y(p.x + f.x * 0.75, p.z + f.z * 0.75) - world.ground_y(p.x - f.x * 0.75, p.z - f.z * 0.75)
 	var ry: float = world.ground_y(p.x + r.x * 0.5, p.z + r.z * 0.5) - world.ground_y(p.x - r.x * 0.5, p.z - r.z * 0.5)
 	var shake := sin(wheel_spin * 2.3) * bump * 0.05
-	var lean := clampf(-turned / maxf(dt, 1e-3) * 0.12, -0.25, 0.25) if dt > 0.0 else 0.0
-	var basis := Basis.from_euler(Vector3(atan2(-fy, 1.5) + shake, heading, atan2(-ry, 1.0) + lean + shake * 0.5))
+	# turning positive about X lifts the nose, about Z lifts the right side; the springs roll it a little out of a turn
+	var lean := clampf(-turned / maxf(dt, 1e-3) * 0.04, -0.08, 0.08) if dt > 0.0 else 0.0
+	var basis := Basis.from_euler(Vector3(atan2(fy, 1.5) + shake, heading, atan2(ry, 1.0) + lean + shake * 0.5))
 	global_transform = Transform3D(basis, p)
-	if _parts.has("steer"): (_parts.steer as Node3D).rotation.y = -steer * 0.46
-	if _parts.has("bars"): (_parts.bars as Node3D).rotation.y = -steer * 0.46
+	if _parts.has("steer"): (_parts.steer as Node3D).rotation.y = steer * 0.46       # steer is positive to the left, and so is a turn about Y
+	if _parts.has("bars"): (_parts.bars as Node3D).rotation.y = steer * 0.46
 	for n in ["wf_l", "wf_r", "wb_l", "wb_r"]:
-		if _parts.has(n): (_parts[n] as Node3D).rotation.x = wheel_spin
+		if _parts.has(n): (_parts[n] as Node3D).rotation.x = -wheel_spin
 
 ## Metres of rise per metre, two metres ahead of the nose.
 func _slope_ahead(p: Vector3) -> float:

@@ -1723,6 +1723,7 @@ func _atv() -> void:
 	var turned: float = absf(angle_difference(h0, atv.heading))
 	_check(turned > 0.3, "A and D steer it (%.0f deg)" % rad_to_deg(turned))
 	_check(absf(absf(angle_difference(yaw0, p.yaw)) - turned) < 0.2, "the view turns with the machine")
+	await _atv_ways(atv, p)
 	# the brake stops it
 	Input.action_press("move_forward"); await _wait(90); Input.action_release("move_forward")
 	Input.action_press("run"); await _wait(90); Input.action_release("run")
@@ -1752,6 +1753,59 @@ func _atv() -> void:
 		var walk: float = 0.35 * 120.0 * 1.0 * deer.sp.hearing
 		var ride: float = 1.0 * 120.0 * 2.4 * deer.sp.hearing
 		_check(ride > walk * 5.0, "the engine is heard about %.0f m off, a walking hunter %.0f m" % [ride, walk])
+
+## Which way things go: left is left, the wheels and bars point into the turn, the nose lifts going uphill.
+func _atv_ways(atv, p) -> void:
+	var w = m.world
+	var spot: Vector3 = atv.global_position; var h1: float = atv.heading
+	for way in [["A", "move_left", "move_forward", -1.0], ["D", "move_right", "move_forward", 1.0], ["S and A", "move_left", "move_back", 1.0]]:
+		atv.park(spot, h1); p.yaw = h1; atv.steer = 0.0; await _wait(4)
+		var right: Vector3 = atv.global_transform.basis.x
+		Input.action_press(way[2]); Input.action_press(way[1]); await _wait(70)
+		var nose: float = (-atv.global_transform.basis.z).dot(right)
+		var wheels: float = (-atv._parts.steer.global_transform.basis.z).dot(atv.global_transform.basis.x)
+		var bars: float = (-atv._parts.bars.global_transform.basis.z).dot(atv.global_transform.basis.x)
+		var side := 1.0 if way[1] == "move_right" else -1.0
+		await _shot("91_atv_%s" % way[0].replace(" ", "_"))
+		Input.action_release(way[2]); Input.action_release(way[1])
+		_check(nose * way[3] > 0.05, "%s: the nose swings %s (%.2f)" % [way[0], "right" if way[3] > 0 else "left", nose])
+		_check(wheels * side > 0.1 and bars * side > 0.1, "%s: front wheels and bars point %s (%.2f, %.2f)" % [way[0], "right" if side > 0 else "left", wheels, bars])
+	# rolling forward, the top of the wheel goes forward
+	atv.park(spot, h1); await _wait(2)
+	Input.action_press("move_forward"); await _wait(20)
+	var hub: Node3D = atv._parts.wb_l; var r0: float = hub.rotation.x; var s0: float = atv.wheel_spin
+	await _wait(2); Input.action_release("move_forward")
+	_check(atv.speed > 0.2 and (hub.rotation.x - r0) * (atv.wheel_spin - s0) < 0.0, "the wheels roll the way it is going")
+	# on hills: nose up going up, and the uphill side high
+	var pitch_ok := 0; var roll_ok := 0; var n := 0; var worst := 0.0
+	var rg := RandomNumberGenerator.new(); rg.seed = 7
+	for i in 4000:
+		if n >= 40: break
+		var x := rg.randf_range(-800, 800); var z := rg.randf_range(-800, 800); var sl: float = w.slope_at(x, z)
+		if sl < 0.2 or sl > 0.45 or w.height_at(x, z) < 3.0: continue
+		n += 1; atv.park(Vector3(x, 0, z), rg.randf() * TAU)
+		var c: Vector3 = atv.global_position; var f := Vector3(-sin(atv.heading), 0, -cos(atv.heading)); var r := Vector3(-f.z, 0, f.x)
+		var up_f: float = w.ground_y(c.x + f.x * 0.75, c.z + f.z * 0.75) - w.ground_y(c.x - f.x * 0.75, c.z - f.z * 0.75)
+		var up_r: float = w.ground_y(c.x + r.x * 0.5, c.z + r.z * 0.5) - w.ground_y(c.x - r.x * 0.5, c.z - r.z * 0.5)
+		var b: Basis = atv.global_transform.basis
+		if absf(up_f) < 0.03 or (-b.z.y) * up_f > 0.0: pitch_ok += 1
+		if absf(up_r) < 0.03 or b.x.y * up_r > 0.0: roll_ok += 1
+		worst = maxf(worst, rad_to_deg(b.y.angle_to(w.normal_at(c.x, c.z))))
+	_check(n >= 10 and pitch_ok == n, "nose up going uphill, down going down (%d of %d)" % [pitch_ok, n])
+	_check(roll_ok == n, "leans with a side slope (%d of %d)" % [roll_ok, n])
+	_check(worst < 12.0, "it sits flat on the hill (worst %.0f degrees off)" % worst)
+	# the rider's own view: up, down and across a steady open slope
+	for i in 6000:
+		var x := rg.randf_range(-800, 800); var z := rg.randf_range(-800, 800)
+		if absf(acos(w.normal_at(x, z).y) - 0.4) > 0.03 or w.height_at(x, z) < 3.0 or w.density_at(x, z) > 0.2 or w.tree_near(x, z, 8.0): continue
+		var nn: Vector3 = w.normal_at(x, z); var up_h := atan2(nn.x, nn.z)          # heading that faces up the hill
+		for v in [["up", 0.0], ["down", PI], ["across", PI * 0.5]]:
+			atv.park(Vector3(x, 0, z), up_h + v[1]); p.yaw = atv.heading; p.pitch = -0.2; await _wait(40)
+			await _shot("91_view_%s" % v[0])
+			var bar: Vector3 = atv._parts.bars.global_transform * Vector3(0, 0.26, -0.02)
+			_check(p.camera.global_position.distance_to(bar) > 0.5, "driving %s a 23 degree hill, the bars stay clear of your face (%.2f m)" % [v[0], p.camera.global_position.distance_to(bar)])
+		break
+	atv.park(spot, h1); p.yaw = h1; await _wait(4)
 
 func w_sig(out: Array) -> void:
 	m.weapons.fired.connect(func(_o, _l, _k): out.append(1))

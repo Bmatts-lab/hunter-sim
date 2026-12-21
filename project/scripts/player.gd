@@ -206,13 +206,21 @@ func _ride(dt: float) -> void:
 	head_bob += spd * dt * 7.0
 	_update_camera(spd)
 
+## Riding, the head moves with the machine (or the bars would come up into your face on a climb) and the view
+## tips most of the way with it. Eased, so rough ground doesn't shake the view.
+var _ride_up := Vector3.UP
+var _ride_tip := 0.0
 func _update_camera(spd: float) -> void:
+	var dt := get_process_delta_time()
+	var b: Basis = riding.global_transform.basis if riding != null else Basis()
+	_ride_up = _ride_up.lerp(b.y, 1.0 - exp(-dt * 7.0)).normalized()
+	_ride_tip = lerpf(_ride_tip, asin(clampf(-b.z.y, -1.0, 1.0)) * 0.75 * cos(yaw - (riding.heading if riding != null else yaw)), 1.0 - exp(-dt * 5.0))
 	var bob := 0.0 if aiming else (0.06 if running else 0.025) * minf(1.0, spd / 2.0)
 	if riding != null: bob = riding.bump * 0.035
-	var target_y := global_position.y + eye
+	var target_y := global_position.y + eye * _ride_up.y
 	if perch == null and riding == null: target_y = maxf(target_y, world.WATER_LEVEL + 0.25)
 	if _cam_y < -0.5 or absf(_cam_y - target_y) > 3.0: _cam_y = target_y
 	_cam_y = lerpf(_cam_y, target_y, 1.0 - exp(-get_process_delta_time() * 14.0))
 	var lean := Basis(Vector3.UP, yaw) * Vector3(head_lean.x, head_lean.y, head_lean.z)
-	camera.position = Vector3(0, _cam_y - global_position.y + sin(head_bob) * bob, 0) + lean
-	camera.rotation = Vector3(clampf(pitch + head_rot.x, -1.5, 1.5), yaw + head_rot.y, head_rot.z)
+	camera.position = Vector3(_ride_up.x * eye, _cam_y - global_position.y + sin(head_bob) * bob, _ride_up.z * eye) + lean
+	camera.rotation = Vector3(clampf(pitch + _ride_tip + head_rot.x, -1.5, 1.5), yaw + head_rot.y, head_rot.z)

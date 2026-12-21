@@ -166,7 +166,7 @@ func _pose_riding(dt: float) -> void:
 	body.global_position += quad.global_transform * (ATV.SEAT + Vector3(0, 0.17, 0.05)) - _world(_bone.Hips)
 	var right := q.x; var fwd := -q.z
 	_turn_bone(_bone.Spine, right, -0.26); _turn_bone(_bone.Spine1, right, -0.18)
-	_turn_bone(_bone.Spine1, q.y, -quad.steer * 0.3)            # shoulders go round with the bars
+	_turn_bone(_bone.Spine1, q.y, quad.steer * 0.3)            # shoulders go round with the bars
 	_turn_bone(_bone.Neck, Vector3.UP, clampf(wrapf(yaw - quad.heading, -PI, PI), -1.2, 1.2) * 0.6)
 	_turn_bone(_bone.Head, Vector3.UP, clampf(wrapf(yaw - quad.heading, -PI, PI), -1.2, 1.2) * 0.4)
 	_turn_bone(_bone.Head, right, 0.2 + clampf(pitch, -0.8, 0.8) * 0.5)

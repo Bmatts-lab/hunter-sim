@@ -7,6 +7,7 @@ Versions follow MAJOR.MINOR.PATCH: PATCH = bug fixes, MINOR = new features/conte
 - **Read the blood.** Stand by a wounded animal's trail and press E. The blood tells you what you hit: pink and frothy is a lung, dark with green in it is a gut shot, and so on, and whether to follow now or give it time. Its trail lights up as before.
 - **Fixed: animals ignored your friends in a multiplayer hunt.** Since 0.15.0, animals could only see, hear and smell the host. Everyone else could walk right up to them. They now notice every hunter, so expect friends to have a harder time.
 - **Friends see your quad.** In a multiplayer hunt your friends now see and hear you drive it, sitting on it with your hands on the bars, and it stays where you get off. Animals hear it too.
+- **The quad moves the right way.** It turned the way you steered, but the handlebars and front wheels pointed the other way, the wheels rolled backward, and on a hill it tipped nose-down going up. All of that is right now, and your view tips with the machine on hills.
 - **Full screen.** Turn it on in Settings, or press F11 (or Alt+Enter) any time. The game remembers it.
 - **Dead means dead.** A wounded animal that lay down and then died still read "Bedded" through the binoculars. It now reads "Dead". One that is lying down but still alive after a shot reads "Wounded, lying down" instead of "Bedded".
 - **Joined hunters see "Bedded" too.** In a multiplayer hunt, only the host's binoculars could tell that an animal was lying down.
