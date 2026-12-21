@@ -165,6 +165,9 @@ func run() -> void:
 		if args.has("mp_host"): await _mp_host()
 		else: await _mp_client()
 		print("FAILS=", fails); get_tree().quit(); return
+	if Array(OS.get_cmdline_user_args()).any(func(x): return x.begins_with("update_api=")):      # a pretend release page
+		await _wait_until(func(): return m.hud.updater.state != "checking", 15.0)
+		print("updater: %s, %s, %s" % [m.hud.updater.state, m.hud.updater.asset_name, m.hud.updater.message])
 	await _shot("00_menu")
 	m.hud.menu_main.visible = false; m.hud.menu_settings.visible = true
 	await _wait(3); await _shot("00b_settings")

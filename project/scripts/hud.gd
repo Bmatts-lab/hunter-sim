@@ -383,6 +383,7 @@ func _build_menu() -> void:
 		var cv := VBoxContainer.new(); cv.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT, Control.PRESET_MODE_MINSIZE, 10); cv.mouse_filter = Control.MOUSE_FILTER_IGNORE
 		cv.add_child(_label(d.name, 17)); cv.add_child(_label(d.region, 12, ACCENT))
 		var bl := _label(d.blurb, 12, MUTED); bl.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART; bl.custom_minimum_size = Vector2(190, 0); cv.add_child(bl)
+		cv.minimum_size_changed.connect(func(): cb.custom_minimum_size.y = maxf(132.0, cv.get_combined_minimum_size().y + 16.0))     # as tall as its text
 		cb.add_child(cv); cards.add_child(cb); reserve_cards[rid] = cb
 		cb.pressed.connect(func(): picked_reserve = rid; _refresh_reserves())
 	menu_main.add_child(start_btn)
