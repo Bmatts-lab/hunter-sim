@@ -17,6 +17,9 @@ Game="*res://scripts/game.gd"
 window/size/viewport_width=1600
 window/size/viewport_height=900
 window/vsync/vsync_mode=3
+; Mac: draw in points, not Retina pixels (the HUD is laid out in pixels, and 4x the pixels is too slow), and fit the screen
+window/dpi/allow_hidpi.macos=false
+window/size/mode.macos=2
 
 [editor_plugins]
 enabled=PackedStringArray("res://addons/terrain_3d/plugin.cfg")

@@ -2,7 +2,8 @@ HUNTER SIM for Mac - EXPERIMENTAL
 =================================
 This version was built on a Windows PC. If something goes wrong, please say what you saw.
 
-Needs: macOS 11 or newer. An Apple Silicon Mac (M1 or later) is best.
+Needs: an Apple Silicon Mac (M1 or later) with macOS 13 or newer, or an Intel Mac with macOS 11 or newer.
+Apple Silicon is best. The newer your macOS, the better the odds: part of the game was built for macOS 26.
 
 First start
   1. Unzip, and drag "Hunter Sim" to Applications.

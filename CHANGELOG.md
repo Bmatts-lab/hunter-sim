@@ -8,6 +8,8 @@ Versions follow MAJOR.MINOR.PATCH: PATCH = bug fixes, MINOR = new features/conte
 - **Joined hunters see "Bedded" too.** In a multiplayer hunt, only the host's binoculars could tell that an animal was lying down.
 - **The Scout's temperature follows your units.** It now shows °F when the game is set to yards.
 - **Reserve descriptions fit their cards.** The last line on the main menu was cut off.
+- **Settings fits the window.** The bottom of the list (rain and snow, head tracking) and the Back button ran off the screen unless the window was very tall. The list now scrolls and Back is always there. The map also shrinks to fit a small screen.
+- **Mac version (experimental).** For Apple Silicon Macs with macOS 13 or newer, and Intel Macs with macOS 11 or newer. It was built on Windows and hasn't been tried on a Mac yet. Same game, same multiplayer; it tells you about new versions but you download them yourself.
 
 ## 0.16.0 — 2026-12-11
 - **The download is less than half the size.** The game was 688 MB to download and is now about 363 MB, so it comes down in a fraction of the time and updates are much quicker. Nothing was cut: every tree, rock, animal, gun and building is still there and still looks the same. The pictures that wrap the models were being stored the long way round — full-size and uncompressed, the way a photo editor keeps them, rather than the packed form a graphics card actually reads. They are now stored packed, and the ones you only ever see from a distance are kept at a sensible size instead of a wastefully large one. Because the graphics card now gets them in the form it wants, they also take less memory on older cards.

@@ -170,7 +170,10 @@ func run() -> void:
 		print("updater: %s, %s, %s" % [m.hud.updater.state, m.hud.updater.asset_name, m.hud.updater.message])
 	await _shot("00_menu")
 	m.hud.menu_main.visible = false; m.hud.menu_settings.visible = true
-	await _wait(3); await _shot("00b_settings")
+	await _wait(6); await _shot("00b_settings")
+	var bk: Button = m.hud.menu_settings.get_child(-1)
+	_check(bk.text == "Back" and get_viewport().get_visible_rect().encloses(bk.get_global_rect()), "Settings fits the window: Back is on screen")
+	(m.hud.menu_settings.get_child(0) as ScrollContainer).scroll_vertical = 9999; await _wait(3); await _shot("00c_settings_end")
 	m.hud.menu_settings.visible = false; m.hud.menu_main.visible = true
 	await m._on_start()
 	m.world.time_of_day = 8.5
