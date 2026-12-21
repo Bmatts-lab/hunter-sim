@@ -529,6 +529,7 @@ class Deer extends Node3D:
 	var bleed_rate := 0.0
 	var leg_hits := 0
 	var wounds: Array[String] = []
+	var hit_zones: Array[String] = []   # what this PC's hunter hit (a joined player is not told the wounds until it dies)
 	var dead := false
 	var goal = null
 	var home := Vector3.ZERO
@@ -877,6 +878,18 @@ class Deer extends Node3D:
 		flee_from = from
 		set_state("wounded", 0.0)
 		mgr.alarm_sound(self); mgr.herd_alarm(self, from)
+
+	## What its blood tells a hunter about the hit. Nothing it says is a trick: a bedded animal does get up and
+	## run again if it is pushed too soon.
+	func blood_sign() -> String:
+		var z := wounds + hit_zones
+		if "Heart" in z: return "bright red and sprayed wide, a heart hit. It won't go far."
+		if "Lungs" in z: return "pink and frothy, a lung hit. It won't go far."
+		if "Neck" in z: return "bright red and plenty of it, a neck hit. It won't go far."
+		if "Liver" in z: return "dark red, a liver hit. Give it a while before you follow."
+		if "Stomach" in z: return "dark, with green in it, a gut shot. Give it time to lie down: push it now and it runs again."
+		if z.is_empty(): return "this animal is wounded."
+		return "a few red drops, a muscle hit. It can go a long way."
 
 	## What it is doing, in the words the binoculars use. Dead comes first: nothing else matters after that.
 	func doing() -> String:

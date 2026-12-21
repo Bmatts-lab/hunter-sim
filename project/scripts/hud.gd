@@ -317,14 +317,14 @@ func render_log() -> void:
 	var t := "[table=5][cell][b]Species[/b]  [/cell][cell][b]Weight[/b]  [/cell][cell][b]Score[/b]  [/cell][cell][b]Distance[/b]  [/cell][cell][b]Paid[/b][/cell]"
 	for i in range(hs.size() - 1, -1, -1):
 		var h: Dictionary = hs[i]
-		t += "[cell]%s (%s)  [/cell][cell]%.1f kg  [/cell][cell]%s  [/cell][cell]%s  [/cell][cell]$%d[/cell]" % [h.species, h.sex, h.weight, str(h.score), Game.dist(h.distance), int(h.pay)]
+		t += "[cell]%s (%s)  [/cell][cell]%s  [/cell][cell]%s  [/cell][cell]%s  [/cell][cell]$%d[/cell]" % [h.species, h.sex, Game.weight(h.weight), str(h.score), Game.dist(h.distance), int(h.pay)]
 	log_box.text = t + "[/table]"
 
 func _controls_text() -> String:
 	var rows := [["W A S D", "Move"], ["Shift", "Run / hold breath while aiming"], ["C", "Crouch"], ["Z", "Prone"], ["Mouse", "Look"],
 		["Right mouse", "Aim scope / sights / binoculars · draw the bow"], ["Left mouse", "Fire · release arrow · blow call · use item"], ["Mouse wheel", "Scope and binocular zoom"], ["R", "Reload"],
-		["X", "Shotgun: switch buckshot / slugs"], ["1 - 8", "Pick an item from the belt"], ["Scout device", "L-click page · R-click raise · wheel zoom"],
-		["E", "Harvest · read tracks · enter lodge or camp · climb tower"], ["F", "Flashlight"], ["M or Tab", "Handheld map"], ["Esc", "Pause"]]
+		["X", "Shotgun: switch buckshot / slugs"], ["1 - 0", "Pick an item from the belt"], ["Scout device", "L-click page · R-click raise · wheel zoom"],
+		["E", "Harvest · read tracks and blood · enter lodge or camp · climb tower"], ["F", "Flashlight"], ["M or Tab", "Handheld map"], ["F11", "Full screen"], ["Esc", "Pause"]]
 	var t := "[table=2]"
 	for r in rows: t += "[cell][color=#e8a33d]%s[/color]     [/cell][cell]%s[/cell]" % r
 	return t + "[/table]\n\n[color=#a9b2aa]Watch the wind arrow — it points where your scent drifts. Deer catch movement far more easily than a still hunter. Aim just behind the front leg, a third of the way up the body, for heart and lungs.[/color]"
@@ -344,7 +344,7 @@ func _build_harvest() -> void:
 func show_harvest(info: Dictionary) -> void:
 	var t := "[font_size=26][b]%s[/b][/font_size]\n\n" % info.species
 	t += "[table=2]"
-	for pair in [["SEX", info.sex], ["WEIGHT", "%.1f kg" % info.weight], ["TROPHY SCORE", info.score_text], ["SHOT DISTANCE", Game.dist(info.distance)],
+	for pair in [["SEX", info.sex], ["WEIGHT", Game.weight(info.weight)], ["TROPHY SCORE", info.score_text], ["SHOT DISTANCE", Game.dist(info.distance)],
 			["SHOTS TAKEN", str(info.shots)], ["TRACKED", Game.dist(info.tracked)]]:
 		t += "[cell][color=#a9b2aa][font_size=12]%s[/font_size][/color]\n[font_size=20]%s[/font_size]          [/cell]" % pair
 	t += "[/table]\n\n[color=#a9b2aa]Hit: %s\nTaken with: %s[/color]\n\n" % [info.organs, info.get("weapon", "")]
@@ -419,6 +419,10 @@ func _build_menu() -> void:
 	q.selected = ["low", "medium", "high"].find(Game.settings.quality)
 	q.item_selected.connect(func(i): Game.settings.quality = ["low", "medium", "high"][i]; Game.save_settings(); settings_changed.emit())
 	opts.add_child(_row("Graphics quality (applies on next start)", q))
+	var fs := CheckBox.new(); fs.button_pressed = bool(Game.settings.get("fullscreen", false))
+	fs.toggled.connect(func(on): Game.set_fullscreen(on))
+	Game.fullscreen_changed.connect(fs.set_pressed_no_signal)
+	opts.add_child(_row("Full screen" if Game.on_mac() else "Full screen (F11)", fs))
 	var vs := OptionButton.new(); var vkeys := ["smooth", "off", "classic"]
 	for o in ["Smooth", "Off", "Classic"]: vs.add_item(o)
 	vs.selected = maxi(0, vkeys.find(str(Game.settings.vsync)))
@@ -793,12 +797,12 @@ func _render_trophies() -> void:
 	var t := "[font_size=20][color=#e8a33d]Best of each species[/color][/font_size]\n\n[table=5]"
 	for sp in best:
 		var h: Dictionary = best[sp]
-		t += "[cell][b]%s[/b]   [/cell][cell]%s   [/cell][cell]%.1f kg   [/cell][cell]score %s   [/cell][cell]%s[/cell]" % [sp, h.sex, h.weight, str(h.score), Game.dist(h.distance)]
+		t += "[cell][b]%s[/b]   [/cell][cell]%s   [/cell][cell]%s   [/cell][cell]score %s   [/cell][cell]%s[/cell]" % [sp, h.sex, Game.weight(h.weight), str(h.score), Game.dist(h.distance)]
 	t += "[/table]\n\n[font_size=20][color=#e8a33d]Harvest log[/color][/font_size]   %d animals · $%s earned\n\n[table=6]" % [hs.size(), _money(total)]
 	t += "[cell][b]Species[/b]   [/cell][cell][b]Sex[/b]   [/cell][cell][b]Weight[/b]   [/cell][cell][b]Score[/b]   [/cell][cell][b]Shot[/b]   [/cell][cell][b]Paid[/b][/cell]"
 	for i in range(hs.size() - 1, maxi(-1, hs.size() - 41), -1):
 		var h: Dictionary = hs[i]
-		t += "[cell]%s   [/cell][cell]%s   [/cell][cell]%.1f kg   [/cell][cell]%s   [/cell][cell]%s   [/cell][cell]$%d[/cell]" % [h.species, h.sex, h.weight, str(h.score), Game.dist(h.distance), int(h.pay)]
+		t += "[cell]%s   [/cell][cell]%s   [/cell][cell]%s   [/cell][cell]%s   [/cell][cell]%s   [/cell][cell]$%d[/cell]" % [h.species, h.sex, Game.weight(h.weight), str(h.score), Game.dist(h.distance), int(h.pay)]
 	trophy_box.text = t + "[/table]"
 
 func _render_travel() -> void:

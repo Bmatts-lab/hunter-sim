@@ -104,9 +104,25 @@ func drive(dt: float, throttle: float, turn: float, brake: bool) -> void:
 	engine = clampf(maxf(absf(throttle) * 0.75, absf(speed) / MAX_SPEED) + maxf(grade, 0.0) * 0.5, 0.18, 1.0)
 	bump = maxf(bump * exp(-dt * 3.0), absf(world.slope_at(p.x, p.z)) * absf(speed) / MAX_SPEED * (0.2 if on_trail else 0.5))
 	_settle(turned, dt)
+	_sound()
+
+func _sound() -> void:
 	if _engine_snd:
 		_engine_snd.pitch_scale = 0.75 + engine * 0.85 + absf(speed) / MAX_SPEED * 0.45
 		_engine_snd.volume_db = lerpf(-14.0, 0.0, engine)
+
+## Another player's quad: it goes where the network says its rider is (`seat` is the rider's seat in the world).
+func follow(dt: float, seat: Vector3, h: float, spd: float, turn: float) -> void:
+	var was := heading
+	heading = lerp_angle(heading, h, 1.0 - exp(-dt * 12.0)); speed = spd
+	steer = lerpf(steer, turn, 1.0 - exp(-dt * 8.0))
+	var p := seat - Basis(Vector3.UP, heading) * Vector3(SEAT.x, 0.0, SEAT.z)
+	global_position = Vector3(p.x, world.ground_y(p.x, p.z), p.z)
+	wheel_spin += speed * dt / WHEEL_R
+	engine = clampf(absf(speed) / MAX_SPEED, 0.18, 1.0)
+	bump = maxf(bump * exp(-dt * 3.0), absf(world.slope_at(p.x, p.z)) * absf(speed) / MAX_SPEED * 0.4)
+	_settle(wrapf(heading - was, -PI, PI), dt)
+	_sound()
 
 ## Sit the quad on the ground: pitched and rolled to the slope under its wheels, shaken by rough going.
 func _settle(turned := 0.0, dt := 0.0) -> void:

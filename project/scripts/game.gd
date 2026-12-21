@@ -37,6 +37,7 @@ func _ready() -> void:
 		_migrate()
 	Reserve.select(str(settings.reserve))
 	AudioServer.set_bus_volume_db(0, linear_to_db(settings.volume))
+	if bool(settings.get("fullscreen", false)) and not testing: set_fullscreen(true)
 	apply_vsync()
 	apply_render_scale.call_deferred()
 	# started from one of the "If it crashes - try Mode N" files: that mode works on this PC, so keep it for
@@ -53,6 +54,8 @@ func unit() -> String: return "yd" if yards() else "m"
 func u(n: float) -> float: return n * 0.9144 if yards() else n
 ## A measured distance in metres, as text in the player's unit: "142 yd".
 func dist(m: float) -> String: return "%d %s" % [roundi(m * 1.0936 if yards() else m), unit()]
+## Weight as text: pounds with yards, kilograms with metres.
+func weight(kg: float) -> String: return ("%d lb" % roundi(kg * 2.2046)) if yards() else ("%.1f kg" % kg)
 ## Temperature as text: Fahrenheit with yards, Celsius with metres.
 func temp(c: float) -> String: return ("%d °F" % roundi(c * 1.8 + 32.0)) if yards() else ("%d °C" % roundi(c))
 ## Wind speed (m/s) as text: mph with yards, m/s with metres.
@@ -72,6 +75,22 @@ func text(s: String) -> String:
 		var t := str(r) if r < 1000 else "%d,%03d" % [r / 1000, r % 1000]
 		out += s.substr(at, mt.get_start() - at) + t + " yd"; at = mt.get_end()
 	return out + s.substr(at)
+
+## Full screen, from Settings, F11 or Alt+Enter. Leaving it puts the window back the way it was.
+signal fullscreen_changed(on)
+var _window_mode := DisplayServer.WINDOW_MODE_WINDOWED
+func is_fullscreen() -> bool: return DisplayServer.window_get_mode() in [DisplayServer.WINDOW_MODE_FULLSCREEN, DisplayServer.WINDOW_MODE_EXCLUSIVE_FULLSCREEN]
+func set_fullscreen(on: bool) -> void:
+	if on != is_fullscreen():
+		if on: _window_mode = DisplayServer.window_get_mode()
+		DisplayServer.window_set_mode(DisplayServer.WINDOW_MODE_FULLSCREEN if on else _window_mode)
+	if bool(settings.get("fullscreen", false)) != on:
+		settings.fullscreen = on; save_settings()
+	fullscreen_changed.emit(on)
+
+func _input(e: InputEvent) -> void:
+	if e is InputEventKey and e.pressed and not e.echo and (e.keycode == KEY_F11 or (e.keycode == KEY_ENTER and e.alt_pressed)):
+		set_fullscreen(not is_fullscreen()); get_viewport().set_input_as_handled()
 
 ## V-Sync: "smooth" (mailbox: no tearing, and no drop to 30 fps when a frame runs long), "off", or "classic" (strict 60/30).
 const VSYNC_MODES := {"smooth": DisplayServer.VSYNC_MAILBOX, "off": DisplayServer.VSYNC_DISABLED, "classic": DisplayServer.VSYNC_ENABLED}

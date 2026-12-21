@@ -15,6 +15,7 @@ const RIFLE := preload("res://assets/polyhaven/models/bolt_action_rifle_7_62/bol
 const ITEMS := ["rifle", "shotgun", "revolver", "compound", "recurve", "binoculars", "device", "call", "spray",
 	"ar15", "r700", "lever", "muzzle", "xbow"]          # new entries go on the end (the index is what is sent)
 const LONG_GUNS := ["rifle", "shotgun", "ar15", "r700", "lever", "muzzle", "xbow"]
+const RIDING := 32                     # state flag: on a quad
 const AIMING := 16                     # state flag: looking through the scope / binoculars or drawing the bow
 # rough ground speed each clip was captured at (m/s), so feet don't skate
 const CLIP_SPEED := {"walk": 1.45, "rifle_walk": 1.4, "run": 3.9, "rifle_run": 3.7, "crouch_walk": 1.0,
@@ -28,6 +29,7 @@ var eye := 1.68
 var stance := "stand"
 var visibility := 1.0
 var noise := 0.0
+var noise_reach := 1.0      # how far that noise carries (an engine carries much further)
 var moving := false
 var running := false
 var perch = null
@@ -36,6 +38,10 @@ func scent_factor() -> float: return _scent
 
 var yaw := 0.0
 var pitch := 0.0
+var riding := false
+var quad: ATV = null        # the quad he rides; it stays where he leaves it
+var sfx
+var _q := Vector3.ZERO      # its heading, speed and steering
 var item := 0
 var aiming := false
 var _target := Vector3.ZERO
@@ -70,7 +76,7 @@ func _ready() -> void:
 		mi.visibility_range_end = 700.0
 	for b in ["Hips", "Spine", "Spine1", "Spine2", "Neck", "Head", "RightArm", "RightForeArm", "RightHand", "RightHandMiddle1",
 			"RightHandThumb1", "RightHandIndex1", "RightHandPinky1", "LeftArm", "LeftForeArm", "LeftHand", "LeftHandMiddle1",
-			"LeftHandIndex1", "LeftHandPinky1"]:
+			"LeftHandIndex1", "LeftHandPinky1", "LeftUpLeg", "LeftLeg", "LeftFoot", "LeftToeBase", "RightUpLeg", "RightLeg", "RightFoot", "RightToeBase"]:
 		_bone[b] = skel.find_bone(B + b)
 	_play("rifle_idle", 0.0)
 	tag = Label3D.new(); tag.text = pname; tag.billboard = BaseMaterial3D.BILLBOARD_ENABLED; tag.no_depth_test = true
@@ -85,7 +91,10 @@ static func warm_up() -> void:
 	var h: Node = HERO.instantiate(); h.free()
 	var r: Node = RIFLE.instantiate(); r.free()
 
-## A state update: [x, y, z, yaw, pitch, stance, flags, noise, visibility, scent, item, eye]
+func _exit_tree() -> void:
+	if quad != null and is_instance_valid(quad): quad.queue_free()
+
+## A state update: [x, y, z, yaw, pitch, stance, flags, noise, visibility, scent, item, eye, noise reach, quad heading, speed, steering]
 func receive(s: PackedFloat32Array) -> void:
 	_target = Vector3(s[0], s[1], s[2]); _target_yaw = s[3]; pitch = s[4]
 	stance = ["stand", "crouch", "prone"][clampi(int(s[5]), 0, 2)]
@@ -94,6 +103,9 @@ func receive(s: PackedFloat32Array) -> void:
 	aiming = f & AIMING != 0
 	if lamp: lamp.visible = f & 8 != 0
 	noise = s[7]; visibility = s[8]; _scent = s[9]; item = int(s[10]); eye = s[11]
+	noise_reach = s[12] if s.size() > 12 else 1.0
+	riding = f & RIDING != 0 and s.size() > 15
+	if riding: _q = Vector3(s[13], s[14], s[15])
 	if not _has:
 		_has = true; global_position = _target; yaw = _target_yaw; _last_pos = _target
 		_prone = 1.0 if stance == "prone" else 0.0
@@ -110,6 +122,13 @@ func _process(dt: float) -> void:
 	var hv := Vector2(global_position.x - _last_pos.x, global_position.z - _last_pos.z).length() / maxf(dt, 1e-4)
 	_last_pos = global_position
 	_speed = lerpf(_speed, hv, 1.0 - exp(-dt * 6.0))
+	if riding:
+		if quad == null:
+			quad = ATV.new(); quad.world = world; quad.audio = sfx; get_parent().add_child(quad)
+			quad.heading = _q.x; quad.global_position = global_position
+		if quad.rider == null: quad.mount(self)
+		quad.follow(dt, global_position, _q.x, _q.y, _q.z)
+	elif quad != null and quad.rider != null: quad.dismount()
 	var cam := get_viewport().get_camera_3d()
 	var d := cam.global_position.distance_to(global_position) if cam else 0.0
 	_pose(dt, d)
@@ -136,7 +155,35 @@ func _choose_clip() -> String:
 	if mv: return pre + "walk"
 	return pre + "idle"
 
+## Sitting on the quad: seat on the seat, boots on the footboards, hands on the grips, looking where he looks.
+func _pose_riding(dt: float) -> void:
+	_play("idle"); anim.speed_scale = 1.0
+	for b in _saved: skel.set_bone_pose_rotation(b, _saved[b])
+	_saved.clear()
+	anim.advance(dt + _anim_acc); _anim_acc = 0.0
+	var q := quad.global_transform.basis
+	body.global_transform = Transform3D(q, quad.seat_point())
+	body.global_position += quad.global_transform * (ATV.SEAT + Vector3(0, 0.17, 0.05)) - _world(_bone.Hips)
+	var right := q.x; var fwd := -q.z
+	_turn_bone(_bone.Spine, right, -0.26); _turn_bone(_bone.Spine1, right, -0.18)
+	_turn_bone(_bone.Spine1, q.y, -quad.steer * 0.3)            # shoulders go round with the bars
+	_turn_bone(_bone.Neck, Vector3.UP, clampf(wrapf(yaw - quad.heading, -PI, PI), -1.2, 1.2) * 0.6)
+	_turn_bone(_bone.Head, Vector3.UP, clampf(wrapf(yaw - quad.heading, -PI, PI), -1.2, 1.2) * 0.4)
+	_turn_bone(_bone.Head, right, 0.2 + clampf(pitch, -0.8, 0.8) * 0.5)
+	var bars: Node3D = quad._parts.bars
+	for side in [["Left", -1.0], ["Right", 1.0]]:
+		var n: String = side[0]; var s: float = side[1]
+		_reach(_bone[n + "UpLeg"], _bone[n + "Leg"], _bone[n + "Foot"], quad.global_transform * Vector3(s * 0.4, 0.45, 0.02), fwd + q.y * 0.6 + right * s * 0.45)
+		_swing(_bone[n + "Foot"], _world(_bone[n + "ToeBase"]) - _world(_bone[n + "Foot"]), fwd - q.y * 0.45 + right * s * 0.12)
+		var grip: Vector3 = bars.global_transform * Vector3(s * 0.29, 0.29, 0.06)
+		_reach(_bone[n + "Arm"], _bone[n + "ForeArm"], _bone[n + "Hand"], grip, Vector3.DOWN + right * s * 0.8)
+		_orient_hand(_bone[n + "Hand"], _bone[n + "HandMiddle1"], _bone[n + "HandIndex1"], _bone[n + "HandPinky1"], fwd - q.y * 0.25, right * -s)
+	tag.position.y = 1.5
+	_place_held()
+
 func _pose(dt: float, dist: float) -> void:
+	if riding and quad != null: _pose_riding(dt); return
+	tag.position.y = 2.1
 	var clip := _choose_clip()
 	_play(clip)
 	anim.speed_scale = clampf(_speed / CLIP_SPEED[clip], 0.6, 1.6) if CLIP_SPEED.has(clip) else 1.0
@@ -291,7 +338,7 @@ func _model_for(what: String) -> Node3D:
 
 ## Puts the held item in the hands (every frame, from the current pose). Models point down -Z with the grip at the origin.
 func _place_held() -> void:
-	var what := held()
+	var what := held() if not riding else ""          # slung while he drives
 	for k in _held:
 		if _held[k]: _held[k].visible = k == what
 	var m := _model_for(what) if what != "" else null

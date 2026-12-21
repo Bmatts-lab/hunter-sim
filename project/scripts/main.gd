@@ -32,6 +32,7 @@ var atvs := []            # parked quads (one at the lodge and at each camp) if 
 var near_atv = null
 var point_t := 0.0
 var track_near := -1
+var blood_near := -1
 var track_t := 0.0
 var net: Net                # co-op multiplayer
 var joined := false         # (joined player) the host's animals have arrived
@@ -283,8 +284,9 @@ func _process(dt: float) -> void:
 			prompt = "[E]  Climb the tower" if near_point.kind == "tower" else ("[E]  Enter the lodge" if near_point.kind == "lodge" else "[E]  Use the camp")
 		else:
 			track_t -= dt
-			if track_t < 0.0: track_t = 0.25; track_near = animals.tracks.nearest(player.global_position, 3.0)
-			if track_near >= 0: prompt = "[E]  Read tracks"
+			if track_t < 0.0: track_t = 0.25; track_near = animals.tracks.nearest(player.global_position, 3.0); blood_near = animals.tracks.nearest_blood(player.global_position, 4.0)
+			if blood_near >= 0: prompt = "[E]  Read the blood"
+			elif track_near >= 0: prompt = "[E]  Read tracks"
 	if weapons.current.kind == "binoculars" and weapons.aim_blend > 0.9:
 		bino_t -= dt
 		if bino_t < 0.0: bino_t = 0.2; bino_range = _range_to_target()
@@ -496,6 +498,7 @@ func _on_hit(h: Dictionary) -> void:
 		var a = h.animal
 		a.shots_taken += 1
 		a.set_meta("weapon", h.weapon)
+		for z in h.zones: a.hit_zones.append(z.name)
 		if a.first_hit_dist < 0.0: a.first_hit_dist = h.dist; a.hit_pos = a.global_position; a.hit_clock = animals.tracks.clock
 		if a.shooter == 0: a.shooter = net.my_id
 		if net.is_client(): net.send_hit(a.nid, h.zones, h.energy, player.global_position, h.cut)
@@ -567,7 +570,8 @@ func _interact() -> void:
 			hud.show_toast("%s: animals see and smell you less up here. Press E to climb down." % pt.name, 5.0)
 		else: _open_lodge(pt)
 		return
-	var i: int = animals.tracks.nearest(player.global_position, 3.0)
+	var i: int = animals.tracks.nearest_blood(player.global_position, 4.0)          # blood first: that is the trail to follow
+	if i < 0: i = animals.tracks.nearest(player.global_position, 3.0)
 	if i >= 0: _read_tracks(i)
 
 func _open_lodge(pt: Dictionary) -> void:

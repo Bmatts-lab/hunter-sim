@@ -648,6 +648,25 @@ func _avatar_poses() -> void:
 			var dev := absf(now / rest - 1.0)
 			if dev > worst: worst = dev; which = "%s-%s %.3f m (rest %.3f)" % [pair[0], pair[1], now, rest]
 		_check(worst < 0.05, "%s: limbs keep their length (worst %s)" % [pose[4], which])
+	# on the quad, seen from the side and the front
+	var qh := yaw + 0.3
+	for v in [["74l_avatar_quad", 0.0, 1.57], ["74m_avatar_quad_front", 0.5, 0.7]]:
+		var t1 := Time.get_ticks_msec(); var qp := p0
+		while Time.get_ticks_msec() - t1 < 1500:
+			rh.receive(PackedFloat32Array([qp.x, w.ground_y(qp.x, qp.z) + ATV.SEAT.y, qp.z, qh + v[1], 0.0, 0, RemoteHunter.RIDING, 0.8, 0.9, 1.0, rifle, 0.78, 2.4, qh, 0.0, v[1]]))
+			await get_tree().process_frame
+		var qd := Vector3(-sin(qh + v[2]), 0, -cos(qh + v[2]))
+		_stand(rh.global_position + qd * 3.4, rh.global_position + Vector3(0, 0.1, 0)); await _wait(8); await _shot(v[0])
+	_check(rh.quad != null and rh.quad.rider == rh, "a friend's quad is there under him")
+	_check(rh._world(rh._bone.Hips).distance_to(rh.quad.seat_point()) < 0.3, "he sits on the seat (%.2f m)" % rh._world(rh._bone.Hips).distance_to(rh.quad.seat_point()))
+	for n in ["Left", "Right"]:
+		var g: Vector3 = rh.quad._parts.bars.global_transform * Vector3(-0.27 if n == "Left" else 0.27, 0.26, -0.02)
+		_check(rh._palm(rh._bone[n + "Hand"], rh._bone[n + "HandMiddle1"]).distance_to(g) < 0.12, "%s hand on the grip (%.2f m)" % [n, rh._palm(rh._bone[n + "Hand"], rh._bone[n + "HandMiddle1"]).distance_to(g)])
+	_check(rh.noise_reach > 2.0, "his engine carries to the animals")
+	var left_at: Vector3 = rh.quad.global_position
+	rh.receive(PackedFloat32Array([p0.x + 2.0, w.ground_y(p0.x + 2.0, p0.z), p0.z, qh, 0.0, 0, 0, 0.1, 0.9, 1.0, rifle, 1.68, 1.0, 0.0, 0.0, 0.0]))
+	await _wait(20); await _shot("74n_avatar_quad_left")
+	_check(rh.quad.rider == null and rh.quad.global_position.distance_to(left_at) < 0.5, "he gets off and it stays where he left it")
 	rh.queue_free()
 
 func _mp_host() -> void:
@@ -673,6 +692,21 @@ func _mp_host() -> void:
 	await _wait(120)
 	_stand(g.global_position + side * 5.0, g.global_position + Vector3(0, 1.0, 0))
 	await _wait(30); await _shot("70b_host_sees_guest")
+	# the animals notice a guest as well as they notice the host: a loud one close by puts an animal on guard
+	var ear = null
+	for a in m.animals.deer:
+		if not a.dead and a.sp.base != "turkey" and (ear == null or a.global_position.distance_to(g.global_position) < ear.global_position.distance_to(g.global_position)): ear = a
+	var was_at: Vector3 = ear.global_position
+	ear.global_position = g.global_position + Vector3(12, 0, 0); ear.awareness = 0.0; ear.set_state("graze", 60.0)
+	g.noise = 1.0; ear.sense(g, m.wind)
+	_check(ear.awareness > 0.0 or ear.state != "graze", "host: animals hear and see the guest (awareness %.2f, %s)" % [ear.awareness, ear.state])
+	ear.global_position = was_at; ear.awareness = 0.0; ear.set_state("graze", 60.0)
+	var rode := await _wait_until(func(): return is_instance_valid(g) and g.riding and g.quad != null and absf(g.quad.speed) > 1.0, 120.0)
+	_check(rode, "host: the guest rides past on a quad")
+	if rode:
+		_check(g.noise_reach > 2.0, "host: the guest's engine carries to the animals (%.1fx)" % g.noise_reach)
+		var qd := Vector3(cos(g.quad.heading), 0, -sin(g.quad.heading))
+		_stand(g.global_position + qd * 6.0, g.global_position); await _wait(4); await _shot("70c_host_sees_quad")
 	# stay in the game while the guest hunts; watch for its kill and harvest
 	var gid: int = g.get_meta("peer", -1)      # g is freed if the guest leaves early, so don't touch it in the wait
 	var killed := await _wait_until(func():
@@ -730,6 +764,17 @@ func _mp_client() -> void:
 	for a in m.animals.deer:
 		if before.has(a.nid) and a.global_position.distance_to(before[a.nid]) > 0.5: moved += 1
 	_check(moved > 3, "guest: animals move (%d moved in 5 s)" % moved)
+	# take the quad for a spin, for the host to watch
+	if not Game.owns("atv"): Game.profile.owned.append("atv")
+	m._park_atvs(); await _wait(5)
+	var mine = m.atvs[0]; m.player.mount(mine)
+	for lap in 6:
+		if lap == 0: Input.action_press("move_forward")
+		if lap == 2: Input.action_press("move_left")
+		if absf(mine.speed) < 0.5 and lap > 1: mine.heading += PI * 0.5
+		await _wait(90)
+	Input.action_release("move_forward"); Input.action_release("move_left")
+	m.player.dismount(); await _wait(20)
 	# hunt one: open ground, 55 m, a clear lane
 	var w = m.world
 	var target = null; var spot := Vector3.ZERO
@@ -1812,6 +1857,16 @@ func _shots() -> void:
 		m._on_hit({"kind": "animal", "animal": a, "weapon": "rifle243", "dist": 60.0, "energy": 1.0, "cut": 1.0, "point": a.global_position + Vector3(0, 0.8, 0),
 			"zones": [{"name": "Stomach", "type": "organ", "bleed": 0.0035}]})
 	var at: Vector3 = one.hit_pos
+	# it runs, and its prints have blood beside them that says where it was hit
+	p.spawn(one.global_position + Vector3(45, 0, 0)); await _wait(150)
+	var bl: int = m.animals.tracks.nearest_blood(one.global_position, 12.0)
+	_check(bl >= 0, "a wounded animal leaves blood on its trail")
+	if bl >= 0:
+		p.spawn(m.animals.tracks.pos[bl]); await _wait(30)
+		_check(m.hud.state.prompt.contains("Read the blood"), "the prompt offers the blood: " + m.hud.state.prompt)
+		m._interact(); await _wait(10); await _shot("97_blood")
+		var said: String = m.animals.tracks.inspect(bl, 10.0)
+		_check(said.contains("gut shot"), "the blood tells of the hit: " + said.replace("\n", " / "))
 	_check(m._open_shots().size() == 2, "both animals are marked where they were hit")
 	_check(one.doing().begins_with("Wounded"), "the binoculars call it wounded: " + one.doing())
 	# it runs off and lies down, out of sight
@@ -1846,5 +1901,13 @@ func _shots() -> void:
 	p.spawn(one.global_position + Vector3(1.5, 0, 0.5)); await _wait(5)
 	m._try_harvest(); await _wait(5); m.hud.harvest_panel.visible = false; m._on_harvest_closed(); await _wait(20)
 	_check(m._open_shots().size() == 1 and m.shots.size() == 1 and m.shots[0].pos != at, "harvesting it takes its mark off; the other stays")
+	# full screen and back
+	Game.testing = true
+	Game.set_fullscreen(true); await _wait(20)
+	_check(Game.is_fullscreen() and get_viewport().get_visible_rect().size.x >= 1600.0, "full screen fills the screen (%s)" % str(get_viewport().get_visible_rect().size))
+	await _shot("97_fullscreen")
+	Game.set_fullscreen(false); await _wait(20)
+	_check(not Game.is_fullscreen(), "and goes back to a window (%s)" % str(get_viewport().get_visible_rect().size))
+	_check(Game.weight(100.0) == ("220 lb" if Game.yards() else "100.0 kg"), "weights follow the units: " + Game.weight(100.0))
 	# what this computer offers
 	_check(Game.graphics_modes().has("dx12") == (OS.get_name() == "Windows"), "DirectX is offered on Windows only")

@@ -245,4 +245,4 @@ class Screen extends Control:
 		_txt(Vector2(10, y), "RECENT", 13, HOT); y += 20
 		for i in range(hs.size() - 1, maxi(-1, hs.size() - 9), -1):
 			var h: Dictionary = hs[i]
-			_txt(Vector2(10, y), "%s %s  %d kg  $%d" % [h.sex, h.species.split(" ")[-1], int(h.weight), int(h.pay)], 13); y += 18
+			_txt(Vector2(10, y), "%s %s  %s  $%d" % [h.sex, h.species.split(" ")[-1], Game.weight(h.weight), int(h.pay)], 13); y += 18

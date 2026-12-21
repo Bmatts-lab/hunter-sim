@@ -42,6 +42,7 @@ Controls
   1 to 9, 0    pick an item from the belt at the bottom of the screen
   E            harvest an animal, read tracks, enter the lodge or a camp, climb a tower
   M or Tab     map (zoom with wheel, drag to pan, click = waypoint)
+  F11          full screen on / off (also in Settings)
   F            flashlight           Esc     pause / settings
   On the quad: W/S drive, A/D steer, Shift brake, E get off
   T            chat (multiplayer)
@@ -85,6 +86,7 @@ Finding animals
     weather, and your stats.
   - Hit an animal and a pink X marks the spot on the map, the compass and the Scout until you harvest it. Start
     there and follow the blood. Once you find it, a pink dot shows where it lies.
+  - Press E by blood on the trail to read it: it tells you what you hit, and whether to wait before following.
 
 Multiplayer (co-op, up to 8 hunters)
   Host:  main menu > Multiplayer > type your name > "Host a hunt". The hunt starts and the screen shows the

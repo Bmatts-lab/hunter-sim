@@ -4,9 +4,15 @@ Versions follow MAJOR.MINOR.PATCH: PATCH = bug fixes, MINOR = new features/conte
 
 ## 0.17.0 — 2026-12-21
 - **See where you shot animals you haven't harvested.** Hit an animal and a pink X marks where it stood, on the map, on the compass and on the Scout, until you harvest it. The Scout has a new SHOTS page that lists them all with an arrow, the distance and how long ago. The mark is where you hit it, not where it ran to: go there and follow the blood. Once you find it, by walking up or by seeing it lying there through the binoculars, the map shows where it lies too. The marks last as long as the hunt does. In a multiplayer hunt you see your own.
+- **Read the blood.** Stand by a wounded animal's trail and press E. The blood tells you what you hit: pink and frothy is a lung, dark with green in it is a gut shot, and so on, and whether to follow now or give it time. Its trail lights up as before.
+- **Fixed: animals ignored your friends in a multiplayer hunt.** Since 0.15.0, animals could only see, hear and smell the host. Everyone else could walk right up to them. They now notice every hunter, so expect friends to have a harder time.
+- **Friends see your quad.** In a multiplayer hunt your friends now see and hear you drive it, sitting on it with your hands on the bars, and it stays where you get off. Animals hear it too.
+- **Full screen.** Turn it on in Settings, or press F11 (or Alt+Enter) any time. The game remembers it.
 - **Dead means dead.** A wounded animal that lay down and then died still read "Bedded" through the binoculars. It now reads "Dead". One that is lying down but still alive after a shot reads "Wounded, lying down" instead of "Bedded".
 - **Joined hunters see "Bedded" too.** In a multiplayer hunt, only the host's binoculars could tell that an animal was lying down.
 - **The Scout's temperature follows your units.** It now shows °F when the game is set to yards.
+- **Weights in pounds** when the game is set to yards, on the harvest screen, the log and the trophy wall.
+- **A proper icon and start screen** in place of the game engine's own.
 - **Reserve descriptions fit their cards.** The last line on the main menu was cut off.
 - **Settings fits the window.** The bottom of the list (rain and snow, head tracking) and the Back button ran off the screen unless the window was very tall. The list now scrolls and Back is always there. The map also shrinks to fit a small screen.
 - **Mac version (experimental).** For Apple Silicon Macs with macOS 13 or newer, and Intel Macs with macOS 11 or newer. It was built on Windows and hasn't been tried on a Mac yet. Same game, same multiplayer; it tells you about new versions but you download them yourself.

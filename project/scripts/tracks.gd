@@ -72,7 +72,7 @@ func add(d, p: Vector3, h: float, speed: float, foot: bool, age_h := 0.0) -> voi
 	pos[i] = o; head[i] = h; stamp[i] = clock - age_h; spd[i] = speed
 	owner_id[i] = d.get_instance_id()
 	kind[i] = d.sp.key
-	flags[i] = int(d.male) | (int(big) << 1) | (int(d.bleed_rate > 0.0) << 2)
+	flags[i] = int(d.male) | (int(big) << 1) | (int(d.bleed_rate > 0.0 or d.state == "wounded") << 2)
 	_put(i, owner_id[i] == follow_id)
 	multimesh.visible_instance_count = count
 
@@ -107,6 +107,15 @@ func nearest(p: Vector3, r: float) -> int:
 		if dd < bd: bd = dd; best = i
 	return best
 
+## The nearest print with blood beside it.
+func nearest_blood(p: Vector3, r: float) -> int:
+	var best := -1; var bd := r * r
+	for i in count:
+		if not flags[i] & 4: continue
+		var dd := Vector2(pos[i].x - p.x, pos[i].z - p.z).length_squared()
+		if dd < bd: bd = dd; best = i
+	return best
+
 static func compass_name(h: float) -> String:
 	var b := fposmod(rad_to_deg(atan2(sin(h), -cos(h))), 360.0)
 	return ["N", "NE", "E", "SE", "S", "SW", "W", "NW"][int(round(b / 45.0)) % 8]
@@ -134,7 +143,8 @@ func inspect(i: int, tod: float) -> String:
 	var age := "under a minute old" if age_m < 1.0 else ("about %d min old" % int(age_m) if age_m < 90.0 else "about %.1f h old" % (age_m / 60.0))
 	var dir := compass_name(head[i])
 	var text := "%s tracks\n%s\n%s · %s · heading %s" % [sp.name, size_txt, gait, age, dir]
-	if fl & 4: text += "\nBlood beside the prints: this animal is wounded"
+	var who = instance_from_id(owner_id[i]) if fl & 4 else null
+	if fl & 4: text += "\nBlood: " + (who.blood_sign() if who != null else "this animal is wounded.")
 	text += "\nTrail highlighted (%d prints)" % highlighted.size()
 	var hh := int(tod) % 24; var mm := int(fmod(tod, 1.0) * 60.0)
 	read_log.append({"x": pos[i].x, "z": pos[i].z,

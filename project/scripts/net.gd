@@ -312,6 +312,8 @@ func tick(dt: float) -> void:
 func _pack_me() -> PackedFloat32Array:
 	var p: Hunter = m.player
 	var flags := (1 if p.moving else 0) | (2 if p.running else 0) | (4 if p.perch != null else 0) | (8 if p.flashlight.visible else 0)
+	var q = p.riding
+	if q != null: flags |= RemoteHunter.RIDING
 	var item := 0
 	if m.weapons:
 		var it: Dictionary = m.weapons.current
@@ -319,7 +321,8 @@ func _pack_me() -> PackedFloat32Array:
 		item = RemoteHunter.ITEMS.find(key) + 1
 		if m.weapons.aiming: flags |= RemoteHunter.AIMING
 	return PackedFloat32Array([p.global_position.x, p.global_position.y, p.global_position.z, p.yaw, p.pitch,
-		["stand", "crouch", "prone"].find(p.stance), flags, p.noise, p.visibility, p.scent_factor(), item, p.eye])
+		["stand", "crouch", "prone"].find(p.stance), flags, p.noise, p.visibility, p.scent_factor(), item, p.eye,
+		p.noise_reach, q.heading if q != null else 0.0, q.speed if q != null else 0.0, q.steer if q != null else 0.0])
 
 @rpc("any_peer", "call_remote", "unreliable_ordered", 1)
 func _p(s: PackedFloat32Array) -> void:
@@ -328,7 +331,7 @@ func _p(s: PackedFloat32Array) -> void:
 	if not peers.has(id): peers[id] = {"name": "Hunter %d" % id, "ready": true, "hunter": null}
 	var pr: Dictionary = peers[id]
 	if pr.hunter == null:
-		pr.hunter = RemoteHunter.new(); pr.hunter.pname = pr.name; pr.hunter.world = m.world
+		pr.hunter = RemoteHunter.new(); pr.hunter.pname = pr.name; pr.hunter.world = m.world; pr.hunter.sfx = m.sfx
 		m.add_child(pr.hunter)
 	pr.hunter.receive(s)
 
