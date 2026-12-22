@@ -155,6 +155,8 @@ func _set_scale(x: float) -> void:
 	vp.scaling_3d_scale = render_scale
 
 func _process(dt: float) -> void:
+	if _queued.size() and WorkerThreadPool.is_task_completed(_writer):
+		var q := _queued; _queued = []; _write_later(q[0], q[1])
 	if testing or str(settings.get("render_scale", "auto")) != "auto": return
 	if get_tree().paused: return
 	_rs_frames += 1; _rs_time += dt; _rs_hold = maxf(_rs_hold - dt, 0.0)
@@ -334,12 +336,19 @@ func load_world(id: String) -> Dictionary:
 func save_world(id: String, w: Dictionary, now := false) -> void:
 	var p := world_path(id)
 	if p == "": return
-	var text := JSON.stringify(w)
-	if _writer >= 0: WorkerThreadPool.wait_for_task_completion(_writer); _writer = -1
-	if now: _write_safely(p, text)
-	else: _writer = WorkerThreadPool.add_task(_write_safely.bind(p, text))
+	if now:
+		if _writer >= 0: WorkerThreadPool.wait_for_task_completion(_writer); _writer = -1
+		_queued = []; _write_safely(p, JSON.stringify(w)); return
+	if _writer >= 0 and not WorkerThreadPool.is_task_completed(_writer): _queued = [p, w]; return          # still busy with the last one: this one goes next
+	_write_later(p, w)
+
+var _queued := []
+func _write_later(p: String, w: Dictionary) -> void:
+	if _writer >= 0: WorkerThreadPool.wait_for_task_completion(_writer)
+	_writer = WorkerThreadPool.add_task(func(): _write_safely(p, JSON.stringify(w)))          # turning it into text takes longer than writing it
 
 func forget_worlds() -> void:
+	_queued = []
 	if _writer >= 0: WorkerThreadPool.wait_for_task_completion(_writer); _writer = -1
 	for id in Reserve.ORDER:
 		var p := world_path(id)
@@ -377,6 +386,7 @@ var _photo_job := -1
 func _exit_tree() -> void:
 	for t in [_writer, _photo_job]: if t >= 0: WorkerThreadPool.wait_for_task_completion(t)
 	_writer = -1; _photo_job = -1
+	if _queued.size(): _write_safely(_queued[0], JSON.stringify(_queued[1])); _queued = []
 
 ## Saves a picture and returns its file name ("" if it couldn't be written).
 func save_photo(img: Image, what: String, later := false) -> String:

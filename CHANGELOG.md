@@ -4,7 +4,7 @@ Versions follow MAJOR.MINOR.PATCH: PATCH = bug fixes, MINOR = new features/conte
 
 ## 0.19.0 — 2026-12-22
 - **Better bucks.** Most bucks are grown now: about four in five have 8 points or more, and only one in fourteen is a spike or a fork. A buck's age shows. A yearling is slim, a grown buck has a thick neck and a deep chest, and an old one carries heavy antlers with long tines, up to 14 points. The bucks on a reserve you have already hunted are redrawn once, right where they stand (not the ones you have shot).
-- **Fawns, calves and cubs.** About half the does and sows, and some cow elk, have young that stay close by. They are protected, and so is a sow with cubs: the warden takes the animal and fines you. The binoculars say what is protected. The young don't count as game.
+- **Fawns, calves and cubs.** Some does and cow elk, and about half the sows, have young that stay close by. They are protected, and so is a sow with cubs: the warden takes the animal and fines you. The binoculars say what is protected. The young don't count as game.
 - **Your first hunt, guided.** A guide leads new hunters from the lodge door to a harvest: the wind, a quiet approach, the binoculars, the shot, the blood trail. It starts by itself on your very first hunt, and any time under Safety lessons.
 - **Bigger text,** in Settings: Large or Extra large, for everything on the screen. Messages now sit on a dark strip, so you can read them against the sky.
 - **Colors for color blindness,** in Settings: blood is blue instead of red.

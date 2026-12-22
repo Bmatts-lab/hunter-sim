@@ -7,13 +7,13 @@ grep -iE "^ERROR|SCRIPT ERROR" build/export.log | sort | uniq -c | head -5
 cp project/CREDITS.md CHANGELOG.md THIRD_PARTY_LICENSES.txt "README - How to play.txt" share_extras/*.bat build/HunterSim/
 ls -la build/HunterSim | awk '{print $5, $9, $10, $11}' | head -20
 export EXE=/e/Claude/hunter-godot/build/HunterSim/HunterSim.exe
-rm -f $S/worlds/*
-for t in "pad reserve=cascade" "onehand reserve=cascade" "lessons reserve=cascade" "peace reserve=cascade" "hunt reserve=cascade" "savefile reserve=cascade"; do bash $S/suite.sh "$t" 2>&1 | cut -c1-260 | sed "s/^/EXE /"; done
+
+for t in "guide reserve=cascade" "bucks reserve=northwoods" "pad reserve=cascade" "lessons reserve=cascade" "peace reserve=granite" "hunt reserve=cascade" "savefile reserve=cascade" "keep reserve=northwoods world_dir=$(cygpath -m $(mktemp -d /e/Claude/hunter-godot/testkit/at/world.XXXX))"; do bash $S/suite.sh "$t" 2>&1 | cut -c1-260 | sed "s/^/EXE /"; done
 PRE="--rendering-method gl_compatibility" T=300 bash $S/at.sh exe_gl hunt reserve=granite | grep -E "exit|FAIL"
 bash $S/mp.sh | grep -E "exit|FAIL"
 # an ordinary start with a new hunter, and one with a COPY of the real hunter's save, both away from the build folder
-rm -rf $S/n19 $S/n19real; mkdir -p $S/n19 $S/n19real; cp "/e/Hunter Sim/HunterSim/Saved/"*.json $S/n19real/
-for d in n19 n19real; do timeout 30 "$EXE" -- save_dir=$(cygpath -m $S/$d) > $S/$d.log 2>&1; echo "normal start $d: $(grep -E 'SCRIPT ERROR|^ERROR' $S/$d.log | grep -vcE 'Unreferenced static|leaked at exit|in use exist at exit') errors; saved: $(ls $S/$d | tr '\n' ' ')"; done
+N=$(mktemp -d /e/Claude/hunter-godot/testkit/at/start.XXXX); mkdir -p $N/new $N/real; cp "/e/Hunter Sim/HunterSim/Saved/"*.json $N/real/
+for d in new real; do timeout 30 "$EXE" -- save_dir=$(cygpath -m $N/$d) > $N/$d.log 2>&1; echo "normal start $d: $(grep -E 'SCRIPT ERROR|^ERROR' $N/$d.log | grep -vcE 'Unreferenced static|leaked at exit|in use exist at exit') errors; saved: $(ls $N/$d | tr '\n' ' ')"; done
 unset EXE
 ls build/HunterSim | grep -i saved && echo "WARNING: Saved folder in the build"
 rm -f HunterSim-v$V-windows.zip

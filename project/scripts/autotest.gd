@@ -1286,7 +1286,7 @@ func _predators() -> void:
 	var aim_at := func():
 		var c: Vector3 = coyote.zones()[3].a
 		var d: Vector3 = c - player.camera.global_position
-		player.yaw = atan2(-d.x, -d.z); player.pitch = atan2(d.y, Vector2(d.x, d.z).length())
+		player.yaw = atan2(-d.x, -d.z) - weapons.sway.x; player.pitch = atan2(d.y, Vector2(d.x, d.z).length()) - weapons.sway.y - weapons.recoil          # the ballistics are tested, not a lucky moment
 	player.set_stance("crouch"); await _wait(30)         # prone, the prairie grass hides a coyote at this range; crouched on the bipod is steady
 	weapons.scope_zoom = weapons.scope_range()[1]
 	Input.action_press("aim"); aim_at.call(); await _wait(30); aim_at.call(); await _wait(3)
@@ -2419,7 +2419,7 @@ func _keep() -> void:
 			var counts := {}
 			for d in an.deer: counts[d.sp.key] = counts.get(d.sp.key, 0) + 1
 			print("a full reserve: %d animals %s" % [an.deer.size(), str(counts)])
-			_check(an.first_count == an.deer.size() and an.deer.size() > 40, "a new reserve is full")
+			_check(an.first_count == an.alive() and an.alive() > 40, "a new reserve is full")
 			for d in an.deer: d.sense_t = 1e9
 			var big := an.deer.filter(func(d): return not d.sp.base in AnimalManager.SMALL and d.global_position.y > 3.0 and w.density_at(d.global_position.x, d.global_position.z) < 0.4)
 			if big.is_empty(): big = an.deer.filter(func(d): return d.global_position.y > 3.0)
@@ -2434,7 +2434,7 @@ func _keep() -> void:
 			dead.set_meta("found", true)
 			await _wait(60); p.spawn(taken.global_position + Vector3(1.5, 0, 0.4)); await _wait(5); m._try_harvest(); await _wait(60); m.hud.harvest_panel.visible = false; m._on_harvest_closed(); await _wait(5)
 			var t0 := Time.get_ticks_usec(); m._save_world(); print("saving takes %.1f ms of the game's time" % ((Time.get_ticks_usec() - t0) / 1000.0))
-			_check(Time.get_ticks_usec() - t0 < 30000, "saving the world doesn't stall the game")
+			var took := (Time.get_ticks_usec() - t0) / 1000.0; var t1 := Time.get_ticks_usec(); an.save_world(); _check(took < 30.0, "saving the world doesn't stall the game (%.0f ms, of which gathering it %.0f)" % [took, (Time.get_ticks_usec() - t1) / 1000.0])
 			var spots := []
 			for d in an.deer: spots.append([d.sp.key, d.male, d.global_position, d.dead, d.points, snappedf(d.weight_kg, 0.1)])
 			get_tree().root.propagate_notification(NOTIFICATION_WM_CLOSE_REQUEST)          # closing the window saves
@@ -2477,14 +2477,14 @@ func _keep() -> void:
 		3:
 			var full := 0
 			for k in an.targets: full += int(an.targets[k])            # (whole herds are put out, so it is this many or a few more)
-			_check(an.deer.size() == an.first_count and an.alive() >= full and m._open_shots().is_empty(), "after the reset the reserve is full again (%d animals)" % an.deer.size())
+			_check(an.alive() == an.first_count and an.alive() >= full and m._open_shots().is_empty(), "after the reset the reserve is full again (%d animals)" % an.alive())
 			_check(Game.profile.cash == Game.get_meta("keep_cash") and Game.profile.harvests.size() == Game.get_meta("keep_h"), "money and trophies are kept ($%d, %d harvests)" % [Game.profile.cash, Game.profile.harvests.size()])
 			_check(str(Game.profile.get("notice", "")).contains("animals are back"), "and the menu says so")
 			Game.profile.owned.append("atv"); m._pause(); Game.set_meta("keep_phase", 4); Game.set_meta("keep_fails", fails)
 			m._reset("all"); return
 		4:
 			_check(int(Game.profile.cash) == Game.WELCOME_GRANT and Game.profile.owned.size() == 3 and Game.profile.harvests.is_empty() and not Game.owns("atv"), "starting over leaves one rifle and $%d" % Game.profile.cash)
-			_check(an.deer.size() == an.first_count, "with a full reserve")
+			_check(an.alive() == an.first_count, "with a full reserve")
 			print("FAILS=%d" % fails); get_tree().quit(); return
 	Game.set_meta("keep_phase", phase + 1); Game.set_meta("keep_fails", fails)
 	get_tree().reload_current_scene()

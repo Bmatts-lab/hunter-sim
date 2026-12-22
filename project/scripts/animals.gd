@@ -265,7 +265,7 @@ func spawn_group(center: Vector3, key := "deer") -> void:
 ## About half the grown females have young with them: a fawn or two, a calf, one to three cubs.
 func _add_young(group: Dictionary) -> void:
 	for m in group.members.duplicate():
-		if m.male or m.dead or m.young or not YOUNG.has(m.sp.base) or rng.randf() > (0.5 if m.sp.base != "elk" else 0.35): continue
+		if m.male or m.dead or m.young or not YOUNG.has(m.sp.base) or rng.randf() > (0.35 if m.sp.base == "deer" else (0.5 if m.sp.base == "bear" else 0.3)): continue
 		var n := 1 if m.sp.base == "elk" else (1 + int(rng.randf() < 0.3) if m.sp.base == "deer" else rng.randi_range(1, 3))
 		for i in n:
 			var d := Deer.new(); d.mgr = self; d.world = world; d.group = group; d.sp = m.sp; add_child(d)
@@ -525,7 +525,10 @@ func load_world(s: Dictionary) -> bool:
 			d.die(true); d.ap.advance(6.0); d.death_pos = _from(h.fell)
 			continue
 		# other graphics quality grows other trees: don't leave it standing inside one
-		if d.body_blocked(p, d.heading, p.y, p.y): d.global_position = world.find_spawn(p.x, p.z, 25.0, false, SPAWN_CLEAR[d.sp.base])
+		if d.body_blocked(p, d.heading, p.y, p.y):
+			var q: Vector3 = world.collide_trees(p, d.body_r + 0.2); q.y = world.ground_y(q.x, q.z)          # a step aside is enough if it only leans on something
+			if q.distance_to(p) > 5.0 or d.body_blocked(q, d.heading, q.y, q.y): q = world.find_spawn(p.x, p.z, 3.5, false, 1.0)
+			d.global_position = q
 		if h.is_empty(): continue
 		if d.bleed_rate > 0.0 or not d.wounds.is_empty():
 			d.flee_from = d.hit_pos if d.hit_pos != null else p; d.set_state("wounded"); d.bedded = bool(h.bedded)
