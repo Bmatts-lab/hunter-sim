@@ -185,6 +185,8 @@ func run() -> void:
 		await _anim(); print("FAILS=%d" % fails); get_tree().quit(); return
 	if args.has("shots"):
 		await _shots(); print("FAILS=", fails); get_tree().quit(); return
+	if args.has("hitch"):
+		await _hitch(); print("FAILS=%d" % fails); get_tree().quit(); return
 	if args.has("mist"):
 		await _mist(); print("FAILS=%d" % fails); get_tree().quit(); return
 	if args.has("hides"):
@@ -1789,6 +1791,9 @@ func _atv() -> void:
 func _atv_ways(atv, p) -> void:
 	var w = m.world
 	var spot: Vector3 = atv.global_position; var h1: float = atv.heading
+	for i in 400:            # level, open ground: against a bank it would roll back and steer the other way
+		var q: Vector3 = w.find_spawn(m.start_pos.x, m.start_pos.z, 100.0 + i, true, 9.0)
+		if w.slope_at(q.x, q.z) < 0.01 and w.slope_at(q.x + 6.0, q.z) < 0.02 and w.slope_at(q.x - 6.0, q.z) < 0.02 and w.slope_at(q.x, q.z + 6.0) < 0.02 and w.slope_at(q.x, q.z - 6.0) < 0.02: spot = q; break
 	for way in [["A", "move_left", "move_forward", -1.0], ["D", "move_right", "move_forward", 1.0], ["S and A", "move_left", "move_back", 1.0]]:
 		atv.park(spot, h1); p.yaw = h1; atv.steer = 0.0; await _wait(4)
 		var right: Vector3 = atv.global_transform.basis.x
@@ -2019,6 +2024,8 @@ func _vitals() -> void:
 			if z.name == "Heart": heart = z.a
 			if z.name == "Lungs": lungs = z.a
 		var side := Vector3(cos(a.heading), 0, -sin(a.heading))
+		if w.height_at(at.x + side.x * 4.0, at.z + side.z * 4.0) > w.height_at(at.x - side.x * 4.0, at.z - side.z * 4.0): side = -side      # from downhill, over clear air
+		var other := {}
 		for aid in Catalog.AMMO:
 			var am: Dictionary = Catalog.AMMO[aid]
 			var n := {"Heart": 0, "Lungs": 0}; var tries := 60
@@ -2033,7 +2040,9 @@ func _vitals() -> void:
 						m.weapons._update_projectiles(1.0 / 60.0)
 					m.weapons.projectiles.clear()
 					if got.size() and got[0].kind == "animal" and got[0].zones.any(func(z): return z.name == which[0]): n[which[0]] += 1
+					elif got.size(): other[got[0].kind] = other.get(got[0].kind, 0) + 1
 			_check(n.Heart == tries and n.Lungs == tries, "%s, %s: heart shots that count as heart %d/%d, lung shots %d/%d" % [key, am.short, n.Heart, tries, n.Lungs, tries])
+		if not other.is_empty(): print("   %s: the others hit %s" % [key, str(other)])
 	m.weapons.hit.disconnect(catch); m.weapons.hit.connect(m._on_hit)
 
 ## The shooting range by the lodge: every target can be seen and hit from the bench, the paper reads right, the steel
@@ -2312,3 +2321,28 @@ func _mist() -> void:
 	var f0 := await _frame_ms(120); w.mist.visible = false; w.mist.process_mode = Node.PROCESS_MODE_DISABLED
 	var keep = w.mist; w.mist = null; var f1 := await _frame_ms(120); w.mist = keep
 	print("mist costs %.2f ms a frame (%.2f with, %.2f without)" % [f0 - f1, f0, f1])
+
+## The longest single frame while nothing happens, when a shot lands, and while the trophy photo is taken.
+func _worst(secs: float) -> float:
+	var t0 := Time.get_ticks_msec(); var last := Time.get_ticks_usec(); var worst := 0
+	while Time.get_ticks_msec() - t0 < secs * 1000.0:
+		await get_tree().process_frame
+		var now := Time.get_ticks_usec(); worst = maxi(worst, now - last); last = now
+	return worst / 1000.0
+
+func _hitch() -> void:
+	var p: Hunter = m.player
+	for a in m.animals.deer: a.sense_t = 1e9
+	print("hitch: first 5 s of the hunt %.0f ms" % await _worst(5.0)); print("hitch: idle %.0f ms" % await _worst(5.0))
+	for i in 3:
+		var a = m.animals.deer.filter(func(d): return not d.dead and d.sp.base == "deer")[i * 7]
+		p.spawn(a.global_position + Vector3(20, 0, 0)); await _worst(2.0)
+		var z: Array = a.zones(); var pt: Vector3 = z[4].a
+		m._on_hit({"kind": "animal", "animal": a, "weapon": "rifle243", "dist": 60.0, "energy": 1.0, "cut": 1.0, "point": pt - Vector3(0.2, 0, 0), "line": Vector3(1, 0, 0), "path": a.shot_path(pt - Vector3(0.2, 0, 0), Vector3(1, 0, 0), 0.7), "zones": [z[4]]})
+		var hit := await _worst(1.0)
+		if not a.dead: a.die()
+		await _wait(90); p.spawn(a.global_position + Vector3(1.5, 0, 0)); await _worst(1.0)
+		m._try_harvest(); var ph := await _worst(1.5)
+		print("hitch: shot lands %.0f ms, trophy photo %.0f ms" % [hit, ph])
+		_check(hit < 60.0, "a hit doesn't stall the game (%.0f ms)" % hit)
+		m.hud.harvest_panel.visible = false; m._on_harvest_closed(); await _wait(30)

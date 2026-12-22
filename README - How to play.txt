@@ -1,4 +1,4 @@
-HUNTER SIM v0.17.0 - early access
+HUNTER SIM v0.18.0 - early access
 ================================
 (Version shown bottom-right of the main menu. Changes per version: CHANGELOG.md)
 
@@ -41,6 +41,7 @@ Controls
   V            thermal on/off (with a thermal scope or monocular, while looking through it)
   1 to 9, 0    pick an item from the belt at the bottom of the screen
   E            harvest an animal, read tracks, enter the lodge or a camp, climb a tower
+  B            set up or pack up your ground blind or tree stand
   M or Tab     map (zoom with wheel, drag to pan, click = waypoint)
   F11          full screen on / off (also in Settings)
   F            flashlight           Esc     pause / settings
@@ -60,6 +61,22 @@ Lodge, camps and towers
   - Two outpost camps per reserve (triangles on the map) offer the same services; you can fast travel between them.
   - Hunting towers (squares on the map): press E at the ladder. Animals see and smell you less up there.
 
+The shooting range (beside every lodge; a black and white target on the map)
+  - Stand at the covered bench and shoot. Ammunition is free there, the bench steadies you, and it doesn't scare the game.
+  - Straw at 20/30/40 for bows, paper at 50/100/200/300, steel plates at 100/200/300/400 that ring when you hit them.
+  - The card at the right of the screen shows every hole, your group size and how far off centre it is. E = fresh targets.
+  - The wind pushes bullets and arrows. Watch the orange flags along the range and see how far it moves your shots.
+
+Ground blind and tree stand (from the outfitter)
+  - Ground blind: stand on level, open ground and press B. E gets in and out. Animals hardly see you inside; shoot out of
+    the windows. Set it up downwind of where they feed.
+  - Tree stand: stand right against a tall, bare trunk and press B. E climbs up and down. Your scent goes over their heads.
+  - They stay where you leave them, on every reserve, and show on the map. Press B beside one to pack it up.
+
+Trophy photos
+  - Every harvest is photographed. The pictures are in the lodge's Trophy Room, and as JPEG files in Saved\Photos.
+  - The picture under the photo shows where your shot went in, what it passed through and how deep it got.
+
 Gear that matters
   - .243 rifle is right for deer and turkey. Elk and bear want the .300 Magnum, .30-06 or 6.5 Creedmoor.
   - .223 AR-15 and .22-250 are predator guns: fast and flat, too light for deer.
@@ -70,7 +87,7 @@ Gear that matters
   - Predator calls: the mouth call works where you stand. The e-caller: left click to set it down, walk off
     50-100 yd crosswind, left click again to play it from the remote (left click beside it picks it up).
   - Camo, quiet boots, shooting sticks, a longer scope and rangefinder binoculars work as soon as you own them.
-  - Suppressor: fits every rifle except the muzzleloader. The shot carries 40% as far and animals past {80}
+  - Suppressor: fits every rifle except the muzzleloader. The shot carries 40% as far and animals past 80 yd
     cannot tell where it came from, so a herd often stays put. Nothing is silent: the bullet still cracks.
   - Calls: select one, left click, then stay still. Scent spray hides your scent for five minutes.
 

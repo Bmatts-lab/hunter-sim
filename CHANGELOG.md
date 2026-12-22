@@ -2,6 +2,21 @@
 
 Versions follow MAJOR.MINOR.PATCH: PATCH = bug fixes, MINOR = new features/content, MAJOR = 1.0 public release / breaking changes (saves).
 
+## 0.18.0 — 2026-12-21
+- **Good shots now always count.** The game followed a bullet or arrow in short steps and stopped at the first step that touched the animal, so when a step happened to end just under the hide, a perfect heart shot was scored as a flesh wound. Bows had it worst: on an elk, about 9 out of 10 perfect heart shots with an arrow were lost, and on a deer 4 out of 10. Slow, heavy bullets and buckshot lost up to half on elk, and rifles a few in a hundred. Every shot now goes along its whole path through the animal, as deep as that load would really drive.
+- **The ground is sharp under your feet.** The detailed ground was stuck in the middle of the map instead of following you, so most of the country was drawn from the coarse, far-away version: blurry, and in places a foot or more too high or too low, with feet, carcasses and even your rifle sunk into it. It now follows you everywhere.
+- **Shooting range at every lodge.** A covered bench beside the lodge clearing, with straw butts at 20, 30 and 40 for bows, paper out to 300, steel plates that ring out to 400, and wind flags. A card shows every hole, your group size and how far off centre it sits. Ammunition is free at the bench, you are steadied on it, and the animals nearby are used to the noise. Press E for fresh targets. It is lit at night.
+- **Trophy photos.** Harvest an animal and your hunter kneels behind it for a picture, with a flash after dark. The photos are kept in Saved/Photos as ordinary JPEGs, and the lodge's Trophy Room shows them. Click one to see it full size.
+- **See where your shot went.** The harvest screen shows the animal from the side, x-ray style, with its organs, where the bullet went in, how far it got and what it passed through. If you hit it more than once, you can step through the shots.
+- **Pop-up ground blind ($780).** Press B in the field to set it up, E to get in. Inside, animals hardly see you, and they hear and smell you less. You shoot out of the windows.
+- **Hang-on tree stand ($640).** Stand against a tall bare trunk and press B to hang it, E to climb about 16 feet up, where your scent blows over their heads. The game tells you why a tree won't do. (Coyote Creek's cottonwoods fork too low, so use the blind there.)
+- Both stay where you leave them, are saved with your hunter on each reserve and show on the map. B beside one packs it up. In a multiplayer hunt your friends see yours and can use it.
+- **Wind moves your shot.** Bullets and arrows drift with the wind: next to nothing at 100 yards, about 3 inches at 300 with the 6.5 Creedmoor in an 11 mph crosswind, and more with light bullets. The range's flags are there to practise on.
+- **Morning mist** lies on the lakes, the rivers and the shore at first light and burns off by mid-morning. Calm, clear mornings are the mistiest.
+- **Carcasses press the grass flat,** so an animal lying in tall grass is easier to see up close.
+- **Big firs taper.** They were as thick for bullets 30 feet up as at the foot.
+- Fixed: the store said T switches a thermal optic on; it is V. The Loadout page named the wrong scope if you own the 5-25x, and left out most of your gear.
+
 ## 0.17.0 — 2026-12-21
 - **See where you shot animals you haven't harvested.** Hit an animal and a pink X marks where it stood, on the map, on the compass and on the Scout, until you harvest it. The Scout has a new SHOTS page that lists them all with an arrow, the distance and how long ago. The mark is where you hit it, not where it ran to: go there and follow the blood. Once you find it, by walking up or by seeing it lying there through the binoculars, the map shows where it lies too. The marks last as long as the hunt does. In a multiplayer hunt you see your own.
 - **Read the blood.** Stand by a wounded animal's trail and press E. The blood tells you what you hit: pink and frothy is a lung, dark with green in it is a gut shot, and so on, and whether to follow now or give it time. Its trail lights up as before.
@@ -23,7 +38,7 @@ Versions follow MAJOR.MINOR.PATCH: PATCH = bug fixes, MINOR = new features/conte
 - **No more shipping other computers' files.** The build was including the terrain add-on's Linux, Mac, Android, iPhone and web versions, plus its built-in editor's brush images, none of which a Windows game can use.
 
 ## 0.15.0 — 2026-12-11
-- **Suppressor ($1,450).** Threads onto every rifle but the muzzleloader. The shot carries about 40% as far, so a herd 300 m off often never knows. Past {80} animals can't tell where the shot came from and as often as not run the wrong way. It also takes 20% off the kick and most of the muzzle flash. The bullet still cracks, so nothing is truly silent.
+- **Suppressor ($1,450).** Threads onto every rifle but the muzzleloader. The shot carries about 40% as far, so a herd 300 m off often never knows. Past 80 yards animals can't tell where the shot came from and as often as not run the wrong way. It also takes 20% off the kick and most of the muzzle flash. The bullet still cracks, so nothing is truly silent.
 - **Hunting quad ($9,600).** A green 4x4 parked at the lodge and at both camps. Press E to get on: W and S drive, A and D steer, Shift brakes, E gets off. It climbs what a real quad climbs, is stopped by trees, rocks and deep water, and leans into its turns. Every animal within about 300 m hears the engine, and the rifle stays slung while you ride. Parked quads show on the map as green dots; leave one where you like and it stays there. (In a multiplayer hunt the quad is your own: your friends see you move, not the machine.)
 - **The quad runs better on a trail.** On the old roads it is quicker and far smoother than crashing through the brush, and the status line says when you are on one.
 - **Broken rock on the steep ground.** Cliffs and steep hillsides were bare dirt. They now carry outcrops and boulders in bands and pockets, which look like real country and give you something to climb behind.

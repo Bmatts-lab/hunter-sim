@@ -27,5 +27,6 @@ Automated tests: `Godot --path project -- autotest [reserve=cascade|granite|nort
 
 ## Credits and licences
 
-Every asset allows commercial use. Models, textures and sounds are listed in `project/CREDITS.md`;
+Every asset allows commercial use except three predator models (red fox, coyote, raccoon), which are
+non-commercial and must be replaced before any sale. Models, textures and sounds are listed in `project/CREDITS.md`;
 engine and add-on licences in `THIRD_PARTY_LICENSES.txt`. Changes per version: `CHANGELOG.md`.
