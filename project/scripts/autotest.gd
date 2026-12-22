@@ -2797,12 +2797,13 @@ func _lessons() -> void:
 	for which in LessonBook.SCENES:
 		for sc in LessonBook.SCENES[which]:
 			var worst := 0.0; var sum := 0.0
-			for k in 12:
+			var times := 60 if sc.at == "house" else 12
+			for k in times:
 				if k % 3 == 0: L._used.clear()
 				var t0 := Time.get_ticks_usec(); var got: Dictionary = L._place(sc); var ms := (Time.get_ticks_usec() - t0) / 1000.0
 				if got.is_empty(): none.append(sc.id)
 				worst = maxf(worst, ms); sum += ms; await _wait(1)
-			slow = maxf(slow, worst); print("   place %s/%s: %.0f ms, at worst %.0f" % [which, sc.id, sum / 12.0, worst])
+			slow = maxf(slow, worst); print("   place %s/%s: %.0f ms, at worst %.0f" % [which, sc.id, sum / times, worst])
 	_check(none.is_empty(), "every scene finds a place every time: %s" % str(none)); _check(slow < 2500.0, "the longest search took %.0f ms" % slow)
 	m._save_world(true); _check(JSON.stringify(Game.profile.get("left", {})) == before, "the lesson leaves the saved reserve alone")
 	m._pause(); await _wait(5); await _shot("98_pause"); _check(hud.leave_btn.visible and not hud.menu_rows[0].visible, "the menu offers a way out")

@@ -174,7 +174,7 @@ func _place(sc: Dictionary) -> Dictionary:
 		for l in w._trees.values():
 			for t in l: if t[0] in [0, 1, 2]: trunks.append(t)
 		if trunks.is_empty(): return {}
-	for n in 30000:
+	for n in (150000 if kind == "house" else 30000):          # there are few places with a clear view of a deer and a cabin
 		var level := 0.05 if n < 8000 else (0.09 if n < 16000 else 0.14)               # gentle ground if there is any
 		var ang := _rng.randf() * TAU; var dir := Vector3(sin(ang), 0, cos(ang)); var side := Vector3(dir.z, 0, -dir.x)
 		var x := _rng.randf_range(-820.0, 820.0); var z := _rng.randf_range(-820.0, 820.0); var trunk := Vector3.INF
