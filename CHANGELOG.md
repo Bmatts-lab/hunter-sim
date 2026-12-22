@@ -15,6 +15,7 @@ Versions follow MAJOR.MINOR.PATCH: PATCH = bug fixes, MINOR = new features/conte
 - **A harness for the tree stand.** Clip in to the lifeline before you climb, and stay clipped until you are back on the ground. Stands you already own have it too.
 - **Walk and watch.** Leave the gun at home and take a camera. Animals let you come closer, and every kind you photograph goes in a Wildlife Journal at the lodge. Switch back to hunting whenever you like.
 - Long messages wrap instead of running off the screen, and the map has a Close button.
+- An animal that answers your call wades across a shallow creek to get to you, instead of giving up at the bank.
 - Fixed: a message on the screen showed through the menu.
 
 ## 0.18.0 — 2026-12-22

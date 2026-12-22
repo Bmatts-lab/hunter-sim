@@ -2433,8 +2433,8 @@ func _keep() -> void:
 			if not taken.dead: taken.die()
 			dead.set_meta("found", true)
 			await _wait(60); p.spawn(taken.global_position + Vector3(1.5, 0, 0.4)); await _wait(5); m._try_harvest(); await _wait(60); m.hud.harvest_panel.visible = false; m._on_harvest_closed(); await _wait(5)
-			var t0 := Time.get_ticks_usec(); m._save_world(); print("saving takes %.1f ms of the game's time" % ((Time.get_ticks_usec() - t0) / 1000.0))
-			var took := (Time.get_ticks_usec() - t0) / 1000.0; var t1 := Time.get_ticks_usec(); an.save_world(); _check(took < 30.0, "saving the world doesn't stall the game (%.0f ms, of which gathering it %.0f)" % [took, (Time.get_ticks_usec() - t1) / 1000.0])
+			var t0 := Time.get_ticks_usec(); m._save_world(); var took := (Time.get_ticks_usec() - t0) / 1000.0          # (before any printing: that is slow)
+			var t1 := Time.get_ticks_usec(); an.save_world(); _check(took < 30.0, "saving the world doesn't stall the game (%.0f ms, of which gathering it %.0f)" % [took, (Time.get_ticks_usec() - t1) / 1000.0])
 			var spots := []
 			for d in an.deer: spots.append([d.sp.key, d.male, d.global_position, d.dead, d.points, snappedf(d.weight_kg, 0.1)])
 			get_tree().root.propagate_notification(NOTIFICATION_WM_CLOSE_REQUEST)          # closing the window saves

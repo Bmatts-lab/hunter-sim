@@ -961,7 +961,7 @@ class Deer extends Node3D:
 		var f := Vector3(sin(h), 0.0, cos(h))
 		var a: Vector3 = p + f * (body_front + look)
 		var ha: float = world.height_at(a.x, a.z)
-		if (ha < world.WATER_LEVEL - 0.2 and state == "graze") or ha < world.WATER_LEVEL - 1.9: return true
+		if (ha < world.WATER_LEVEL - (1.1 if lure != null else 0.2) and state == "graze") or ha < world.WATER_LEVEL - 1.9: return true
 		var steep: float = world.slope_at(a.x, a.z)               # 1 - cos(angle): 0.24 is 40 degrees
 		if steep > 0.55 or (state == "graze" and lure == null and not climb and steep > 0.24 and steep > world.slope_at(p.x, p.z)) or not world.in_bounds(a.x, a.z, 60.0): return true
 		# anything solid in the body's path: probe halfway and at the far end, a little wider than the body

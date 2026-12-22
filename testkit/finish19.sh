@@ -1,46 +1,9 @@
 cd /e/Claude/hunter-godot; K=/e/Claude/hunter-godot/testkit
-python - <<'E'
-import sys; sys.path.insert(0, r'E:\Claude\hunter-godot\testkit')
-from pl import F
-g = F('game.gd')
-g.rep('''	if _writer >= 0: WorkerThreadPool.wait_for_task_completion(_writer); _writer = -1
-	if now: _write_safely(p, JSON.stringify(w))
-	else: _writer = WorkerThreadPool.add_task(func(): _write_safely(p, JSON.stringify(w)))          # turning it into text takes longer than writing it
-''', '''	if now:
-		if _writer >= 0: WorkerThreadPool.wait_for_task_completion(_writer); _writer = -1
-		_queued = []; _write_safely(p, JSON.stringify(w)); return
-	if _writer >= 0 and not WorkerThreadPool.is_task_completed(_writer): _queued = [p, w]; return          # still busy with the last one: this one goes next
-	_write_later(p, w)
-
-var _queued := []
-func _write_later(p: String, w: Dictionary) -> void:
-	if _writer >= 0: WorkerThreadPool.wait_for_task_completion(_writer)
-	_writer = WorkerThreadPool.add_task(func(): _write_safely(p, JSON.stringify(w)))          # turning it into text takes longer than writing it
-''')
-g.rep('''func forget_worlds() -> void:
-''', '''func forget_worlds() -> void:
-	_queued = []
-''')
-g.rep('''func _process(dt: float) -> void:
-''', '''func _process(dt: float) -> void:
-	if _queued.size() and WorkerThreadPool.is_task_completed(_writer):
-		var q := _queued; _queued = []; _write_later(q[0], q[1])
-''')
-g.rep('''	_writer = -1; _photo_job = -1
-''', '''	_writer = -1; _photo_job = -1
-	if _queued.size(): _write_safely(_queued[0], JSON.stringify(_queued[1])); _queued = []
-''')
-g.save()
-s = open(r'E:\Claude\hunter-godot\testkit\build_release.sh', encoding='utf-8').read().split('\n')
-for i, x in enumerate(s):
-    if x.startswith('for t in "'): s[i] = 'for t in "guide reserve=cascade" "bucks reserve=northwoods" "pad reserve=cascade" "lessons reserve=cascade" "peace reserve=granite" "hunt reserve=cascade" "savefile reserve=cascade" "keep reserve=northwoods world_dir=$(cygpath -m $(mktemp -d /e/Claude/hunter-godot/testkit/at/world.XXXX))"; do bash $S/suite.sh "$t" 2>&1 | cut -c1-260 | sed "s/^/EXE /"; done'
-open(r'E:\Claude\hunter-godot\testkit\build_release.sh', 'w', encoding='utf-8', newline='\n').write('\n'.join(s))
-E
-[ $? = 0 ] || { echo "patch failed"; exit 1; }
-git add -A; git commit -qm "Saving never waits for the save before it; loading leaves every animal where it was
+git add -A; git commit -qm "Called animals wade shallow water; the save test times the save, not its own printing
 
 Co-Authored-By: Claude Code <noreply@anthropic.com>"
-bash $K/s3.sh > $K/s3.txt 2>&1
+W() { cygpath -m $(mktemp -d $K/at/world.XXXX); }
+(for r in 1 2 3; do bash $K/suite.sh "predators reserve=prairie"; done; bash $K/suite.sh "keep reserve=granite world_dir=$(W)" "keep reserve=northwoods world_dir=$(W)" "lake reserve=cascade" "herd reserve=northwoods" "hunt reserve=cascade" "gear reserve=cascade"; echo ALLDONE) > $K/s3.txt 2>&1
 BAD=$(grep -E "CHECK FAIL|SCRIPT ERROR|Parse Error|TIMEOUT|exit [1-9]" $K/s3.txt | grep -v "'process_frame' on a base object" | cut -c1-300)
 if [ -n "$BAD" ] || ! grep -q ALLDONE $K/s3.txt; then echo "NOT CLEAN, no build:"; echo "$BAD"
 else
@@ -60,5 +23,4 @@ for i,(t,p) in enumerate(T):
 o.save('E:/Claude/hunter-godot/screenshots/v0.19.0/whats-new.jpg',quality=86); o.resize((966,888)).save('E:/Claude/hunter-godot/testkit/a.jpg'); print('picture ok')
 E
 fi
-# the report waits until the usage window has started over
-while [ $(date -u +%H%M) -lt 1942 ]; do sleep 30; done; echo READY
+echo READY
