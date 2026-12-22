@@ -1314,6 +1314,23 @@ class Deer extends Node3D:
 			out.append(z)
 		return {"t": first, "zones": out}
 
+	## A shot that struck the skin at `at`, followed along its line for `reach` metres: everything it went through,
+	## nearest first, as {zones (what counts), through: [[name, distance in]], reach}. (raycast() only covers one short
+	## step of the shot's flight, which may end under the skin, short of the heart.)
+	func shot_path(at: Vector3, dir: Vector3, reach: float) -> Dictionary:
+		var a := at - dir * 0.02; var b := at + dir * reach
+		var seen := []
+		for z in zones():
+			var t := _seg_capsule(a, b, z.a, z.b, z.r) if z.has("b") else _seg_sphere(a, b, z.a, z.r)
+			if t >= 0.0: seen.append([z, maxf(0.0, a.distance_to(b) * t - 0.02)])
+		seen.sort_custom(func(x, y): return x[1] < y[1])
+		var has_organ := seen.any(func(s): return s[0].type != "muscle")
+		var out := []; var through := []
+		for s in seen:
+			through.append([s[0].name, s[1]])
+			if s[0].type != "muscle" or not has_organ: out.append(s[0])
+		return {"zones": out, "through": through, "reach": reach}
+
 	static func _seg_sphere(a: Vector3, b: Vector3, c: Vector3, r: float) -> float:
 		var d := b - a; var f := a - c
 		var A := d.dot(d); var B := 2.0 * f.dot(d); var C := f.dot(f) - r * r

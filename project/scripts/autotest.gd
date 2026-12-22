@@ -185,6 +185,8 @@ func run() -> void:
 		await _anim(); print("FAILS=%d" % fails); get_tree().quit(); return
 	if args.has("shots"):
 		await _shots(); print("FAILS=", fails); get_tree().quit(); return
+	if args.has("vitals"):
+		await _vitals(); print("FAILS=%d" % fails); get_tree().quit(); return
 	if args.has("country"):
 		await _country(); print("FAILS=%d" % fails); get_tree().quit(); return
 	if args.has("atv"):
@@ -1965,3 +1967,42 @@ func _shots() -> void:
 	_check(Game.weight(100.0) == ("220 lb" if Game.yards() else "100.0 kg"), "weights follow the units: " + Game.weight(100.0))
 	# what this computer offers
 	_check(Game.graphics_modes().has("dx12") == (OS.get_name() == "Windows"), "DirectX is offered on Windows only")
+
+
+## A shot aimed dead centre at the heart must count as a heart shot, whatever it was fired from and however far it
+## flew: every load is sent through a standing animal 60 times, from slightly different distances.
+func _vitals() -> void:
+	var w = m.world
+	var got := []
+	var catch := func(h): got.append(h)
+	m.weapons.hit.disconnect(m._on_hit); m.weapons.hit.connect(catch)
+	for key in ["deer", "mule", "whitetail", "elk", "rm_elk", "coyote"]:
+		var a = null
+		for d in m.animals.deer:
+			if d.sp.key == key and not d.dead: a = d; break
+		if a == null: continue
+		var at: Vector3 = w.find_spawn(m.player.global_position.x + 40.0, m.player.global_position.z, 60.0, true, 6.0)
+		a.global_position = at; a.home = at; a.sense_t = 1e9; a.goal = null; a.speed = 0.0; a.set_far(false)
+		m.player.spawn(at + Vector3(14, 0, 0)); await _wait(20)
+		a.goal = null; a.speed = 0.0; await _wait(5)
+		var heart: Vector3; var lungs: Vector3
+		for z in a.zones():
+			if z.name == "Heart": heart = z.a
+			if z.name == "Lungs": lungs = z.a
+		var side := Vector3(cos(a.heading), 0, -sin(a.heading))
+		for aid in Catalog.AMMO:
+			var am: Dictionary = Catalog.AMMO[aid]
+			var n := {"Heart": 0, "Lungs": 0}; var tries := 60
+			for which in [["Heart", heart], ["Lungs", lungs]]:
+				for i in tries:
+					got.clear()
+					var from: Vector3 = which[1] + side * (3.0 + i * 0.05)
+					m.weapons.projectiles.append({"pos": from, "start": from, "vel": -side * float(am.vel), "v0": am.vel, "drag": am.drag, "life": 3.0,
+						"power": am.power, "pen": am.pen, "cut": am.get("cut", 1.0), "weapon": "rifle243", "arrow": aid in ["arrow", "bolt"]})
+					for k in 40:
+						if m.weapons.projectiles.is_empty(): break
+						m.weapons._update_projectiles(1.0 / 60.0)
+					m.weapons.projectiles.clear()
+					if got.size() and got[0].kind == "animal" and got[0].zones.any(func(z): return z.name == which[0]): n[which[0]] += 1
+			_check(n.Heart == tries and n.Lungs == tries, "%s, %s: heart shots that count as heart %d/%d, lung shots %d/%d" % [key, am.short, n.Heart, tries, n.Lungs, tries])
+	m.weapons.hit.disconnect(catch); m.weapons.hit.connect(m._on_hit)

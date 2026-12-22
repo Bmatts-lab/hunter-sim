@@ -28,6 +28,7 @@ signal changed                   # the item list changed (hotbar needs a refresh
 
 var player: Hunter
 var world
+var wind                         # Wind: bullets and arrows drift on it
 var animals
 var audio
 var items := []
@@ -157,6 +158,10 @@ static func rifle_model(def: Dictionary) -> Node3D:
 # ------------------------------------------------------------ ballistics
 func ammo_of(it: Dictionary) -> Dictionary:
 	return Catalog.AMMO[it.def.ammo[it.ammo_i]]
+
+## How deep a shot goes into this animal, in metres: less once it has slowed down, less in a tougher animal.
+func penetration(p: Dictionary, speed: float, animal) -> float:
+	return float(p.get("pen", 0.6)) * clampf(speed / float(p.v0), 0.3, 1.0) / sqrt(float(animal.sp.tough)) * (1.35 if float(animal.sp.tough) < 0.6 else 1.0)
 
 func muzzle_vel(it: Dictionary) -> float:
 	return it.def.get("vel", ammo_of(it).vel)
@@ -453,7 +458,7 @@ func _fire(it: Dictionary) -> void:
 		if spread > 0.0: d = (d + Vector3(randfn(0.0, spread), randfn(0.0, spread), randfn(0.0, spread))).normalized()
 		var shaft: bool = def.kind in ["bow", "crossbow"]
 		projectiles.append({"pos": origin, "start": origin, "vel": d * v0, "v0": v0, "drag": am.drag, "life": 7.0 if shaft else 3.0,
-			"power": am.power * def.get("power_mul", 1.0), "cut": am.get("cut", 1.0), "weapon": it.id, "arrow": shaft})
+			"power": am.power * def.get("power_mul", 1.0), "pen": am.pen * def.get("power_mul", 1.0), "cut": am.get("cut", 1.0), "weapon": it.id, "arrow": shaft})
 	var quiet := suppressed(def)
 	recoil += def.recoil * (0.5 if player.stance == "prone" else 1.0) * (0.8 if quiet else 1.0)
 	if def.kind == "bow":
@@ -472,6 +477,7 @@ func _fire(it: Dictionary) -> void:
 
 func _update_projectiles(dt: float) -> void:
 	var h := 1.0 / 400.0
+	var gust: Vector3 = wind.dir * wind.speed if wind != null else Vector3.ZERO
 	for i in range(projectiles.size() - 1, -1, -1):
 		var p: Dictionary = projectiles[i]
 		var remaining := dt
@@ -479,10 +485,12 @@ func _update_projectiles(dt: float) -> void:
 		while remaining > 0.0 and not done:
 			var step := minf(h, remaining); remaining -= step
 			var v: Vector3 = p.vel
-			var spd := v.length()
-			v.x -= p.drag * spd * v.x * step
-			v.y -= (G + p.drag * spd * v.y) * step
-			v.z -= p.drag * spd * v.z * step
+			# drag acts against the air, and the air is moving: that is all wind drift is
+			var air: Vector3 = v - gust
+			var push: float = p.drag * air.length() * step
+			v.x -= push * air.x
+			v.y -= G * step + push * air.y
+			v.z -= push * air.z
 			p.vel = v
 			var a: Vector3 = p.pos
 			var b: Vector3 = a + v * step
@@ -505,7 +513,10 @@ func _update_projectiles(dt: float) -> void:
 				var dist := at.distance_to(p.start)
 				var energy: float = clampf(pow(v.length() / p.v0, 2.0) * 1.15, 0.45, 1.2) * p.power
 				if kind == "animal":
-					hit.emit({"kind": kind, "animal": ah.animal, "zones": ah.zones, "point": at, "dist": dist, "energy": energy, "cut": p.cut, "weapon": p.weapon, "arrow": p.arrow})
+					var line := v.normalized()
+					var path: Dictionary = ah.animal.shot_path(at, line, penetration(p, v.length(), ah.animal))
+					var struck: Array = path.zones if path.zones.size() else ah.zones
+					hit.emit({"kind": kind, "animal": ah.animal, "zones": struck, "path": path, "line": line, "point": at, "dist": dist, "energy": energy, "cut": p.cut, "weapon": p.weapon, "arrow": p.arrow})
 				else:
 					hit.emit({"kind": kind, "point": at, "dist": dist, "arrow": p.arrow})
 				if audio: audio.impact(kind, dist, p.arrow)

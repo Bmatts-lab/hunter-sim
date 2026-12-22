@@ -135,7 +135,7 @@ func _build() -> void:
 	animals.called.connect(_on_called)
 	animals.floated.connect(_on_floated)
 	weapons = WeaponSystem.new()
-	weapons.player = player; weapons.world = world; weapons.animals = animals; weapons.audio = sfx
+	weapons.player = player; weapons.world = world; weapons.wind = wind; weapons.animals = animals; weapons.audio = sfx
 	player.camera.add_child(weapons)
 	weapons.fired.connect(func(o, loud, kind):
 		if not net.is_client(): animals.on_gunshot(o, loud, kind == "quiet")
