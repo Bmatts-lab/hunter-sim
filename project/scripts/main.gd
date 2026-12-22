@@ -63,6 +63,7 @@ func _ready() -> void:
 	hud.lodge_closed.connect(func(): if started and hud.lodge_in_world: _resume())
 	hud.rest_until.connect(_rest)
 	hud.fast_travel.connect(_fast_travel)
+	hud.reset_game.connect(_reset)
 	_on_settings()
 	autotest = Game.testing
 	if autotest: _run_autotest()
@@ -98,6 +99,7 @@ func _travel(id: String) -> void:
 		_on_start(); return
 	if net.active:
 		hud.show_toast("You are in a multiplayer hunt. Leave it first (Esc > Multiplayer > Leave) to travel to another reserve.", 6.0); return
+	_save_world(true)
 	Game.settings.reserve = id; Game.save_settings(); Game.save_profile()
 	Reserve.select(id)
 	Game.auto_start = true
@@ -130,10 +132,11 @@ func _build() -> void:
 	animals.net = net
 	animals.puppets = net.is_client()
 	if net.active or _host_after_build: RemoteHunter.warm_up()
-	if not animals.puppets: animals.populate(player.global_position)
+	if not animals.puppets and not animals.load_world(Game.load_world(Reserve.id)): animals.populate(player.global_position)
 	var tr := TrackScript.new(); add_child(tr); tr.setup(world); animals.tracks = tr
+	animals.load_trails()
 	for d in animals.deer:
-		if d.global_position.distance_to(player.global_position) < 450.0: tr.seed_trail(d)
+		if not d.dead and d.hit_pos == null and d.global_position.distance_to(player.global_position) < 450.0: tr.seed_trail(d)
 	animals.snort.connect(func(d): if d.global_position.distance_to(player.global_position) < 260.0: sfx.alarm(d.sp.base, d.global_position))
 	animals.hooves.connect(func(d): if d.global_position.distance_to(player.global_position) < 160.0: sfx.flee_steps(d.sp.base, d.global_position))
 	sfx.lightning.connect(func(k): world.flash = maxf(world.flash, k))
@@ -180,6 +183,7 @@ func _resume() -> void:
 
 func _pause() -> void:
 	playing = false
+	_save_world()
 	Input.mouse_mode = Input.MOUSE_MODE_VISIBLE
 	hud.show_menu(true, true)
 
@@ -225,6 +229,31 @@ func _unhandled_input(e: InputEvent) -> void:
 			for i in 10:
 				if e.is_action_pressed("slot_%d" % (i + 1)):
 					weapons.select(i); hud.set_hotbar(weapons.items, weapons.index)
+
+# ------------------------------------------------------------------ the world between hunts
+const SAVE_EVERY := 90.0
+var _save_t := SAVE_EVERY
+var _told_empty := false
+
+## Keeps this reserve's animals as they are now. A joined player's animals are the host's: the host keeps them.
+func _save_world(now := false) -> void:
+	if not started or animals == null or animals.puppets or net.is_client(): return
+	_save_t = SAVE_EVERY
+	if not Game.profile.has("left"): Game.profile.left = {}
+	Game.profile.left[Reserve.id] = [animals.alive(), animals.first_count]
+	Game.save_world(Reserve.id, animals.save_world(), now)
+
+func _notification(what: int) -> void:
+	if what == NOTIFICATION_WM_CLOSE_REQUEST and started: _save_world(true); Game.save_profile()
+
+## Reset game, from the main menu: "animals" or "all" (see Game.reset). The scene starts over, back at the menu.
+func _reset(what: String) -> void:
+	if net.active:
+		hud.show_toast("Leave the multiplayer hunt first (Multiplayer > Leave).", 5.0); return
+	started = false; playing = false
+	Game.reset(what)
+	Input.mouse_mode = Input.MOUSE_MODE_VISIBLE
+	get_tree().reload_current_scene()
 
 func _toggle_device() -> void:
 	var open := hud.toggle_device()
@@ -285,6 +314,8 @@ func _process(dt: float) -> void:
 		_t = _p("sound+water", _t)
 		world.water_mat.set_shader_parameter("wind", clampf(wind.speed / 8.0, 0.1, 1.0))
 		msg_cool -= dt
+		_save_t -= dt
+		if _save_t <= 0.0: _save_world()
 	net.tick(dt)
 	_update_effects(dt)
 	var prompt := ""
@@ -330,7 +361,7 @@ func _process(dt: float) -> void:
 		"cash": Game.profile.cash, "prompt": prompt, "waypoint": waypoint, "bino_range": bino_range, "bino_id": bino_id, "lodge": start_pos,
 		"tracks": animals.tracks, "heard": heard, "clock": animals.tracks.clock, "aim_px": aim_px, "pins": weapons.pins(), "holds": weapons.holds(), "zero": weapons.current.def.get("zero", 0) if weapons.current.kind == "weapon" else 0, "fov": cam.fov,
 		"status": "\n".join(status), "points": _map_points(), "weather": world.weather_text(), "friends": _friends(), "shots": shots, "card": world.structures.range_.card if weapons.at_bench else null,
-		"temp_c": world.weather.temperature(world.time_of_day)}
+		"temp_c": world.weather.temperature(world.time_of_day), "left": [] if animals.puppets else [animals.alive(), animals.first_count]}
 	shots_t -= dt
 	if shots_t < 0.0:
 		shots_t = 0.25; shots = _open_shots()
@@ -710,7 +741,7 @@ func _try_harvest() -> void:
 	for w in a.wounds: if not organs.has(w): organs.append(w)
 	var vital := organs.any(func(o): return o in ["Heart", "Lungs", "Brain", "Spine", "Neck"])
 	var clean: bool = vital and a.shots_taken <= 1
-	var pay: float = a.sp.base_pay * 0.75 + a.trophy_score * 3.0       # v0.10: about half the old payout
+	var pay: float = Catalog.pay(a.sp, a.trophy_score)
 	var notes := []
 	var wid: String = a.get_meta("weapon", "rifle243")
 	var wdef: Dictionary = Catalog.WEAPONS.get(wid, Catalog.WEAPONS["rifle243"])
@@ -753,12 +784,15 @@ func _on_harvest_closed() -> void:
 	Game.profile.harvests.append({"species": a.sp.name, "sex": a.sex_name, "weight": a.weight_kg, "score": a.trophy_score,
 		"distance": maxf(a.first_hit_dist, 0.0), "pay": pay, "organs": organs, "date": Time.get_unix_time_from_system(),
 		"x": a.global_position.x, "z": a.global_position.z, "reserve": Reserve.id, "weapon": a.get_meta("weapon", "rifle243"), "photo": a.get_meta("photo", "")})
-	Game.save_profile()
 	if net.active: net.send_harvested(a.nid)
 	if is_instance_valid(a) and animals.deer.has(a): animals.remove(a)
+	_save_world(); Game.save_profile()
 	harvesting = null
 	sfx.cash()
 	hud.show_toast("Harvest recorded · +$%d" % pay)
+	if not _told_empty and not net.is_client() and animals.alive() <= animals.first_count * 0.2:
+		_told_empty = true
+		hud.show_toast("Harvest recorded · +$%d\nThere is little game left here. Reset game, on the main menu, brings the animals back." % pay, 8.0)
 	_resume()
 
 # ------------------------------------------------------------------ multiplayer
@@ -812,6 +846,7 @@ func on_host_left() -> void:
 func leave_multiplayer() -> void:
 	if not net.active: return
 	var was_client := net.is_client()
+	_save_world()
 	net.leave()
 	if was_client:      # the animals were the host's: start over on our own
 		Input.mouse_mode = Input.MOUSE_MODE_VISIBLE

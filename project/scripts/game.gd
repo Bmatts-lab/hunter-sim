@@ -13,7 +13,7 @@ const WELCOME_GRANT := 1000
 
 var settings := {"quality": "medium", "sensitivity": 1.0, "volume": 0.8, "fov": 70.0, "day_minutes": 48.0, "start_hour": 5.67,
 	"reserve": "cascade", "head_tracking": false, "ht_port": 4242, "ht_inv_yaw": false, "ht_inv_pitch": false, "vsync": "smooth",
-	"player_name": "", "mp_address": "", "yards": true, "precip": true, "fps_limit": "screen", "render_scale": "auto"}
+	"player_name": "", "mp_address": "", "yards": true, "precip": true, "fps_limit": "screen", "render_scale": "auto", "wildlife": "normal"}
 var profile := {"cash": 0, "harvests": []}
 var testing := false            # automated test run: uses a throw-away profile and never saves
 var auto_start := false         # set before reloading the scene to travel straight into another reserve
@@ -24,6 +24,7 @@ func _ready() -> void:
 	_bind_inputs()
 	_pick_data_dir()
 	settings.merge(_load(SETTINGS_PATH), true)
+	if not WILDLIFE.has(str(settings.wildlife)): settings.wildlife = "normal"
 	if testing:
 		profile = {"cash": 50000, "harvests": [], "owned": ["rifle243", "binoculars", "scout"], "ammo": {"a243": 24}, "uses": {}, "loadout": ["rifle243", ""], "v": 3}
 		if OS.get_cmdline_user_args().has("old_save"):        # test the 0.10 cash adjustment on a pre-0.10 save
@@ -320,6 +321,53 @@ func _write_safely(path: String, text: String) -> void:
 		DirAccess.rename_absolute(gp, gp + ".bak")
 	if DirAccess.rename_absolute(ProjectSettings.globalize_path(tmp), gp) != OK:
 		DirAccess.copy_absolute(ProjectSettings.globalize_path(tmp), gp)
+
+# ------------------------------------------------------------ the world between hunts
+## Each reserve's animals are kept in their own file next to the hunter's save, so they are where they were left the
+## next time (and after an update). Only Reset game brings animals back.
+const WILDLIFE := {"few": ["Few", 0.6], "normal": ["Normal", 1.0], "many": ["Many", 1.8]}
+var _writer := -1
+
+func world_path(id: String) -> String:
+	if not testing: return data_dir.path_join("world_%s.json" % id)
+	for a in OS.get_cmdline_user_args(): if a.begins_with("world_dir="): return a.substr(10).path_join("world_%s.json" % id)
+	return ""                                    # tests start from a fresh reserve unless they ask for this
+
+func load_world(id: String) -> Dictionary:
+	var p := world_path(id)
+	return _load(p) if p != "" else {}
+
+## The writing is done on another thread (a thumb drive can take its time); `now` waits for it, for when the game is closing.
+func save_world(id: String, w: Dictionary, now := false) -> void:
+	var p := world_path(id)
+	if p == "": return
+	var text := JSON.stringify(w)
+	if _writer >= 0: WorkerThreadPool.wait_for_task_completion(_writer); _writer = -1
+	if now: _write_safely(p, text)
+	else: _writer = WorkerThreadPool.add_task(_write_safely.bind(p, text))
+
+func forget_worlds() -> void:
+	if _writer >= 0: WorkerThreadPool.wait_for_task_completion(_writer); _writer = -1
+	for id in Reserve.ORDER:
+		var p := world_path(id)
+		if p == "": continue
+		for ext in ["", ".bak", ".tmp"]:
+			if FileAccess.file_exists(p + ext): DirAccess.remove_absolute(ProjectSettings.globalize_path(p + ext))
+	profile.erase("left")
+
+## Reset game. "animals": every reserve is filled again. "all": the hunter starts over as well - money, gear, ammunition
+## and the harvest log - with a copy of the old hunter kept beside the save. Settings and photos stay either way.
+func reset(what: String) -> void:
+	forget_worlds()
+	if what == "all":
+		if not testing and FileAccess.file_exists(PROFILE_PATH):
+			save_profile()
+			DirAccess.copy_absolute(ProjectSettings.globalize_path(PROFILE_PATH), ProjectSettings.globalize_path(data_dir.path_join("profile before reset.json")))
+		profile = {"cash": 0, "harvests": []}
+		_migrate()
+		profile.notice = "You start over: a .243 rifle, 24 rounds and $%s. Every reserve is full of game again. (Your old hunter is kept as \"profile before reset.json\" next to the save.)" % HUD._money(profile.cash)
+	else: profile.notice = "The animals are back: every reserve is full of game again. Your money, gear and trophies are as they were."
+	save_profile()
 
 # ------------------------------------------------------------ trophy photos
 ## Pictures live next to the save ("Photos"), as ordinary JPEGs the hunter can copy or send.

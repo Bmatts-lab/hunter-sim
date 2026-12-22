@@ -169,6 +169,8 @@ func run() -> void:
 		await _wait_until(func(): return m.hud.updater.state != "checking", 15.0)
 		print("updater: %s, %s, %s" % [m.hud.updater.state, m.hud.updater.asset_name, m.hud.updater.message])
 	await _shot("00_menu")
+	var quit_b: Button = m.hud.menu_main.find_children("*", "Button", true, false)[-1]
+	_check(quit_b.text == "Quit" and get_viewport().get_visible_rect().encloses(quit_b.get_global_rect()), "the main menu fits the window: Quit is on screen")
 	m.hud.menu_main.visible = false; m.hud.menu_settings.visible = true
 	await _wait(6); await _shot("00b_settings")
 	var bk: Button = m.hud.menu_settings.get_child(-1)
@@ -185,6 +187,10 @@ func run() -> void:
 		await _anim(); print("FAILS=%d" % fails); get_tree().quit(); return
 	if args.has("shots"):
 		await _shots(); print("FAILS=", fails); get_tree().quit(); return
+	if args.has("herd"):
+		await _herd(); print("FAILS=%d" % fails); get_tree().quit(); return
+	if args.has("keep"):
+		await _keep(); return
 	if args.has("hitch"):
 		await _hitch(); print("FAILS=%d" % fails); get_tree().quit(); return
 	if args.has("mist"):
@@ -689,6 +695,7 @@ func _mp_host() -> void:
 	m.request_host()
 	var ok := await _wait_until(func(): return m.started and m.net.active, 240.0)
 	_check(ok and m.net.is_host, "host: world built and hosting on port %d" % Net.PORT)
+	print("host: %d animals, %d alive, of %d at first" % [m.animals.deer.size(), m.animals.alive(), m.animals.first_count])
 	m.world.time_of_day = 9.0
 	for a in m.animals.deer: a.sense_t = 1e9        # calm animals so the guest's test shot is not spoiled by scent
 	ok = await _wait_until(func(): return m.net.remote_hunters().size() > 0, 300.0)
@@ -746,6 +753,11 @@ func _mp_host() -> void:
 	for a in m.animals.deer:
 		if a.dead and a.shooter != 0 and a.shooter != 1: harvested = false
 	_check(harvested, "host: the guest's harvested carcass was removed")
+	if Game.world_path(Reserve.id) != "":          # leave something lying for the next run, then close the window
+		var d0 = m.animals.deer.filter(func(d): return not d.dead and d.sp.base == "deer")[0]
+		d0.global_position = m.world.find_spawn(m.start_pos.x + 60.0, m.start_pos.z, 40.0, true, 3.0); d0.shooter = 77; d0.wounds.append("Lungs"); d0.die(true)
+		get_tree().root.propagate_notification(NOTIFICATION_WM_CLOSE_REQUEST)
+		print("host: saved %d animals, %d alive" % [m.animals.deer.size(), m.animals.alive()])
 
 func _mp_client() -> void:
 	Game.settings.player_name = "Guesty"
@@ -761,6 +773,7 @@ func _mp_client() -> void:
 	var ok := await _wait_until(func(): return m.joined, 240.0)
 	_check(ok, "guest: joined, world built, animals arrived (%d)" % (m.animals.deer.size() if m.animals else 0))
 	if not ok: return
+	print("guest: %d lying dead already, free to take: %s" % [m.animals.deer.filter(func(d): return d.dead).size(), str(m.animals.deer.filter(func(d): return d.dead).map(func(d): return d.shooter == 0))])
 	_check(m.animals.puppets and m.animals.deer.size() > 50, "guest: animals are the host's puppets (%d)" % m.animals.deer.size())
 	_check(m.day_minutes_override > 0.0, "guest: time and weather follow the host")
 	await _wait(60)
@@ -2374,3 +2387,104 @@ func _burnt(img: Image) -> float:
 	var i: Image = img.duplicate(); i.resize(320, 200, Image.INTERPOLATE_NEAREST); var n := 0
 	for y in 200: for x in 320: if i.get_pixel(x, y).get_luminance() > 0.935: n += 1
 	return n / 64000.0
+
+## The world is kept between hunts. Three starts in one run (the scene is loaded again each time, as a new game would):
+## 1 hunt a little and leave, 2 find everything as it was left, then reset the animals, 3 a full reserve again, then start over.
+## Needs world_dir=<folder>.
+func _keep() -> void:
+	var w = m.world; var p: Hunter = m.player; var an: AnimalManager = m.animals
+	var phase := int(Game.get_meta("keep_phase", 1)); var was: Dictionary = Game.get_meta("keep_was", {}); fails = int(Game.get_meta("keep_fails", 0))
+	print("---- start %d" % phase)
+	match phase:
+		1:
+			var counts := {}
+			for d in an.deer: counts[d.sp.key] = counts.get(d.sp.key, 0) + 1
+			print("a full reserve: %d animals %s" % [an.deer.size(), str(counts)])
+			_check(an.first_count == an.deer.size() and an.deer.size() > 40, "a new reserve is full")
+			for d in an.deer: d.sense_t = 1e9
+			var big := an.deer.filter(func(d): return not d.sp.base in AnimalManager.SMALL and d.global_position.y > 3.0 and w.density_at(d.global_position.x, d.global_position.z) < 0.4)
+			if big.is_empty(): big = an.deer.filter(func(d): return d.global_position.y > 3.0)
+			# one gut-shot and gone, one dead and found, one harvested
+			var hurt = big[0]; var dead = big.filter(func(d): return d.group != hurt.group)[0]; var taken = big.filter(func(d): return d.group != hurt.group and d.group != dead.group)[0]
+			for q in [[hurt, "Stomach", 0.02], [dead, "Lungs", 0.06], [taken, "Heart", 0.11]]:
+				p.spawn(q[0].global_position + Vector3(50, 0, 0)); await _wait(5)
+				m._on_hit({"kind": "animal", "animal": q[0], "weapon": "rifle243", "dist": 50.0, "energy": 1.0, "cut": 1.0, "point": q[0].global_position + Vector3(0, 0.8, 0), "zones": [{"name": q[1], "type": "organ", "bleed": q[2]}]})
+				await _wait(200)
+			if not dead.dead: dead.die()
+			if not taken.dead: taken.die()
+			dead.set_meta("found", true)
+			await _wait(60); p.spawn(taken.global_position + Vector3(1.5, 0, 0.4)); await _wait(5); m._try_harvest(); await _wait(60); m.hud.harvest_panel.visible = false; m._on_harvest_closed(); await _wait(5)
+			var t0 := Time.get_ticks_usec(); m._save_world(); print("saving takes %.1f ms of the game's time" % ((Time.get_ticks_usec() - t0) / 1000.0))
+			_check(Time.get_ticks_usec() - t0 < 30000, "saving the world doesn't stall the game")
+			var spots := []
+			for d in an.deer: spots.append([d.sp.key, d.male, d.global_position, d.dead, d.points, snappedf(d.weight_kg, 0.1)])
+			get_tree().root.propagate_notification(NOTIFICATION_WM_CLOSE_REQUEST)          # closing the window saves
+			Game.set_meta("keep_was", {"spots": spots, "alive": an.alive(), "first": an.first_count, "hit": hurt.hit_pos, "blood": hurt.blood, "dead": dead.global_position, "shots": m._open_shots().size(), "cash": Game.profile.cash, "clock": an.tracks.clock,
+				"prints": range(an.tracks.count).filter(func(i): return an.tracks.flags[i] & 4).size()})
+			var f := FileAccess.open(Game.world_path(Reserve.id), FileAccess.READ); print("the saved world is %d KB" % (f.get_length() / 1024))
+		2:
+			_check(an.deer.size() == was.spots.size() and an.alive() == was.alive, "the same animals are here: %d, %d of them alive (was %d, %d)" % [an.deer.size(), an.alive(), was.spots.size(), was.alive])
+			var off := 0.0; var wrong := 0
+			for i in mini(an.deer.size(), was.spots.size()):
+				var d = an.deer[i]; var s: Array = was.spots[i]
+				if d.sp.key != s[0] or d.male != s[1] or d.dead != s[3] or d.points != s[4] or absf(d.weight_kg - s[5]) > 0.2: wrong += 1
+				if not d.state == "wounded": off = maxf(off, d.global_position.distance_to(s[2]))
+			_check(wrong == 0, "each with its own size, sex and antlers (%d wrong)" % wrong)
+			_check(off < 6.0, "each where it was left (furthest off %.1f m)" % off)
+			var open: Array = m._open_shots()
+			_check(open.size() == was.shots and open.size() == 2, "the shot marks are still on the map (%d)" % open.size())
+			var carc = an.deer.filter(func(d): return d.dead)
+			_check(carc.size() == 1 and carc[0].global_position.distance_to(was.dead) < 1.0 and carc[0].doing() == "Dead", "the one you hadn't harvested still lies where it fell")
+			var hurt = an.deer.filter(func(d): return not d.dead and d.hit_pos != null)
+			_check(hurt.size() == 1 and hurt[0].state == "wounded" and absf(hurt[0].blood - was.blood) < 0.1, "the wounded one is still wounded (blood %.2f, was %.2f)" % [hurt[0].blood if hurt.size() else -1.0, was.blood])
+			var pr := range(an.tracks.count).filter(func(i): return an.tracks.flags[i] & 4).size()
+			_check(pr >= mini(was.prints, 5), "its blood trail is still there (%d prints, was %d)" % [pr, was.prints])
+			if carc.size():
+				p.spawn(carc[0].global_position + Vector3(1.6, 0, 0.5)); _look(carc[0].global_position + Vector3(0, 0.2, 0)); await _wait(30); await _shot("92_carcass_next_day")
+				m._try_harvest(); await _wait(40); _check(m.hud.harvest_panel.visible, "and can be harvested"); await _shot("92_harvest_next_day"); m.hud.harvest_panel.visible = false; m._on_harvest_closed(); await _wait(5)
+			var n0 := an.alive(); await _wait_secs(35.0)
+			_check(an.alive() <= n0, "no new animals turn up by themselves (%d, then %d)" % [n0, an.alive()])
+			_select("scout"); m.weapons.device.page = 4; p.pitch = -0.2; Input.action_press("aim"); await _wait(40); await _shot("92_scout_left"); Input.action_release("aim")
+			# out to the menu: it says how many are left, and Reset asks twice
+			m._pause(); await _wait(5); await _shot("92_menu")
+			_check(m.hud.sub_lbl.text.contains("animals left"), "the menu says how many are left: " + m.hud.sub_lbl.text)
+			m.hud.menu_main.visible = false; m.hud.menu_reset.visible = true; m.hud._reset_ask.call(); await _wait(5); await _shot("92_reset")
+			var bs: Array = m.hud.menu_reset.get_children().filter(func(c): return c is Button)
+			Game.set_meta("keep_cash", Game.profile.cash); Game.set_meta("keep_h", Game.profile.harvests.size())
+			bs[0].pressed.emit(); await _wait(5); await _shot("92_reset_sure")
+			_check(m.started and bs[0].text.begins_with("Click again"), "one click only asks: " + bs[0].text)
+			Game.set_meta("keep_phase", 3); Game.set_meta("keep_fails", fails)
+			bs[0].pressed.emit(); return
+		3:
+			_check(an.deer.size() == an.first_count and an.alive() > int(was.alive) and m._open_shots().is_empty(), "after the reset the reserve is full again (%d animals)" % an.deer.size())
+			_check(Game.profile.cash == Game.get_meta("keep_cash") and Game.profile.harvests.size() == Game.get_meta("keep_h"), "money and trophies are kept ($%d, %d harvests)" % [Game.profile.cash, Game.profile.harvests.size()])
+			_check(str(Game.profile.get("notice", "")).contains("animals are back"), "and the menu says so")
+			Game.profile.owned.append("atv"); m._pause(); Game.set_meta("keep_phase", 4); Game.set_meta("keep_fails", fails)
+			m._reset("all"); return
+		4:
+			_check(int(Game.profile.cash) == Game.WELCOME_GRANT and Game.profile.owned.size() == 3 and Game.profile.harvests.is_empty() and not Game.owns("atv"), "starting over leaves one rifle and $%d" % Game.profile.cash)
+			_check(an.deer.size() == an.first_count, "with a full reserve")
+			print("FAILS=%d" % fails); get_tree().quit(); return
+	Game.set_meta("keep_phase", phase + 1); Game.set_meta("keep_fails", fails)
+	get_tree().reload_current_scene()
+
+## A herd that sees one of its own drop doesn't go on grazing, and one that has been shot at is harder to come up on.
+func _herd() -> void:
+	var w = m.world; var an: AnimalManager = m.animals
+	for d in an.deer: d.sense_t = 1e9
+	var g = null
+	for d in an.deer:
+		var mates = d.group.members.filter(func(o): return o != d and not o.dead and o.global_position.distance_to(d.global_position) < 60.0)
+		if mates.size() >= 2 and not d.sp.base in AnimalManager.SMALL: g = [d, mates]; break
+	_check(g != null, "found a herd"); if g == null: return
+	m.player.spawn(g[0].global_position + Vector3(230, 0, 0)); await _wait(10)
+	for o in g[1]: o.set_state("graze", 60.0); o.awareness = 0.0
+	g[0].apply_hit([{"name": "Spine", "type": "spine", "bleed": 0.2}], 1.0, m.player.global_position)
+	_check(g[0].dead, "one drops on the spot"); await _wait(20)
+	_check(g[1].all(func(o): return o.state != "graze"), "its herd mates look up (%s)" % str(g[1].map(func(o): return o.state)))
+	await _wait_secs(9.0)
+	_check(g[1].all(func(o): return o.global_position.distance_to(g[0].global_position) > 25.0 or o.state == "flee"), "and are gone within seconds (%s)" % str(g[1].map(func(o): return "%s %.0f m" % [o.state, o.global_position.distance_to(g[0].global_position)])))
+	var grp: Dictionary = g[0].group; var w0 := AnimalManager.wary(grp)
+	for i in 5: an.on_gunshot(g[1][0].global_position + Vector3(60, 0, 0), 650.0)
+	_check(w0 == 0.0 and absf(AnimalManager.wary(grp) - 0.6) < 0.02, "a herd that is shot at grows wary, up to a limit (%.2f, then %.2f)" % [w0, AnimalManager.wary(grp)])
+	grp.wary_at = Time.get_ticks_msec() - 3600000; _check(AnimalManager.wary(grp) == 0.0, "and calms down again within an hour")

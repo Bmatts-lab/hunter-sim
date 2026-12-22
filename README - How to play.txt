@@ -1,4 +1,4 @@
-HUNTER SIM v0.18.0 - early access
+HUNTER SIM v0.19.0 - early access
 ================================
 (Version shown bottom-right of the main menu. Changes per version: CHANGELOG.md)
 
@@ -60,6 +60,14 @@ Lodge, camps and towers
   - The Outfitter is also on the main menu. You earn money for every harvest.
   - Two outpost camps per reserve (triangles on the map) offer the same services; you can fast travel between them.
   - Hunting towers (squares on the map): press E at the ladder. Animals see and smell you less up there.
+
+The animals, and Reset game
+  - Animals stay where they were from one hunt to the next. The ones you kill stay dead, and no new ones turn up.
+  - A carcass or wounded animal you left behind is still there next time, with its blood trail and its mark on the map.
+  - The main menu and the Scout (HUNTER page) say how many are left on each reserve.
+  - Main menu > Reset game: "Bring the animals back" fills every reserve again and keeps your money, gear and trophies.
+    "Start over completely" also takes you back to one rifle and $1,000. You can pick few, normal or many animals.
+  - A herd that sees one of its own drop runs a few seconds later, and stays on edge for a while after being shot at.
 
 The shooting range (beside every lodge; a black and white target on the map)
   - Stand at the covered bench and shoot. Ammunition is free there, the bench steadies you, and it doesn't scare the game.
@@ -150,7 +158,7 @@ Updates
   (If the game folder is somewhere Windows won't let it write, e.g. Program Files, it tells you; move the folder
   to Desktop or Documents instead.) Every version is also on the Releases page of the game's GitHub.
 
-Your hunter (money, gear, harvests) and settings are saved in the "Saved" folder inside the game folder,
+Your hunter (money, gear, harvests), the animals and your settings are saved in the "Saved" folder inside the game folder,
 so a copy on a thumb drive keeps your progress on every PC. Updates never touch that folder. To move to a
 new copy of the game, copy the Saved folder into it. (If the game folder can't be written, for example in
 Program Files, saves go to %APPDATA%\Godot\app_userdata\Hunter Sim\ on that PC instead; the main menu says

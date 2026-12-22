@@ -89,7 +89,6 @@ var world
 var deer: Array = []
 var rng := RandomNumberGenerator.new()
 var player_pos := Vector3.ZERO
-var respawn_t := 30.0
 var tracks = null              # TrackSystem
 var gaits := {}                # base -> {baked gait clip: [m/s at size 1, ground speed at size 1 it starts at]}
 var native_speed := {}         # species -> {animation -> m/s at speed_scale 1}
@@ -105,7 +104,10 @@ var by_id := {}                # network id -> Deer
 func setup(w) -> void:
 	world = w
 	rng.randomize()
-	targets = Reserve.cfg.species
+	# how much game a fresh reserve holds: chosen with Reset game. Nothing comes back until the hunter asks for it.
+	var k: float = Game.WILDLIFE[Game.settings.wildlife][1]
+	targets = {}
+	for key in Reserve.cfg.species: targets[key] = maxi(1, roundi(Reserve.cfg.species[key] * k))
 	await _prepare_assets()
 	blood_tex = _make_blood_texture()
 
@@ -278,6 +280,7 @@ func populate(avoid: Vector3, _groups := 0) -> void:
 		var tries := 0
 		while count_alive(key) < targets[key] and tries < 400:
 			tries += 1; _place(key, avoid, 200.0)
+	first_count = deer.size()
 
 ## One alarm sound per herd, not one per animal.
 func alarm_sound(src) -> void:
@@ -301,7 +304,21 @@ func herd_alert(src, at: Vector3) -> void:
 			a.set_state("alert", 3.0 + rng.randf() * 5.0)
 
 func on_gunshot(origin: Vector3, loud := 650.0, muffled := false) -> void:
-	for a in deer: a.hear_shot(origin, loud, muffled)
+	var told := []
+	for a in deer:
+		a.hear_shot(origin, loud, muffled)
+		if not a.dead and not told.has(a.group) and a.global_position.distance_to(origin) < loud:
+			told.append(a.group); a.group.wary = minf(0.6, wary(a.group) + 0.2); a.group.wary_at = Time.get_ticks_msec()
+
+## How much sharper a herd's senses are for having been shot at lately: 0 to 0.6, wearing off over an hour.
+static func wary(group: Dictionary) -> float:
+	return maxf(0.0, float(group.get("wary", 0.0)) - (Time.get_ticks_msec() - int(group.get("wary_at", 0))) / 3600000.0 * 0.6)
+
+## One of them drops where it stands: the others near it freeze, stare, and a few seconds later they are gone.
+func herd_shock(src) -> void:
+	for a in src.group.members:
+		if a != src and not a.dead and a.state in ["graze", "alert"] and a.global_position.distance_to(src.global_position) < 70.0:
+			a.threat = src.global_position; a.set_state("alert", 9.0); a.shock_t = 1.5 + rng.randf() * 4.5
 
 ## What an undisturbed herd wants at this hour.
 static func need_at(hr: float) -> String:
@@ -409,12 +426,87 @@ func update(dt: float, player: Hunter, wind, others := []) -> void:
 	prof.sense = prof.get("sense", 0) + t_sense; prof.tick = prof.get("tick", 0) + t_tick; prof.frames = prof.get("frames", 0) + 1
 	for d in deer:
 		if d.floating: d.drift(dt)
-	respawn_t -= dt
-	if respawn_t < 0.0:
-		respawn_t = 30.0
-		for key in targets:
-			if count_alive(key) < targets[key] * 0.85: _place(key, player_pos, 500.0)
 
+# ------------------------------------------------------------ the saved world
+## Every animal as it stands, lies wounded or lies dead, for the save file. Blood trails of animals that are hit and not
+## harvested go with it, so a hunt can be taken up again where it was left.
+func save_world() -> Dictionary:
+	var list := []; var herds := []; var who := {}
+	for d in deer:
+		if d.is_queued_for_deletion(): continue
+		var g := herds.find(d.group)
+		if g < 0: g = herds.size(); herds.append(d.group)
+		var e := {"k": d.sp.key, "m": d.male, "w": snappedf(d.weight_kg, 0.01), "ps": d.antler_per_side, "av": d.antler_variant, "g": g, "l": d.group.leader == d,
+			"p": _v(d.global_position), "h": snappedf(wrapf(d.heading, -PI, PI), 0.01), "hm": _v(d.home)}
+		if d.dead or d.hit_pos != null or d.state == "wounded" or d.bleed_rate > 0.0:
+			who[d.get_instance_id()] = list.size()
+			e.hurt = {"dead": d.dead, "blood": d.blood, "rate": d.bleed_rate, "legs": d.leg_hits, "wounds": Array(d.wounds), "zones": Array(d.hit_zones), "bedded": d.bedded, "mine": d.shooter <= 1,
+				"hit": _v(d.hit_pos), "at": d.hit_clock, "dist": d.first_hit_dist, "shots": d.shots_taken, "fell": _v(d.death_pos), "found": d.has_meta("found"), "gun": d.get_meta("weapon", ""), "cold": d.get_meta("died_clock", -1.0)}
+		list.append(e)
+	var prints := []; var drops := []
+	if tracks != null:
+		for i in tracks.count:
+			if tracks.flags[i] & 4 and who.has(tracks.owner_id[i]):
+				prints.append([who[tracks.owner_id[i]]] + _v(tracks.pos[i]) + [snappedf(tracks.head[i], 0.01), snappedf(tracks.stamp[i], 0.001), snappedf(tracks.spd[i], 0.1)])
+	if not who.is_empty():
+		for b in blood_pool: drops.append(_v(b.global_position) + [snappedf(b.size.x, 0.01), snappedf(b.size.z, 0.01), snappedf(b.rotation.y, 0.1)])
+	return {"v": 1, "clock": tracks.clock if tracks != null else 0.0, "first": first_count, "herds": herds.map(func(g): return snappedf(wary(g), 0.01)), "animals": list, "prints": prints.slice(-1500), "blood": drops}
+
+static func _v(p) -> Array: return [] if p == null else [snappedf(p.x, 0.01), snappedf(p.y, 0.01), snappedf(p.z, 0.01)]
+static func _from(a) -> Variant: return Vector3(a[0], a[1], a[2]) if a is Array and a.size() == 3 else null
+
+var first_count := 0             # how many animals this reserve held when it was last filled
+var _trails := {}                # prints and blood waiting for the track system (it is made after the animals)
+
+## Puts a saved world back. False when there is none to put back (then the reserve is filled afresh).
+func load_world(s: Dictionary) -> bool:
+	if int(s.get("v", 0)) != 1 or not s.get("animals") is Array: return false
+	var herds := []
+	for w in s.get("herds", []): herds.append({"leader": null, "members": [], "alarm_at": -100.0, "need": "feed", "wary": float(w), "wary_at": Time.get_ticks_msec()})
+	for e in s.animals:
+		if not SPECIES.has(e.get("k", "")) or int(e.g) >= herds.size(): continue
+		var d := Deer.new(); var g: Dictionary = herds[int(e.g)]; var p: Vector3 = _from(e.p); var h: Dictionary = e.get("hurt", {})
+		d.mgr = self; d.world = world; d.group = g; d.sp = SPECIES[e.k]; add_child(d)
+		p.y = world.ground_y(p.x, p.z)
+		d.init(bool(e.m), p, float(e.h), {"w": e.w, "ps": e.ps, "av": e.av})
+		var home = _from(e.hm); if home != null: d.home = home
+		g.members.append(d)
+		if bool(e.l) or g.leader == null: g.leader = d
+		d.nid = next_id; next_id += 1; by_id[d.nid] = d; deer.append(d)
+		if not h.is_empty():
+			d.blood = float(h.blood); d.bleed_rate = float(h.rate); d.leg_hits = int(h.legs); d.wounds.assign(h.wounds); d.hit_zones.assign(h.zones)
+			d.hit_pos = _from(h.hit); d.hit_clock = float(h.at); d.first_hit_dist = float(h.dist); d.shots_taken = int(h.shots)
+			d.shooter = 1 if bool(h.mine) else 0             # a friend's kill from another day: whoever finds it may take it
+			if str(h.gun) != "": d.set_meta("weapon", str(h.gun))
+			if float(h.cold) >= 0.0: d.set_meta("died_clock", float(h.cold))
+			if bool(h.found): d.set_meta("found", true)
+		if bool(h.get("dead", false)):
+			d.die(true); d.ap.advance(6.0); d.death_pos = _from(h.fell)
+			continue
+		# other graphics quality grows other trees: don't leave it standing inside one
+		if d.body_blocked(p, d.heading, p.y, p.y): d.global_position = world.find_spawn(p.x, p.z, 25.0, false, SPAWN_CLEAR[d.sp.base])
+		if h.is_empty(): continue
+		if d.bleed_rate > 0.0 or not d.wounds.is_empty():
+			d.flee_from = d.hit_pos if d.hit_pos != null else p; d.set_state("wounded"); d.bedded = bool(h.bedded)
+	first_count = maxi(int(s.get("first", 0)), deer.size())
+	_trails = s
+	return true
+
+## The rest of a saved world: the clock, the blood and the prints of whatever is still to be followed up.
+func load_trails() -> void:
+	if _trails.is_empty(): return
+	tracks.clock = float(_trails.get("clock", 0.0))
+	for t in _trails.get("prints", []):
+		if int(t[0]) < deer.size(): tracks.add(deer[int(t[0])], Vector3(t[1], t[2], t[3]), float(t[4]), float(t[6]), tracks.count % 2 == 0, tracks.clock - float(t[5]))
+	for b in _trails.get("blood", []):
+		drop_blood(Vector3(b[0], b[1], b[2]), 0.03, false)
+		var dec: Decal = blood_pool[-1]; dec.global_position = Vector3(b[0], b[1], b[2]); dec.size = Vector3(b[3], 0.6, b[4]); dec.rotation.y = b[5]
+	_trails = {}
+
+func alive() -> int:
+	var n := 0
+	for d in deer: if not d.dead: n += 1
+	return n
 
 # ------------------------------------------------------------ multiplayer
 ## Every animal, for a player who just joined.
@@ -509,6 +601,7 @@ class Deer extends Node3D:
 	var lure = null               # where a game call is drawing this animal
 	var lure_t := 0.0
 	var called_n := 0
+	var shock_t := 0.0           # seconds until it bolts, having seen a herd mate drop
 	var sex_name: String:
 		get: return sp.male if male else sp.female
 	var male := false
@@ -822,6 +915,7 @@ class Deer extends Node3D:
 			stim += s * 3.0
 			if s > 0.55:
 				spook(pp, "scent"); return
+		stim *= 1.0 + AnimalManager.wary(group)
 		if stim > 0.02:
 			awareness = clampf(awareness + stim * 0.12, 0.0, 1.2); threat = pp
 		else:
@@ -874,7 +968,7 @@ class Deer extends Node3D:
 			bleed_rate += z.bleed * energy * cut / float(sp.tough)
 			# small predators: a body-cavity hit from a bullet with plenty of punch for their size drops them there
 			if SIMPLE.has(sp.base) and z.type == "organ" and cut <= 1.0 and energy / float(sp.tough) >= 1.1: instant = true
-		if instant: die(true); return
+		if instant: die(true); mgr.herd_shock(self); return
 		flee_from = from
 		set_state("wounded", 0.0)
 		mgr.alarm_sound(self); mgr.herd_alarm(self, from)
@@ -947,6 +1041,9 @@ class Deer extends Node3D:
 	func tick(dt: float, far: bool) -> void:
 		if dead: return
 		state_t -= dt
+		if shock_t > 0.0:
+			shock_t -= dt
+			if shock_t <= 0.0 and state in ["graze", "alert"]: spook(threat, "shot")
 		if howl_t > 0.0: howl_t -= dt
 		var target_speed := 0.0
 		var turn_to = null

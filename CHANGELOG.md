@@ -2,14 +2,24 @@
 
 Versions follow MAJOR.MINOR.PATCH: PATCH = bug fixes, MINOR = new features/content, MAJOR = 1.0 public release / breaking changes (saves).
 
-## 0.18.0 — 2026-12-21
+## 0.19.0 — 2026-12-22
+Everything from 0.18.0 below, plus:
+- **The world remembers.** Animals on every reserve stay where they were from one hunt to the next, and through updates. The ones you kill stay dead, and no new ones turn up. A carcass you haven't harvested still lies there next time, a wounded animal is still wounded, and its blood trail and the marks on your map are still there to follow. The main menu and the Scout say how many animals are left.
+- **Reset game,** on the main menu. "Bring the animals back" fills every reserve again and leaves your money, gear and trophies alone. "Start over completely" also takes you back to one rifle and $1,000 (a copy of your old hunter is kept). Both ask twice. You can also choose how many animals to put out: few, normal or many.
+- **About half as many animals.** Granite Peaks goes from about 147 to 78, Cascade Valley from 171 to 95.
+- **Herds react.** When one drops where it stands, the others look up and are gone within a few seconds instead of feeding on. A herd that has been shot at stays sharper for up to an hour.
+- **Money is harder to come by.** Harvests pay a bit over a third of what they did and gear costs 25% more, so buying everything takes 20 to 30 hours of hunting instead of an afternoon. What you own and the money you have are not touched.
+- In a multiplayer hunt the reserve is the host's: their animals are the ones that are remembered.
+- The main menu fits a small window.
+
+## 0.18.0 — 2026-12-21 (test build, not released)
 - **Good shots now always count.** The game followed a bullet or arrow in short steps and stopped at the first step that touched the animal, so when a step happened to end just under the hide, a perfect heart shot was scored as a flesh wound. Bows had it worst: on an elk, about 9 out of 10 perfect heart shots with an arrow were lost, and on a deer 4 out of 10. Slow, heavy bullets and buckshot lost up to half on elk, and rifles a few in a hundred. Every shot now goes along its whole path through the animal, as deep as that load would really drive.
 - **The ground is sharp under your feet.** The detailed ground was stuck in the middle of the map instead of following you, so most of the country was drawn from the coarse, far-away version: blurry, and in places a foot or more too high or too low, with feet, carcasses and even your rifle sunk into it. It now follows you everywhere.
 - **Shooting range at every lodge.** A covered bench beside the lodge clearing, with straw butts at 20, 30 and 40 for bows, paper out to 300, steel plates that ring out to 400, and wind flags. A card shows every hole, your group size and how far off centre it sits. Ammunition is free at the bench, you are steadied on it, and the animals nearby are used to the noise. Press E for fresh targets. It is lit at night.
 - **Trophy photos.** Harvest an animal and your hunter kneels behind it for a picture, with a flash after dark. The photos are kept in Saved/Photos as ordinary JPEGs, and the lodge's Trophy Room shows them. Click one to see it full size.
 - **See where your shot went.** The harvest screen shows the animal from the side, x-ray style, with its organs, where the bullet went in, how far it got and what it passed through. If you hit it more than once, you can step through the shots.
-- **Pop-up ground blind ($780).** Press B in the field to set it up, E to get in. Inside, animals hardly see you, and they hear and smell you less. You shoot out of the windows.
-- **Hang-on tree stand ($640).** Stand against a tall bare trunk and press B to hang it, E to climb about 16 feet up, where your scent blows over their heads. The game tells you why a tree won't do. (Coyote Creek's cottonwoods fork too low, so use the blind there.)
+- **Pop-up ground blind.** Press B in the field to set it up, E to get in. Inside, animals hardly see you, and they hear and smell you less. You shoot out of the windows.
+- **Hang-on tree stand.** Stand against a tall bare trunk and press B to hang it, E to climb about 16 feet up, where your scent blows over their heads. The game tells you why a tree won't do. (Coyote Creek's cottonwoods fork too low, so use the blind there.)
 - Both stay where you leave them, are saved with your hunter on each reserve and show on the map. B beside one packs it up. In a multiplayer hunt your friends see yours and can use it.
 - **Wind moves your shot.** Bullets and arrows drift with the wind: next to nothing at 100 yards, about 3 inches at 300 with the 6.5 Creedmoor in an 11 mph crosswind, and more with light bullets. The range's flags are there to practise on.
 - **Morning mist** lies on the lakes, the rivers and the shore at first light and burns off by mid-morning. Calm, clear mornings are the mistiest.

@@ -241,7 +241,9 @@ class Screen extends Control:
 		_txt(Vector2(10, y), "Harvests  %d" % hs.size(), 15); y += 22
 		var best := 0.0
 		for h in hs: best = maxf(best, float(h.score))
-		_txt(Vector2(10, y), "Best score  %s" % str(best), 15); y += 30
+		_txt(Vector2(10, y), "Best score  %s" % str(best), 15); y += 22
+		var left: Array = s.get("left", [])
+		if left.size() == 2: _txt(Vector2(10, y), "Game left here  %d of %d" % left, 15); y += 30
 		_txt(Vector2(10, y), "RECENT", 13, HOT); y += 20
 		for i in range(hs.size() - 1, maxi(-1, hs.size() - 9), -1):
 			var h: Dictionary = hs[i]

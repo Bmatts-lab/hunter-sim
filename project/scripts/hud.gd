@@ -11,6 +11,7 @@ signal travel(reserve_id)        # start or switch to another reserve
 signal lodge_changed             # bought something or changed the loadout
 signal lodge_closed
 signal rest_until(hour)
+signal reset_game(what)          # "animals" or "all"
 signal fast_travel(point)
 signal mp_host
 signal mp_join(address)
@@ -453,9 +454,15 @@ func _build_menu() -> void:
 	var obtn := Button.new(); obtn.text = "Outfitter & Lodge"; menu_main.add_child(obtn)
 	obtn.pressed.connect(func(): open_lodge(false, "Outfitter", []))
 	var mp := Button.new(); mp.text = "Multiplayer"; menu_main.add_child(mp)
-	var sbtn := Button.new(); sbtn.text = "Settings"; menu_main.add_child(sbtn)
-	var cbtn := Button.new(); cbtn.text = "Credits"; menu_main.add_child(cbtn)
-	var qbtn := Button.new(); qbtn.text = "Quit"; menu_main.add_child(qbtn); qbtn.pressed.connect(func(): get_tree().quit())
+	var pairs := [HBoxContainer.new(), HBoxContainer.new()]          # two to a row, so the menu fits a 720p window
+	for h in pairs: h.add_theme_constant_override("separation", 10); menu_main.add_child(h)
+	var sbtn := Button.new(); sbtn.text = "Settings"; pairs[0].add_child(sbtn)
+	var rbtn := Button.new(); rbtn.text = "Reset game"; pairs[0].add_child(rbtn)
+	var cbtn := Button.new(); cbtn.text = "Credits"; pairs[1].add_child(cbtn)
+	rbtn.pressed.connect(func(): menu_main.visible = false; menu_reset.visible = true; _reset_ask.call())
+	var qbtn := Button.new(); qbtn.text = "Quit"; pairs[1].add_child(qbtn)
+	for b in [sbtn, rbtn, cbtn, qbtn]: b.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	qbtn.pressed.connect(func(): get_tree().root.propagate_notification(NOTIFICATION_WM_CLOSE_REQUEST); get_tree().quit())
 	loading = _label("", 18, ACCENT); loading.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER; v.add_child(loading)
 	bank_lbl = _label("", 15, Color(0.5, 0.85, 0.42)); bank_lbl.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER; v.add_child(bank_lbl)
 	update_bank()
@@ -540,12 +547,49 @@ func _build_menu() -> void:
 	var back := Button.new(); back.text = "Back"; menu_settings.add_child(back)
 	sbtn.pressed.connect(func(): menu_main.visible = false; menu_settings.visible = true)
 	back.pressed.connect(func(): menu_settings.visible = false; menu_main.visible = true)
+	_build_reset_menu(v)
 	_build_mp_menu(v)
 	mp.pressed.connect(func(): menu_main.visible = false; menu_mp.visible = true; _refresh_mp())
 	var credits := RichTextLabel.new(); credits.visible = false; credits.custom_minimum_size = Vector2(460, 320); credits.bbcode_enabled = true
 	credits.text = FileAccess.get_file_as_string("res://CREDITS.md").replace("# ", "").replace("## ", "")
 	v.add_child(credits)
 	cbtn.pressed.connect(func(): credits.visible = not credits.visible)
+
+# ------------------------------------------------------------------ reset game
+var menu_reset: VBoxContainer
+var _reset_ask := Callable()
+func _build_reset_menu(v: VBoxContainer) -> void:
+	menu_reset = VBoxContainer.new(); menu_reset.visible = false; menu_reset.add_theme_constant_override("separation", 12); v.add_child(menu_reset)
+	menu_reset.add_child(_label("Reset game", 24, ACCENT))
+	var say := func(t: String) -> Label:
+		var l := _label(t, 14, MUTED); l.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART; l.custom_minimum_size = Vector2(640, 0); menu_reset.add_child(l); return l
+	say.call("The animals on every reserve stay where you left them from one hunt to the next, and the ones you kill stay dead. Nothing comes back until you reset it here.")
+	var wl := OptionButton.new(); var keys: Array = Game.WILDLIFE.keys()
+	for k in keys: wl.add_item(Game.WILDLIFE[k][0])
+	wl.selected = maxi(0, keys.find(str(Game.settings.wildlife)))
+	menu_reset.add_child(_row("How many animals to put out", wl))
+	menu_reset.add_child(HSeparator.new())
+	var a := Button.new(); menu_reset.add_child(a)
+	say.call("Every reserve is filled with new animals. You keep your money, gear, trophies and photos.")
+	var b := Button.new(); menu_reset.add_child(b)
+	say.call("Also takes away your money, gear, ammunition and harvest log, so you earn it all again from one rifle. Settings and photos are kept, and so is a copy of your old hunter.")
+	var back := Button.new(); back.text = "Back"; menu_reset.add_child(back)
+	var warn := StyleBoxFlat.new(); warn.bg_color = Color(0.55, 0.16, 0.1); warn.set_content_margin_all(12)
+	# each needs a second click: the first turns the button red and asks
+	_reset_ask = func(armed := ""):
+		a.text = "Click again to bring all the animals back" if armed == "animals" else "Bring the animals back"
+		b.text = "Click again to start over with nothing" if armed == "all" else "Start over completely"
+		for p in [[a, "animals"], [b, "all"]]:
+			p[0].set_meta("armed", armed == p[1])
+			for st in ["normal", "hover"]:
+				if armed == p[1]: p[0].add_theme_stylebox_override(st, warn)
+				else: p[0].remove_theme_stylebox_override(st)
+	for p in [[a, "animals"], [b, "all"]]:
+		p[0].pressed.connect(func():
+			if not p[0].get_meta("armed", false): _reset_ask.call(p[1]); return
+			Game.settings.wildlife = keys[wl.selected]; Game.save_settings(); reset_game.emit(p[1]); _reset_ask.call())
+	_reset_ask.call()
+	back.pressed.connect(func(): menu_reset.visible = false; menu_main.visible = true)
 
 # ------------------------------------------------------------------ multiplayer menu
 func _build_mp_menu(v: VBoxContainer) -> void:
@@ -723,6 +767,8 @@ func _refresh_reserves() -> void:
 		for st in ["normal", "hover", "pressed"]: reserve_cards[rid].add_theme_stylebox_override(st, sb)
 	var d: Dictionary = Reserve.DEFS[picked_reserve]
 	sub_lbl.text = "%s · %s" % [d.name, d.region]
+	var left: Array = Game.profile.get("left", {}).get(picked_reserve, [])
+	if left.size() == 2: sub_lbl.text += "  ·  %d of %d animals left" % [int(left[0]), int(left[1])]
 	if not _running: start_btn.text = "Start Hunt"
 	else: start_btn.text = "Resume Hunt" if picked_reserve == Reserve.id else "Travel to %s" % d.name
 
