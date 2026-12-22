@@ -1337,6 +1337,7 @@ func _hunt() -> void:
 		if d.dead or d.sp.key != deer_key or w.density_at(d.global_position.x, d.global_position.z) > 0.15: continue
 		for k in 16:
 			var ang := k * TAU / 16.0
+			if absf(cos(ang - d.heading)) > 0.6: continue                 # from the side: from behind, the bullet stops in the gut
 			var x: float = d.global_position.x + sin(ang) * 55.0; var z: float = d.global_position.z + cos(ang) * 55.0
 			var eye := Vector3(x, w.height_at(x, z) + 1.05, z)
 			var tgt: Vector3 = d.global_position + Vector3(0, 0.45, 0)    # low chest: the whole vital area must be in view
@@ -2786,6 +2787,23 @@ func _lessons() -> void:
 			_check(L.right == want, "   judged right (%d of %d so far)" % [L.right, i + 1]); await _wait(30); await _shot("98_%s_%02d_%s_told" % [which, i, sc.id])
 			await _wait(20); await _press("interact"); await _wait(5)
 		_check(L.state == "end" and int(Game.profile.lessons[which].right) == want and int(Game.profile.lessons[which].of) == total, "%s: %d of %d, remembered" % [which, L.right, total]); await _wait(10); await _shot("98_%s_end" % which)
+	# the cabin really is behind it, whichever cabin it is
+	for k in 4:
+		L.at = 0; L._clear(); L.here = L._place(LessonBook.SCENES.shoot.filter(func(x): return x.id == "house")[0])
+		if L.here.is_empty(): _check(false, "no place for the cabin"); continue
+		L._stage(LessonBook.SCENES.shoot.filter(func(x): return x.id == "house")[0]); await _wait(20); _look(L.a.global_position + Vector3(0, 0.9, 0)); Input.action_press("aim"); await _wait(45); await _shot("98_house_%d" % k); Input.action_release("aim"); await _wait(10)
+	# every scene finds a place, again and again, and soon enough
+	var slow := 0.0; var none := []
+	for which in LessonBook.SCENES:
+		for sc in LessonBook.SCENES[which]:
+			var worst := 0.0; var sum := 0.0
+			for k in 12:
+				if k % 3 == 0: L._used.clear()
+				var t0 := Time.get_ticks_usec(); var got: Dictionary = L._place(sc); var ms := (Time.get_ticks_usec() - t0) / 1000.0
+				if got.is_empty(): none.append(sc.id)
+				worst = maxf(worst, ms); sum += ms; await _wait(1)
+			slow = maxf(slow, worst); print("   place %s/%s: %.0f ms, at worst %.0f" % [which, sc.id, sum / 12.0, worst])
+	_check(none.is_empty(), "every scene finds a place every time: %s" % str(none)); _check(slow < 2500.0, "the longest search took %.0f ms" % slow)
 	m._save_world(true); _check(JSON.stringify(Game.profile.get("left", {})) == before, "the lesson leaves the saved reserve alone")
 	m._pause(); await _wait(5); await _shot("98_pause"); _check(hud.leave_btn.visible and not hud.menu_rows[0].visible, "the menu offers a way out")
 

@@ -168,18 +168,19 @@ func _clear_view(eye: Vector3, body: Vector3, skip := Vector3.INF) -> bool:
 
 func _place(sc: Dictionary) -> Dictionary:
 	var w = m.world; var kind: String = sc.at; var dist := float(sc.dist) * 0.9144
-	var lodge: Vector3 = m.start_pos
-	for pt in w.structures.points: if pt.kind == "lodge": lodge = pt.pos
+	var houses: Array = w.structures.points.filter(func(pt): return pt.kind in ["lodge", "camp"]); var house := Vector3.ZERO
 	var trunks := []
 	if kind == "tree":
 		for l in w._trees.values():
 			for t in l: if t[0] in [0, 1, 2]: trunks.append(t)
 		if trunks.is_empty(): return {}
-	for n in 12000:
+	for n in 30000:
+		var level := 0.05 if n < 8000 else (0.09 if n < 16000 else 0.14)               # gentle ground if there is any
 		var ang := _rng.randf() * TAU; var dir := Vector3(sin(ang), 0, cos(ang)); var side := Vector3(dir.z, 0, -dir.x)
 		var x := _rng.randf_range(-820.0, 820.0); var z := _rng.randf_range(-820.0, 820.0); var trunk := Vector3.INF
 		if kind == "house":
-			var far := _rng.randf_range(28.0, 70.0); x = lodge.x - dir.x * far; z = lodge.z - dir.z * far
+			house = houses[_rng.randi() % houses.size()].pos; dist = float(sc.dist) * 0.9144 * _rng.randf_range(0.65, 1.1)
+			var far := _rng.randf_range(16.0, 80.0); x = house.x - dir.x * far + side.x * _rng.randf_range(-3.0, 3.0); z = house.z - dir.z * far + side.z * _rng.randf_range(-3.0, 3.0)
 		elif kind == "tree":
 			var t: Array = trunks[_rng.randi() % trunks.size()]; var f: Array = World.TRUNK_FIT[t[0]]; var r: float = f[2] * t[1].basis.get_scale().x
 			if r < 0.27 or r > 0.6: continue
@@ -188,12 +189,12 @@ func _place(sc: Dictionary) -> Dictionary:
 			var fw := Vector3(sin(ang + PI * 1.5), 0, cos(ang + PI * 1.5)); var c := trunk + dir * (r + 0.75) - fw * 0.42; x = c.x; z = c.z
 		if not w.in_bounds(x, z, 130.0): continue
 		var ap := Vector3(x, w.height_at(x, z), z)
-		if ap.y < 1.0 or w.slope_at(x, z) > (0.03 if kind == "flat" else 0.05) or (kind != "tree" and (w.density_at(x, z) > 0.35 or w.tree_near(x, z, 1.7))): continue
+		if ap.y < 1.0 or w.slope_at(x, z) > (level * 0.6 if kind == "flat" else level) or (kind != "tree" and (w.density_at(x, z) > 0.35 or w.tree_near(x, z, 1.7))): continue
 		var p := ap - dir * dist
 		if not w.in_bounds(p.x, p.z, 50.0): continue
 		p.y = w.height_at(p.x, p.z)
 		if p.y < 0.7 or w.slope_at(p.x, p.z) > 0.3 or w.tree_near(p.x, p.z, 0.9): continue
-		if _used.any(func(u): return u.distance_to(p) < 30.0) or ShootingRange.in_lane(p.x, p.z, 12.0) or ShootingRange.in_lane(x, z, 25.0): continue
+		if (kind != "house" and _used.any(func(u): return u.distance_to(p) < 30.0)) or ShootingRange.in_lane(p.x, p.z, 12.0) or ShootingRange.in_lane(x, z, 25.0): continue
 		var eye := p + Vector3(0, 1.68, 0); var chest := ap + Vector3(0, 0.85, 0); var line := (chest - eye).normalized()
 		if absf(line.y) > 0.24 or w.terrain_blocks_sight(eye, ap + Vector3(0, 0.3, 0)): continue
 		if kind != "tree" and not (_seen(eye, chest) and _seen(eye, chest + side * 1.0) and _seen(eye, chest - side * 1.0)): continue
@@ -226,10 +227,10 @@ func _place(sc: Dictionary) -> Dictionary:
 				out.man = man; out.mark = man + Vector3(0, 2.3, 0)
 			"house":
 				var t: float = w.obs.ray(chest, chest + line * 90.0, Obstacles.SHOT)
-				if t < 0.0 or stop < t * 90.0: continue
+				if t < 0.0 or stop < t * 90.0 or w.obs.hit_flags & Obstacles.COVER or w.obs.hit_mat != Obstacles.WOOD: continue          # a wall, not a tree in front of it
 				var wall: Vector3 = chest + line * t * 90.0
-				if Vector2(wall.x - lodge.x, wall.z - lodge.z).length() > 14.0: continue
-				out.mark = lodge + Vector3(0, 5.0, 0)
+				if Vector2(wall.x - house.x, wall.z - house.z).length() > 12.0: continue
+				out.mark = Vector3(wall.x, house.y + 4.5, wall.z)
 			"flat":
 				if stop > 200.0: continue
 				var clear := true
