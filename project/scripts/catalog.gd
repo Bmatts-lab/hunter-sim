@@ -109,6 +109,8 @@ const GEAR := {
 	"call_predator": {"name": "Rabbit Distress Call", "price": 75, "desc": "Mouth call that screams like a hurt rabbit. Foxes and coyotes within about 400 m may come running."},
 	"ecaller": {"name": "Electronic Predator Caller", "price": 950, "desc": "Speaker you set on the ground and play from a distance. Pulls predators to it, not to you, from up to 600 m."},
 	"atv": {"name": "Hunting Quad (ATV)", "price": 9600, "desc": "A green 4x4 quad parked at the lodge and at both camps. Press E to get on, W/S to drive, A/D to steer, Shift to brake, E to get off. It covers ground fast, but every animal within about {300} hears the engine. You cannot shoot from the saddle."},
+	"blind": {"name": "Pop-Up Ground Blind", "price": 780, "desc": "A camo hub blind that folds up on your back. In the field, press B to set it up and E to get in; B beside it packs it away. Animals hardly see you inside, and hear and smell you less. Shoot out of the windows. It stays where you leave it."},
+	"treestand": {"name": "Hang-On Tree Stand", "price": 640, "desc": "A steel platform with climbing sticks. Stand against a tall bare trunk and press B to hang it, E to climb. About 16 feet up, your scent blows over their heads and few animals look up. It stays where you leave it. (Coyote Creek's cottonwoods fork too low for it.)"},
 	"suppressor": {"name": "Rifle Suppressor", "price": 1450, "desc": "Threads onto every rifle except the muzzleloader. Shots carry about 40% as far, and animals past {80} can't tell where a shot came from: they often run the wrong way. 20% less kick and a smaller muzzle flash. The bullet still cracks."},
 	"bipod": {"name": "Harris Bipod", "price": 320, "desc": "Folds down under the rifle: 60% less sway lying prone, 30% less crouched. Rifles and the crossbow."},
 	"scent_spray": {"name": "Scent Eliminator (3 uses)", "price": 70, "uses": 3, "desc": "Each use cuts how far your scent carries by two thirds for five minutes."},
@@ -126,6 +128,7 @@ const SHOP := [
 	{"cat": "Optics", "ids": ["scope_lr", "scope_pro", "binos_rf", "thermal_scope", "thermal_mono"]},
 	{"cat": "Calls & Scent", "ids": ["call_deer", "call_elk", "call_turkey", "call_predator", "ecaller", "scent_spray"]},
 	{"cat": "Clothing & Gear", "ids": ["camo_forest", "ghillie", "boots_soft", "sticks", "bipod", "suppressor"]},
+	{"cat": "Stands & Blinds", "ids": ["blind", "treestand"]},
 	{"cat": "Getting Around", "ids": ["atv"]},
 ]
 

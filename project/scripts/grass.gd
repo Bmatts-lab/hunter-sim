@@ -42,6 +42,11 @@ func set_wind(dir: Vector2, strength: float) -> void:
 	(material_override as ShaderMaterial).set_shader_parameter("wind_strength", strength)
 
 ## A carcass lies in a bed of flattened grass (the nearest one; null for none).
+## Floors where nothing grows: [x, z, radius] each, up to eight.
+func clear_at(spots: PackedVector4Array) -> void:
+	var n := spots.size(); spots.resize(8)
+	(material_override as ShaderMaterial).set_shader_parameter("bare", spots); (material_override as ShaderMaterial).set_shader_parameter("bare_n", n)
+
 var posing := false              # the photographer has pressed it down in front of the lens: leave it so for a moment
 func press(at, r := 1.2, photo := false) -> void:
 	if posing and not photo: return

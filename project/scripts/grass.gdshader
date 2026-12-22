@@ -15,6 +15,8 @@ uniform vec3 dry_color : source_color = vec3(0.52, 0.46, 0.26);
 uniform float dry_amount = 0.2;
 uniform float wet = 0.0;
 uniform float snow = 0.0;
+uniform vec4 bare[8];                                  // x, z, radius: floors where nothing grows (a blind, the range's bench)
+uniform int bare_n = 0;
 uniform vec4 pressed = vec4(0.0, 0.0, 0.0, 0.0);      // x, z, radius, on: where a carcass has flattened the grass
 
 varying float v_tip;
@@ -49,6 +51,7 @@ void vertex() {
 	if (h2 < snow * 0.9 - 0.2) s = 0.0;
 
 	s *= 1.0 - 0.75 * pressed.w * (1.0 - smoothstep(pressed.z * 0.6, pressed.z, distance(origin.xz, pressed.xy)));
+	for (int i = 0; i < bare_n; i++) { if (distance(origin.xz, bare[i].xy) < bare[i].z) { s = 0.0; } }
 
 	// wind: tips sway, blades bend more with height
 	float tip = clamp(1.0 - UV.y, 0.0, 1.0);

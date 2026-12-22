@@ -30,6 +30,11 @@ var heard = null          # last animal call the hunter heard: {text, x, z, at}
 var near_point = null     # lodge / camp / tower within reach
 var atvs := []            # parked quads (one at the lodge and at each camp) if the hunter owns one
 var near_atv = null
+var stands: Stands          # blinds and tree stands: mine (owner 0) and my friends'
+var near_hide = null
+var _still_t := 0.0         # how long the hunter has stood still
+var _tree_hint := false
+var _perch_t := 0.0
 var point_t := 0.0
 var track_near := -1
 var blood_near := -1
@@ -137,6 +142,8 @@ func _build() -> void:
 	animals.spooked.connect(_on_spooked)
 	animals.called.connect(_on_called)
 	animals.floated.connect(_on_floated)
+	stands = Stands.new(); stands.world = world; add_child(stands)
+	stands._clear_grass()
 	weapons = WeaponSystem.new()
 	weapons.player = player; weapons.world = world; weapons.wind = wind; weapons.animals = animals; weapons.audio = sfx
 	player.camera.add_child(weapons)
@@ -161,6 +168,7 @@ func _apply_gear() -> void:
 	weapons.bipod = Game.owns("bipod")
 	weapons.suppressor = Game.owns("suppressor")
 	_park_atvs()
+	if stands.sets.is_empty(): _restore_hides()
 	weapons.rebuild()
 	hud.set_hotbar(weapons.items, weapons.index)
 
@@ -212,6 +220,7 @@ func _unhandled_input(e: InputEvent) -> void:
 			if player.perch == null: player.set_stance("stand" if player.stance == "prone" else "prone")
 		elif e.is_action_pressed("flashlight"): player.flashlight.visible = not player.flashlight.visible
 		elif e.is_action_pressed("interact"): _interact()
+		elif e.is_action_pressed("set_up"): _set_up()
 		else:
 			for i in 10:
 				if e.is_action_pressed("slot_%d" % (i + 1)):
@@ -279,15 +288,21 @@ func _process(dt: float) -> void:
 	net.tick(dt)
 	_update_effects(dt)
 	var prompt := ""
+	_perch_t = _perch_t + dt if player.perch != null else 0.0          # "climb down" shows at first, then only when you look down
 	if playing:
 		var c = animals.nearest_carcass(player.global_position, 3.2)
 		point_t -= dt
-		if point_t < 0.0: point_t = 0.2; near_point = _point_near()
+		if point_t < 0.0:
+			point_t = 0.2; near_point = _point_near(); near_hide = stands.near(player.global_position)
+			_still_t = 0.0 if player.moving else _still_t + 0.2
+			_tree_hint = _still_t > 1.0 and Game.owns("treestand") and not stands.sets.has(Stands.key(0, "stand")) and stands.tree_spot(player.global_position) is Array
 		near_atv = _atv_near()
 		if player.riding != null: prompt = "[E]  Get off the quad"
 		elif near_atv != null: prompt = "[E]  Ride the quad"
-		elif player.perch != null: prompt = "[E]  Climb down"
+		elif player.perch != null: prompt = "" if weapons.aiming or (_perch_t > 6.0 and player.pitch > -0.7) else ("[E]  Get out of the blind" if player.perch.get("kind", "") == "blind" else "[E]  Climb down")
 		elif c: prompt = "[E]  Harvest " + c.sp.name
+		elif near_hide != null:
+			prompt = ("[E]  Get in the blind" if near_hide.kind == "blind" else "[E]  Climb the tree stand") + ("      [B]  Pack it up" if near_hide.owner == 0 else "")
 		elif near_point != null:
 			prompt = {"tower": "[E]  Climb the tower", "lodge": "[E]  Enter the lodge",
 				"range": "[E]  Put up fresh targets" if world.structures.range_.card != null and not weapons.aiming else ""}.get(near_point.kind, "[E]  Use the camp")
@@ -296,6 +311,7 @@ func _process(dt: float) -> void:
 			if track_t < 0.0: track_t = 0.25; track_near = animals.tracks.nearest(player.global_position, 3.0); blood_near = animals.tracks.nearest_blood(player.global_position, 4.0)
 			if blood_near >= 0: prompt = "[E]  Read the blood"
 			elif track_near >= 0: prompt = "[E]  Read tracks"
+			elif _tree_hint: prompt = "[B]  Hang the tree stand here"
 	if weapons.current.kind == "binoculars" and weapons.aim_blend > 0.9:
 		bino_t -= dt
 		if bino_t < 0.0: bino_t = 0.2; bino_range = _range_to_target()
@@ -306,7 +322,7 @@ func _process(dt: float) -> void:
 		aim_px = cam.unproject_position(ahead) if not cam.is_position_behind(ahead) else Vector2(-100, -100)
 	var status := []
 	if player.scent_t > 0.0: status.append("Scent masked  %d:%02d" % [int(player.scent_t) / 60, int(player.scent_t) % 60])
-	if player.perch != null: status.append("In the tower: harder to see and smell")
+	if player.perch != null: status.append({"blind": "In the blind: hard to see, and quieter", "stand": "In the tree stand: your scent goes over their heads"}.get(player.perch.get("kind", ""), "In the tower: harder to see and smell"))
 	if player.riding != null: status.append("On the quad: %d mph%s  ·  the engine carries far  ·  no shooting from the saddle" % [roundi(absf(player.riding.speed) * 2.237), "  ·  on the trail" if player.riding.on_trail else ""])
 	if weapons.at_bench: status.append("At the range: steadied on the bench, free ammunition, and the animals are used to the noise")
 	if Game.settings.head_tracking and not ht.receiving(): status.append("Head tracking: waiting for OpenTrack (Output must be \"UDP over network\", port %d)" % int(Game.settings.ht_port))
@@ -367,8 +383,9 @@ func _open_shots() -> Array:
 
 ## What the map shows: the lodge, camps and towers, plus any quad that is parked out in the country.
 func _map_points() -> Array:
-	if atvs.is_empty(): return world.structures.points
+	if atvs.is_empty() and stands.sets.is_empty(): return world.structures.points
 	var out: Array = world.structures.points.duplicate()
+	for k in stands.sets: out.append({"kind": "hide", "what": stands.sets[k].kind, "name": stands.sets[k].name, "pos": stands.sets[k].pos, "radius": 2.0})
 	for a in atvs:
 		if a.rider == null: out.append({"kind": "atv", "name": "Quad", "pos": a.global_position, "radius": 2.6})
 	return out
@@ -559,6 +576,54 @@ func _park_atvs() -> void:
 		a.park(p, randf() * TAU)
 		atvs.append(a)
 
+# ------------------------------------------------------------------ blinds and tree stands
+const HIDES := {"blind": "blind", "treestand": "stand"}          # what the store sells -> what it sets up
+
+## Puts back what was left standing in this reserve last time.
+func _restore_hides() -> void:
+	var here: Dictionary = Game.profile.get("hides", {}).get(Reserve.id, {})
+	for kind in here.keys():
+		var at: Array = here[kind]
+		if at.size() == 3 and stands.put(0, kind, [float(at[0]), float(at[1]), float(at[2])]): continue
+		here.erase(kind)
+		hud.show_toast("The tree your stand hung in isn't there at this graphics quality, so it is back in your pack.", 7.0)
+
+func _save_hide(kind: String, at) -> void:
+	if not Game.profile.has("hides"): Game.profile.hides = {}
+	if not Game.profile.hides.has(Reserve.id): Game.profile.hides[Reserve.id] = {}
+	if at == null: Game.profile.hides[Reserve.id].erase(kind)
+	else: Game.profile.hides[Reserve.id][kind] = at
+	Game.save_profile(); net.send_hide(kind, at if at != null else [])
+
+## B: pack up the hide you stand beside, hang the stand on the tree you stand against, or pitch the blind in front of you.
+func _set_up() -> void:
+	if player.riding != null or player.perch != null: return
+	var p := player.global_position
+	var by = stands.near(p)
+	if by != null:
+		if by.owner != 0: hud.show_toast("That is %s." % by.name, 3.0); return
+		stands.take(0, by.kind); _save_hide(by.kind, null); sfx.footstep(0.5, false)
+		hud.show_toast("You pack up the %s." % ("blind" if by.kind == "blind" else "tree stand"), 3.0); return
+	if not Game.owns("blind") and not Game.owns("treestand"):
+		hud.show_toast("You have nothing to set up. The outfitter sells a ground blind and a tree stand.", 4.0); return
+	var has_stand: bool = Game.owns("treestand") and not stands.sets.has(Stands.key(0, "stand"))
+	var has_blind: bool = Game.owns("blind") and not stands.sets.has(Stands.key(0, "blind"))
+	var tree = stands.tree_spot(p) if has_stand else null
+	if tree is Array:
+		if stands.put(0, "stand", tree): _save_hide("stand", tree)
+		sfx.play("bolt2", -10.0, 0.7); hud.show_toast("Tree stand hung. Press E to climb up, B to take it down.", 5.0); return
+	if has_blind:
+		var spot = stands.blind_spot(p, player.yaw)
+		if spot is Array:
+			stands.put(0, "blind", spot); _save_hide("blind", spot); sfx.footstep(0.6, false)
+			hud.show_toast("Blind set up. Press E to get in, B to pack it away.", 5.0); return
+		hud.show_toast(spot, 4.0); return
+	if tree is String: hud.show_toast(tree, 4.0); return
+	if has_stand: hud.show_toast("Stand right up against a tall bare trunk to hang the tree stand.", 4.0); return
+	for k in stands.sets:
+		var e: Dictionary = stands.sets[k]
+		if e.owner == 0: hud.show_toast("%s is already up, %s %s of here. Pack it up there first." % [e.name, Game.dist(e.pos.distance_to(p)), _bearing_name(e.pos)], 5.0); return
+
 func _atv_near():
 	if player.riding != null or atvs.is_empty(): return null
 	var p := player.global_position
@@ -578,6 +643,11 @@ func _interact() -> void:
 	if player.perch != null:
 		player.climb_down(); sfx.ui_click(); hud.show_toast("", 0.0); return
 	if animals.nearest_carcass(player.global_position, 3.2): _try_harvest(); return
+	var hide = stands.near(player.global_position)
+	if hide != null:
+		player.climb(Stands.perch_of(hide)); sfx.ui_click()
+		if hide.kind == "stand": player.yaw = hide.at[2]
+		return
 	var pt = _point_near()
 	if pt != null:
 		if pt.kind == "tower":
@@ -730,6 +800,7 @@ func _arrive_as_guest() -> void:
 func on_joined() -> void:
 	joined = true
 	hud.loading.text = ""
+	net.swap_hides()
 	hud.show_toast("You joined %s's hunt. Press T to chat." % net.peer_name(1), 6.0)
 
 func on_host_left() -> void:

@@ -30,6 +30,7 @@ var structures: Structures
 var _sky_t := 0.0
 var _weather_t := 0.0
 var weather: Weather
+var mist: Mist
 
 # [scene, visibility range (m), casts shadow, has impostor LOD]
 var mesh_defs := [
@@ -88,6 +89,7 @@ func build(q: String = "medium") -> void:
 	progress.emit("Growing the grass")
 	await get_tree().process_frame
 	_build_grass()
+	mist = Mist.new(); add_child(mist); mist.setup(self)
 	built.emit()
 
 # ---------------------------------------------------------------- environment
@@ -208,14 +210,17 @@ func update_sun(dt := 0.0, wind = null) -> void:
 		sky_mat.set_shader_parameter("cloud_off", cloud_off)
 	var air: Dictionary = Reserve.cfg.air
 	var fogk: float = air.fog
-	var mist := smoothstep(4.0, 5.5, time_of_day) * (1.0 - smoothstep(7.5, 9.5, time_of_day))      # morning mist burns off
-	env.fog_density = (0.0005 + 0.0006 * overcast + 0.0012 * mist) * fogk
-	if compat: env.fog_density = (COMPAT_LOOK.fog + 0.0005 * overcast + 0.0009 * mist + 0.0002 * golden) * fogk
-	env.volumetric_fog_density = (0.0012 + 0.0045 * mist + 0.001 * overcast + golden * 0.0015) * fogk
+	var dawn := smoothstep(4.0, 5.5, time_of_day) * (1.0 - smoothstep(7.5, 9.5, time_of_day))      # morning mist burns off
+	env.fog_density = (0.0005 + 0.0006 * overcast + 0.0012 * dawn) * fogk
+	if compat: env.fog_density = (COMPAT_LOOK.fog + 0.0005 * overcast + 0.0009 * dawn + 0.0002 * golden) * fogk
+	env.volumetric_fog_density = (0.0012 + 0.0045 * dawn + 0.001 * overcast + golden * 0.0015) * fogk
 	var murk := storm * (2.2 if weather != null and weather.snow else 1.0)
 	env.fog_density += murk * 0.0011; env.volumetric_fog_density += murk * 0.0012
 	var haze: Color = air.haze
 	env.fog_light_color = haze.lerp(Color(0.95, 0.68, 0.48), golden * 0.55).lerp(Color(0.6, 0.63, 0.67), overcast * 0.5).lerp(Color(0.66, 0.69, 0.72), storm * 0.6) * lerpf(0.035, 0.72 if compat else 1.0, daylight)
+	if mist != null:
+		var lit: Color = env.fog_light_color.lerp(Color(1.0, 0.98, 0.95) * lerpf(0.05, 1.0, daylight), 0.35)
+		mist.update(dt, dawn if not thermal else 0.0, lit, wind, (1.0 - overcast * 0.6) * (1.0 - storm))
 	if thermal:                     # heat, not light: the same flat picture by day or night
 		env.ambient_light_energy = 1.0; sun.light_energy = 0.0; sun.shadow_enabled = false
 
@@ -553,12 +558,27 @@ func _scatter() -> void:
 	_scatter_shores(lists)
 	_blowdown = _scatter_blowdowns(lists)
 	_clear_lane(lists)
+	_index_trees(lists)
 	var total := 0
 	for id in lists:
 		if lists[id].size():
 			terrain.instancer.add_transforms(id, lists[id])
 			total += lists[id].size()
 	print("Scattered %d instances in %d ms" % [total, Time.get_ticks_msec() - t0])
+
+## Every tree of trunk size, by 12 m square: [kind, transform] (for hanging a tree stand).
+var _trees := {}
+func _index_trees(lists: Dictionary) -> void:
+	for id in TRUNK_FIT:
+		for xf: Transform3D in lists.get(id, []):
+			var k := Vector2i(floori(xf.origin.x / 12.0), floori(xf.origin.z / 12.0))
+			if not _trees.has(k): _trees[k] = []
+			_trees[k].append([id, xf])
+
+func trees_near(p: Vector3) -> Array:
+	var out := []; var c := Vector2i(floori(p.x / 12.0), floori(p.z / 12.0))
+	for j in range(-1, 2): for i in range(-1, 2): out.append_array(_trees.get(c + Vector2i(i, j), []))
+	return out
 
 ## The shooting range's line of fire: whatever grew or lay there goes (everything else stays where it always was).
 func _clear_lane(lists: Dictionary) -> void:
@@ -632,7 +652,12 @@ const TRUNK_FIT := {0: [-0.06, -0.09, 1.08], 1: [-0.08, 0.08, 0.17], 2: [0.21, -
 func _add_tree_fit(id: int, xf: Transform3D) -> void:
 	var f: Array = TRUNK_FIT.get(id, [0.0, 0.0, 0.3])
 	var c := xf * Vector3(f[0], 1.2, f[1])
-	_add_tree(c.x, c.z, f[2] * xf.basis.get_scale().x)
+	var s := xf.basis.get_scale().x
+	if id == 0:       # a big fir is two metres through at the foot and a third less from 2.5 m up (a tree stand hangs there)
+		var h := height_at(c.x, c.z)
+		obs.add_cylinder(c.x, c.z, f[2] * s, h - 2.0, h + 2.5, TRUNK, Obstacles.WOOD, "trunk")
+		obs.add_cylinder(c.x, c.z, 0.76 * s, h + 2.5, h + 9.0, Obstacles.WALK | Obstacles.SHOT, Obstacles.WOOD, "trunk")
+	else: _add_tree(c.x, c.z, f[2] * s)
 
 ## A standing tree trunk: blocks walking and bullets up to 9 m, and is partial cover.
 func _add_tree(x: float, z: float, r: float) -> void:

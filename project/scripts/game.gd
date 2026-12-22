@@ -236,7 +236,7 @@ func _bind_inputs() -> void:
 		"run": KEY_SHIFT, "crouch": KEY_C, "prone": KEY_Z, "reload": KEY_R, "interact": KEY_E,
 		"device": KEY_M, "device_alt": KEY_TAB, "pause": KEY_ESCAPE, "flashlight": KEY_F, "ammo_type": KEY_X, "chat": KEY_T,
 		"slot_1": KEY_1, "slot_2": KEY_2, "slot_3": KEY_3, "slot_4": KEY_4, "slot_5": KEY_5, "slot_6": KEY_6, "slot_7": KEY_7, "slot_8": KEY_8,
-		"slot_9": KEY_9, "slot_10": KEY_0, "thermal": KEY_V,
+		"slot_9": KEY_9, "slot_10": KEY_0, "thermal": KEY_V, "set_up": KEY_B,
 	}
 	for action in keys:
 		if not InputMap.has_action(action): InputMap.add_action(action)

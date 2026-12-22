@@ -185,6 +185,10 @@ func run() -> void:
 		await _anim(); print("FAILS=%d" % fails); get_tree().quit(); return
 	if args.has("shots"):
 		await _shots(); print("FAILS=", fails); get_tree().quit(); return
+	if args.has("mist"):
+		await _mist(); print("FAILS=%d" % fails); get_tree().quit(); return
+	if args.has("hides"):
+		await _hides(); print("FAILS=%d" % fails); get_tree().quit(); return
 	if args.has("ground"):
 		await _ground(); print("FAILS=%d" % fails); get_tree().quit(); return
 	if args.has("trophy"):
@@ -715,6 +719,14 @@ func _mp_host() -> void:
 		_check(g.noise_reach > 2.0, "host: the guest's engine carries to the animals (%.1fx)" % g.noise_reach)
 		var qd := Vector3(cos(g.quad.heading), 0, -sin(g.quad.heading))
 		_stand(g.global_position + qd * 6.0, g.global_position); await _wait(4); await _shot("70c_host_sees_quad")
+	var seen := await _wait_until(func(): return m.stands.sets.values().any(func(e): return e.owner > 1 and e.kind == "blind"), 60.0)
+	_check(seen, "host: the guest's blind stands here too")
+	if seen:
+		var gb = m.stands.sets.values().filter(func(e): return e.owner > 1)[0]
+		_stand(gb.base - (gb.pos - gb.base).normalized() * 2.5, gb.pos + Vector3(0, 0.9, 0)); await _wait(20); await _shot("70d_host_sees_blind")
+		_check(gb.name == "Guesty's blind", "host: it has his name on it: " + gb.name)
+		m.player.spawn(gb.base); await _wait(10); m._interact(); await _wait(10)
+		_check(m.player.perch != null and m.player.perch.kind == "blind", "host: I can sit in it"); m._interact(); await _wait(5)
 	# stay in the game while the guest hunts; watch for its kill and harvest
 	var gid: int = g.get_meta("peer", -1)      # g is freed if the guest leaves early, so don't touch it in the wait
 	var killed := await _wait_until(func():
@@ -727,6 +739,7 @@ func _mp_host() -> void:
 	_check(killed, "host: the guest's shot killed an animal here (host decides)")
 	var gone := await _wait_until(func(): return m.net.peers.is_empty(), 200.0)
 	_check(gone, "host: the guest left cleanly")
+	_check(m.stands.sets.is_empty(), "host: his blind went with him")
 	var harvested := true
 	for a in m.animals.deer:
 		if a.dead and a.shooter != 0 and a.shooter != 1: harvested = false
@@ -785,6 +798,13 @@ func _mp_client() -> void:
 	m.player.dismount(); await _wait(20)
 	# hunt one: open ground, 55 m, a clear lane
 	var w = m.world
+	Game.profile.owned.append("blind")
+	for i in 60:
+		var bp: Vector3 = w.find_spawn(m.start_pos.x, m.start_pos.z, 60.0 + i, true, 3.0)
+		if m.stands.blind_spot(bp, 0.5) is Array: m.player.spawn(bp, 0.5); break
+	await _wait(20); m._set_up()
+	_check(m.stands.sets.has("0:blind"), "guest: my blind is up (%s)" % m.hud.toast.text)
+	await _wait(240)
 	var target = null; var spot := Vector3.ZERO
 	Game.profile.loadout = ["rifle243", ""]; m._apply_gear(); _select("rifle243")
 	var tried := []
@@ -2174,3 +2194,121 @@ func _ground() -> void:
 		if n < 120: bad.append([i, n, at.snapped(Vector3.ONE)]); await _shot("95_ground_%d" % i)
 	_check(bad.is_empty(), "the drawn ground is where it should be (%d spots wrong) %s" % [bad.size(), str(bad)])
 
+## The ground blind and the tree stand: set up, used, shot from, saved, packed away.
+func _press(action: String) -> void:
+	var ev := InputEventAction.new(); ev.action = action; ev.pressed = true; Input.parse_input_event(ev)
+	await _wait(3); ev = InputEventAction.new(); ev.action = action; ev.pressed = false; Input.parse_input_event(ev); await _wait(3)
+
+func _hides() -> void:
+	var w = m.world; var p: Hunter = m.player; var st: Stands = m.stands
+	for a in m.animals.deer: a.sense_t = 1e9
+	w.time_of_day = 9.0; w.update_sun(1.0)
+	await _press("set_up"); _check(st.sets.is_empty() and m.hud.toast.text.contains("nothing to set up"), "B with nothing bought says so: " + m.hud.toast.text)
+	Game.profile.owned.append_array(["blind", "treestand"])
+	# --- the blind, on open ground
+	var at: Vector3 = w.find_spawn(p.global_position.x + 120.0, p.global_position.z - 60.0, 60.0, true, 5.0)
+	for i in 60:
+		if st.blind_spot(at, 0.7) is Array: break
+		at = w.find_spawn(p.global_position.x + 120.0, p.global_position.z - 60.0, 120.0, true, 5.0)
+	p.spawn(at, 0.7); await _wait(20); await _press("set_up")
+	var b = st.sets.get("0:blind")
+	_check(b != null, "B pitches the blind: " + m.hud.toast.text)
+	if b == null: return
+	await _wait(20)
+	var f := Vector3(-sin(0.7), 0, -cos(0.7)); var r := Vector3(-f.z, 0, f.x)
+	p.spawn(b.pos + (r - f * 0.6).normalized() * 4.2); _look(b.pos + Vector3(0, 0.9, 0)); await _wait(30); await _shot("94_blind")
+	_check(w.collide_trees(b.pos, 0.35).distance_to(b.pos) > 0.5, "the blind is solid to walk into")
+	p.spawn(b.base); await _wait(30)
+	_check(m.hud.state.prompt.contains("Get in the blind") and m.hud.state.prompt.contains("[B]"), "prompt: " + m.hud.state.prompt)
+	var open_vis: float
+	p.set_stance("stand"); await _wait(20); open_vis = p.visibility; var open_scent := p.scent_factor()
+	await _press("interact"); await _wait(60)
+	_check(p.perch != null and p.perch.kind == "blind" and p.global_position.distance_to(b.pos) < 0.5, "E gets in")
+	_check(p.visibility < open_vis * 0.4 and p.scent_factor() < open_scent, "hidden inside: seen %.2f (outside %.2f), smelled %.2f" % [p.visibility, open_vis, p.scent_factor()])
+	for k in 4:
+		p.yaw = 0.7 + k * PI * 0.5; p.pitch = -0.02; await _wait(30); await _shot("94_blind_in_%d" % k)
+	p.yaw = 0.7; p.pitch = -0.02; Input.action_press("aim"); await _wait(40); await _shot("94_blind_scope")
+	var hits := []
+	var catch := func(h): hits.append(h)
+	m.weapons.hit.connect(catch)
+	Input.action_press("fire"); await _wait(2); Input.action_release("fire"); await _wait(60); Input.action_release("aim")
+	_check(hits.size() == 0 or hits[0].dist > 5.0, "a shot goes out of the window (%s)" % (str(hits[0].dist) if hits.size() else "off the map"))
+	m.weapons.hit.disconnect(catch)
+	await _press("interact"); await _wait(20)
+	_check(p.perch == null and w.collide_trees(p.global_position, 0.35).distance_to(p.global_position) < 0.05, "E gets out, clear of it")
+	# --- the tree stand, on a tree of each kind that takes one
+	var done := {}
+	var rr := RandomNumberGenerator.new(); rr.seed = 5
+	var kinds := Stands.TREES.keys().filter(func(id): return not w._trees.values().filter(func(l): return l.any(func(t): return t[0] == id)).is_empty())
+	var cells: Array = w._trees.keys(); var tries := 0
+	while done.size() < kinds.size() and tries < 4000:
+		tries += 1
+		var cell: Array = w._trees[cells[rr.randi() % cells.size()]]; var t: Array = cell[rr.randi() % cell.size()]
+		if done.has(t[0]) or not t[0] in kinds: continue
+		var c: Vector3 = t[1] * Vector3(World.TRUNK_FIT[t[0]][0], 0, World.TRUNK_FIT[t[0]][1]); var rad: float = World.TRUNK_FIT[t[0]][2] * t[1].basis.get_scale().x
+		if not w.in_bounds(c.x, c.z, 90.0) or w.slope_at(c.x, c.z) > 0.12 or w.density_at(c.x, c.z) > 0.75: continue
+		var best := Vector3.INF; var open := 9.0                         # come at it from the most open side
+		for k in 12:
+			var d := Vector3(sin(k * TAU / 12.0), 0, cos(k * TAU / 12.0)); var q := c + d * (rad + 0.7)
+			var v: float = w.density_at(c.x + d.x * 40.0, c.z + d.z * 40.0) + (2.0 if w.obs.near(c.x + d.x * (rad + 2.5), c.z + d.z * (rad + 2.5), 1.2) else 0.0)
+			if v < open: open = v; best = q
+		if open > 0.5: continue
+		p.spawn(best); _look(c + Vector3(0, 1.6, 0)); await _wait(90)
+		if not (st.tree_spot(p.global_position) is Array): continue
+		_check(m.hud.state.prompt.contains("Hang the tree stand") or m.hud.state.prompt != "", "tree %d: the prompt offers it: %s" % [t[0], m.hud.state.prompt])
+		await _press("set_up"); var s = st.sets.get("0:stand")
+		_check(s != null, "tree %d: B hangs the stand: %s" % [t[0], m.hud.toast.text])
+		if s == null: done[t[0]] = false; continue
+		done[t[0]] = true
+		var out := Vector3(-sin(s.at[2]), 0, -cos(s.at[2])); var sd := Vector3(-out.z, 0, out.x)
+		p.spawn(c + (out + sd * 0.7).normalized() * (rad + 5.0)); _look(Vector3(c.x, s.pos.y - 0.6, c.z)); await _wait(30); await _shot("94_stand_%d" % t[0])
+		p.spawn(s.base); await _wait(20); await _press("interact"); await _wait(50)
+		_check(p.perch != null and p.perch.kind == "stand" and p.global_position.y > s.base.y + 2.3, "tree %d: E climbs %.1f m up" % [t[0], p.global_position.y - s.base.y])
+		p.pitch = -0.22; await _wait(20); await _shot("94_stand_view_%d" % t[0])
+		_check(m.weapons._block < 0.05, "tree %d: the trunk doesn't push the gun about (%.2f)" % [t[0], m.weapons._block])
+		var far_hits := []
+		var note := func(h): far_hits.append(h.dist)
+		m.weapons.hit.connect(note); m.weapons.cooldown = 0.0
+		Input.action_press("aim"); await _wait(30); Input.action_press("fire"); await _wait(2); Input.action_release("fire"); await _wait(60); Input.action_release("aim"); m.weapons.hit.disconnect(note)
+		_check(far_hits.size() == 1 and far_hits[0] > 4.0, "tree %d: a shot from the stand flies clear (%s)" % [t[0], str(far_hits)])
+		p.yaw += 1.2; p.pitch = -0.9; await _wait(20); await _shot("94_stand_down_%d" % t[0])
+		await _press("interact"); await _wait(20); _check(p.perch == null, "tree %d: E climbs down" % t[0])
+		_check(Game.profile.hides[Reserve.id].has("stand") and Game.profile.hides[Reserve.id].has("blind"), "both are remembered in the save")
+		m._toggle_device(); m.hud.map_view.zoom = 4.0; m.hud.map_view.centre_on(s.pos); await _wait(10); await _shot("94_map"); m._toggle_device(); await _wait(5)
+		p.spawn(s.base); await _wait(20); await _press("set_up"); _check(not st.sets.has("0:stand"), "tree %d: B takes it down again" % t[0])
+	_check(done.size() == kinds.size() and not done.values().has(false), "a stand fits every kind of tree that takes one: %s" % str(done))
+	# --- saved and put back (as at the next start), then packed away
+	var saved: Array = Game.profile.hides[Reserve.id].blind.duplicate()
+	var js = JSON.parse_string(JSON.stringify(Game.profile.hides))         # through the save file
+	st.take(0, "blind"); Game.profile.hides = js; m._restore_hides()
+	_check(st.sets.has("0:blind") and absf(st.sets["0:blind"].at[0] - saved[0]) < 0.01, "the blind is back where it was after a restart")
+	var n0: int = w.obs.count
+	p.spawn(st.sets["0:blind"].base); await _wait(20); await _press("set_up"); await _wait(5)
+	_check(st.sets.is_empty() and w.obs.count == n0 - 1 and not Game.profile.hides[Reserve.id].has("blind"), "packed away, nothing solid left behind")
+
+## Dawn over every lake and the river, and the same view an hour or two later.
+func _mist() -> void:
+	var w = m.world; var p: Hunter = m.player
+	m.weapons.visible = false; w.weather.frozen = true; w.cover = 0.2; w.cover_target = 0.2; m.wind.base = 1.5; m.wind.target_base = 1.5; m.wind.change = 1e9
+	w.mist.today = 1.0
+	var spots := []
+	for l in Reserve.lakes(): spots.append([l.name, Reserve.lake_center(l), maxf(l.rx, l.rz)])
+	spots.append(["River", Vector2(Reserve.river_x(150.0), 150.0), 30.0])
+	var n := 0
+	for s in spots.slice(0, 2) + [spots[-1]]:
+		var best := Vector3.INF
+		for ring in range(int(s[2]), int(s[2]) + 160, 6):
+			for k in 16:
+				var q := Vector3(s[1].x + sin(k * TAU / 16.0) * ring, 0, s[1].y + cos(k * TAU / 16.0) * ring); q.y = w.height_at(q.x, q.z)
+				if best == Vector3.INF and q.y > 1.6 and q.y < 6.0 and w.in_bounds(q.x, q.z) and not w.tree_near(q.x, q.z, 2.0) and w.density_at(q.x, q.z) < 0.3: best = q
+			if best != Vector3.INF: break
+		if best == Vector3.INF: continue
+		p.spawn(best); _look(Vector3(s[1].x, 1.5, s[1].y))
+		for hr in ([5.4, 6.3, 7.5, 10.0] if n == 0 else [6.4]):
+			w.time_of_day = hr; w._sky_t = 0.0; w.update_sun(0.02, m.wind); await _wait(45); await _shot("93_mist_%s_%d" % [str(s[0]).replace(" ", ""), int(hr * 100)])
+			_check(w.mist.visible == (hr < 9.0), "%s at %.1f h: mist %s" % [s[0], hr, "lies on the water" if w.mist.visible else "has burnt off"])
+		n += 1
+	w.time_of_day = 6.3; w.update_sun(0.02, m.wind); await _wait(30)
+	var f0 := await _frame_ms(120); w.mist.visible = false; w.mist.process_mode = Node.PROCESS_MODE_DISABLED
+	var keep = w.mist; w.mist = null; var f1 := await _frame_ms(120); w.mist = keep
+	print("mist costs %.2f ms a frame (%.2f with, %.2f without)" % [f0 - f1, f0, f1])

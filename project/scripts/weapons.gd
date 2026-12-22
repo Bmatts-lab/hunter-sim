@@ -247,6 +247,7 @@ func cycle_ammo() -> void:
 func stance_sway() -> float:
 	var s := 0.22 if player.stance == "prone" else (0.55 if player.stance == "crouch" else 1.0)
 	var def: Dictionary = current.get("def", {}) if current and current.kind == "weapon" else {}
+	if player.perch != null and player.perch.has("steady"): s = minf(s, float(player.perch.steady))         # seated in a blind or a stand
 	if bipod and def.get("kind", "") in ["rifle", "crossbow"] and def.get("model", "") != "muzzle":
 		s *= 0.4 if player.stance == "prone" else (0.7 if player.stance == "crouch" else 1.0)
 	return s
@@ -422,7 +423,7 @@ func _push_back(m: Node3D, dt: float) -> void:
 	var a := cam.global_position
 	var dir := -cam.global_transform.basis.z
 	var into := 0.0
-	if world != null and reach > 0.05:
+	if world != null and reach > 0.05 and not (player.perch != null and player.perch.get("kind", "") == "blind"):      # (out of the blind's window)
 		var t: float = world.obs.ray(a, a + dir * reach, Obstacles.WALK | Obstacles.SHOT)
 		if t >= 0.0: into = reach * (1.0 - t)
 	_block = lerpf(_block, into, 1.0 - exp(-dt * (20.0 if into > _block else 8.0)))

@@ -209,6 +209,7 @@ func _on_peer_disconnected(id: int) -> void:
 	print("net: %s (peer %d) disconnected" % [n, id])
 	if peers[id].get("hunter"): peers[id].hunter.queue_free()
 	peers.erase(id)
+	if m.stands: m.stands.take_all(id)
 	m.hud.chat_line("", "%s left the hunt" % n)
 
 @rpc("any_peer", "call_remote", "reliable")
@@ -393,6 +394,29 @@ func send_harvested(nid: int) -> void:
 @rpc("any_peer", "call_remote", "reliable")
 func _harvested(nid: int) -> void:
 	if is_host: m.animals.remove_by_id(nid)
+
+# ------------------------------------------------------------ blinds and tree stands
+## Tell the others about mine: set up at [x, z, yaw], or packed away ([]). Everyone draws everyone's.
+func send_hide(kind: String, at: Array) -> void:
+	if active: _hide.rpc(kind, at)
+
+@rpc("any_peer", "call_remote", "reliable")
+func _hide(kind: String, at: Array) -> void:
+	var id := multiplayer.get_remote_sender_id()
+	if m.stands == null or not kind in ["blind", "stand"]: return
+	if at.size() == 3: m.stands.put(id, kind, [float(at[0]), float(at[1]), float(at[2])], peer_name(id))
+	else: m.stands.take(id, kind)
+
+## A hunter has just arrived: he shows his and asks for ours.
+func swap_hides() -> void:
+	for k in m.stands.sets: if m.stands.sets[k].owner == 0: _hide.rpc(m.stands.sets[k].kind, m.stands.sets[k].at)
+	_show_hides.rpc()
+
+@rpc("any_peer", "call_remote", "reliable")
+func _show_hides() -> void:
+	var id := multiplayer.get_remote_sender_id()
+	if m.stands == null: return
+	for k in m.stands.sets: if m.stands.sets[k].owner == 0: _hide.rpc_id(id, m.stands.sets[k].kind, m.stands.sets[k].at)
 
 # ------------------------------------------------------------ chat
 func send_chat(text: String) -> void:

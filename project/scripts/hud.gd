@@ -341,7 +341,7 @@ func _controls_text() -> String:
 	var rows := [["W A S D", "Move"], ["Shift", "Run / hold breath while aiming"], ["C", "Crouch"], ["Z", "Prone"], ["Mouse", "Look"],
 		["Right mouse", "Aim scope / sights / binoculars · draw the bow"], ["Left mouse", "Fire · release arrow · blow call · use item"], ["Mouse wheel", "Scope and binocular zoom"], ["R", "Reload"],
 		["X", "Shotgun: switch buckshot / slugs"], ["1 - 0", "Pick an item from the belt"], ["Scout device", "L-click page · R-click raise · wheel zoom"],
-		["E", "Harvest · read tracks and blood · enter lodge or camp · climb tower"], ["F", "Flashlight"], ["M or Tab", "Handheld map"], ["F11", "Full screen"], ["Esc", "Pause"]]
+		["E", "Harvest · read tracks and blood · enter lodge or camp · climb tower"], ["B", "Set up or pack up your ground blind or tree stand"], ["F", "Flashlight"], ["M or Tab", "Handheld map"], ["F11", "Full screen"], ["Esc", "Pause"]]
 	var t := "[table=2]"
 	for r in rows: t += "[cell][color=#e8a33d]%s[/color]     [/cell][cell]%s[/cell]" % r
 	return t + "[/table]\n\n[color=#a9b2aa]Watch the wind arrow — it points where your scent drifts. Deer catch movement far more easily than a still hunter. Aim just behind the front leg, a third of the way up the body, for heart and lungs.[/color]"
@@ -811,7 +811,7 @@ func _render_shop() -> void:
 			var b := Button.new(); b.text = "Buy"; b.disabled = int(Game.profile.cash) < int(it.price); buy.add_child(b)
 			b.pressed.connect(func():
 				var err := Game.buy(id)
-				show_toast(("Bought: " + it.name) if err == "" else err, 3.0)
+				show_toast(("Bought: " + it.name + (". Press B in the field to set it up." if id in ["blind", "treestand"] else "")) if err == "" else err, 3.0)
 				lodge_changed.emit(); _render_lodge())
 
 func _render_loadout() -> void:
@@ -1193,6 +1193,11 @@ class MapView extends Control:
 				draw_circle(q, 5, Color(0.42, 0.66, 0.36))
 				draw_arc(q, 5, 0, TAU, 16, Color(0.1, 0.14, 0.1), 1.5)
 				if zoom >= 2.0: draw_string(font, q + Vector2(9, 4), "Quad", HORIZONTAL_ALIGNMENT_LEFT, -1, 11, Color(0.6, 0.85, 0.55))
+			elif pt.kind == "hide":
+				var leaf := Color(0.5, 0.78, 0.45)
+				if pt.what == "blind": draw_colored_polygon(PackedVector2Array([q + Vector2(-6, 5), q + Vector2(-4, -4), q + Vector2(4, -4), q + Vector2(6, 5)]), leaf)
+				else: draw_line(q + Vector2(0, -7), q + Vector2(0, 7), leaf, 2.5); draw_line(q + Vector2(0, -2), q + Vector2(6, -2), leaf, 2.5)
+				if zoom >= 2.0: draw_string(font, q + Vector2(9, 4), pt.name, HORIZONTAL_ALIGNMENT_LEFT, -1, 11, Color(0.7, 0.92, 0.65))
 			elif pt.kind == "range":
 				draw_circle(q, 6, Color(0.95, 0.9, 0.75)); draw_circle(q, 4, Color(0.1, 0.1, 0.1)); draw_circle(q, 1.6, ACCENT)
 				if zoom >= 2.0: draw_string(font, q + Vector2(9, 4), "Range", HORIZONTAL_ALIGNMENT_LEFT, -1, 11, Color(0.95, 0.9, 0.75))

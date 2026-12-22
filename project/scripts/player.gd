@@ -36,7 +36,8 @@ var call_noise := 0.0           # brief noise spike from blowing a call
 # head tracking
 var head_rot := Vector3.ZERO    # extra (pitch, yaw, roll) of the head relative to the body
 var head_lean := Vector3.ZERO
-# hunting tower: {"pos": Vector3 (platform centre, world), "base": Vector3 (ladder foot)}
+# up in a tower or tree stand, or sitting in a blind: {"pos": Vector3 (floor centre, world), "base": Vector3 (where you
+# get off)}, and what it does for you: room to shuffle, highest eye, share seen / smelled / heard, steadiness
 var perch = null
 var riding = null               # the ATV under you, or null
 var noise_reach := 1.0          # how far the noise you make carries (an engine carries much further)
@@ -83,7 +84,7 @@ func forward() -> Vector3:
 
 ## How far scent carries, as a factor (scent eliminator, height above ground).
 func scent_factor() -> float:
-	return (0.34 if scent_t > 0.0 else 1.0) * (0.5 if perch != null else 1.0)
+	return (0.34 if scent_t > 0.0 else 1.0) * (float(perch.get("scent", 0.5)) if perch != null else 1.0)
 
 ## Get on and off a quad. Riding, the hunter sits on the seat and the quad does the moving.
 func mount(atv) -> void:
@@ -100,13 +101,13 @@ func dismount() -> void:
 	vel = Vector3.ZERO
 
 func climb(tower: Dictionary) -> void:
-	perch = tower; stance = "stand"; vel = Vector3.ZERO
+	perch = tower; stance = "crouch" if tower.get("kind", "") == "blind" else "stand"; vel = Vector3.ZERO
 	global_position = tower.pos
 
 func climb_down() -> void:
 	if perch == null: return
 	var b: Vector3 = perch.base
-	perch = null
+	perch = null; stance = "stand"
 	global_position = Vector3(b.x, world.ground_y(b.x, b.z), b.z)
 
 ## Called by main every frame (before the weapon adds sway/recoil to the camera).
@@ -139,7 +140,7 @@ func tick(dt: float) -> void:
 		vel.x = lerpf(vel.x, target.x, 1.0 - exp(-dt * 9.0)); vel.z = lerpf(vel.z, target.z, 1.0 - exp(-dt * 9.0))
 		p.x += vel.x * dt; p.z += vel.z * dt
 		var c: Vector3 = perch.pos
-		var off := Vector2(p.x - c.x, p.z - c.z).limit_length(0.75)
+		var off := Vector2(p.x - c.x, p.z - c.z).limit_length(float(perch.get("room", 0.75)))
 		p = Vector3(c.x + off.x, c.y, c.z + off.y)
 	else:
 		# slope: a little slower up steep hills (running suffers more than walking), only real cliffs stop you
@@ -170,10 +171,10 @@ func tick(dt: float) -> void:
 	var target_noise := 0.0
 	if moving:
 		target_noise = (st.run_noise if running else st.noise) * (1.6 if in_water else 1.0) * (0.8 + 0.4 * world.density_at(p.x, p.z)) * noise_mul * (1.0 - 0.25 * world.weather.wet)          # damp leaves and grass are quiet
-		if perch != null: target_noise *= 0.5
+		if perch != null: target_noise *= float(perch.get("noise", 0.5))
 	target_noise = maxf(target_noise, call_noise)
 	noise = lerpf(noise, target_noise, 1.0 - exp(-dt * 6.0))
-	visibility = clampf(st.vis * ((1.8 if running else 1.3) if moving else 1.0) * (0.25 + 0.75 * world.daylight) * vis_mul * (0.6 if perch != null else 1.0), 0.0, 1.0)
+	visibility = clampf(st.vis * ((1.8 if running else 1.3) if moving else 1.0) * (0.25 + 0.75 * world.daylight) * vis_mul * (float(perch.get("vis", 0.6)) if perch != null else 1.0), 0.0, 1.0)
 
 	step_dist += moved
 	var stride := 1.6 if running else 0.85
@@ -181,7 +182,9 @@ func tick(dt: float) -> void:
 		step_dist = 0.0
 		footstep.emit(clampf(target_noise, 0.05, 1.0), in_water)
 
-	eye = lerpf(eye, st.eye, 1.0 - exp(-dt * 8.0))
+	var eye_to: float = st.eye
+	if perch != null and perch.has("eye"): eye_to = perch.eye if perch.kind == "blind" else minf(st.eye, perch.eye)      # on the stool in a blind
+	eye = lerpf(eye, eye_to, 1.0 - exp(-dt * 8.0))
 	head_bob += moved * (4.2 if running else 6.5)
 	_update_camera(moved / maxf(dt, 1e-4))
 
