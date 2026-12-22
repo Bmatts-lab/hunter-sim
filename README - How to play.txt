@@ -69,6 +69,18 @@ Make it easier to control (main menu > Controls)
   - Play with one hand: with only the mouse, or with only the left or right half of a controller. The page explains how.
   - Put any action on any key, mouse button or controller button.
 
+Easier to see (main menu > Settings)
+  - Text size: Normal, Large or Extra large. Colors: "Easy to tell apart" makes blood blue instead of red.
+
+Your first hunt
+  - A guide walks you through your very first hunt, one step at a time. To do it again: Safety lessons > Your first hunt.
+    To send the guide away: quick menu (G or wheel click) > Leave the guide.
+
+Bucks, and what is protected
+  - A buck's build and antlers show his age. The old ones, 5 years and up, carry the heaviest racks and pay the most.
+  - Fawns, calves and cubs are protected, and so is a sow with cubs. Shoot one and the warden fines you. The binoculars
+    tell you before you make the mistake.
+
 Walk and watch (no gun)
   - On the main menu. You carry a camera instead of a gun, and animals let you come closer than they would a hunter.
   - Aim to look through it, fire to take the picture. Each kind you photograph goes in the Wildlife Journal at the lodge.
@@ -120,7 +132,7 @@ Trophy photos
 
 Gear that matters
   - .243 rifle is right for deer and turkey. Elk and bear want the .300 Magnum, .30-06 or 6.5 Creedmoor.
-  - .223 AR-15 and .22-250 are predator guns: fast and flat, too light for deer.
+  - .223 semi-auto and .22-250 are predator guns: fast and flat, too light for deer.
   - Shotgun, revolver, .45-70 lever gun and bows are close-range. Bows are nearly silent and pay a bonus.
   - Crossbow: scoped, quiet, cocks itself after each shot. Muzzleloader: one shot, then a 9-second reload.
   - Every shot drops. Scopes have holdover marks under the crosshair (labelled 200, 300...): put the mark for

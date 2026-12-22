@@ -20,10 +20,16 @@ static func material() -> StandardMaterial3D:
 		_mat.cull_mode = BaseMaterial3D.CULL_DISABLED
 	return _mat
 
-## tines_per_side: 1 = spike ... 5. variant picks one of a few hand-shaped jitters so racks differ.
-static func get_mesh(style: String, tines_per_side: int, variant: int) -> ArrayMesh:
-	var key := "%s_%d_%d" % [style, tines_per_side, variant]
+## How heavy a rack is: thin and short in the first years, thick with long tines on an old buck.
+const MASS := [[0.88, 0.9], [1.12, 1.08], [1.4, 1.28]]
+static var _thick := 1.0
+static var _long := 1.0
+
+## tines_per_side: 1 = spike ... 5, up to 7 on an old buck. variant picks one of a few hand-shaped jitters so racks differ.
+static func get_mesh(style: String, tines_per_side: int, variant: int, mass := 1) -> ArrayMesh:
+	var key := "%s_%d_%d_%d" % [style, tines_per_side, variant, mass]
 	if not _cache.has(key):
+		_thick = MASS[mass][0]; _long = MASS[mass][1]
 		_cache[key] = _build(style, tines_per_side, variant)
 	return _cache[key]
 
@@ -64,6 +70,8 @@ static func _typical(g: Dictionary, base: Vector3, mir: Vector3, n: int, rng: Ra
 		{"t": 0.07, "d": Vector3(0.05, 1.0, 0.45), "l": 0.075},
 		{"t": 0.64, "d": Vector3(-0.18, 1.0, 0.06), "l": 0.17},
 		{"t": 0.85, "d": Vector3(-0.22, 1.0, 0.0), "l": 0.1},
+		{"t": 0.93, "d": Vector3(-0.2, 1.0, 0.15), "l": 0.06},
+		{"t": 0.3, "d": Vector3(0.45, 1.0, -0.2), "l": 0.055},          # a sticker point off the side of the beam
 	]
 	for k in mini(n - 1, tines.size()):
 		var tn: Dictionary = tines[k]
@@ -91,6 +99,8 @@ static func _forked(g: Dictionary, base: Vector3, mir: Vector3, n: int, rng: Ran
 		_tine(g, bc, 0.45, Vector3(-0.15, 1.0, -0.35 + _j(rng, 0.1)), 0.12 * rng.randf_range(0.85, 1.1), mir, rng)
 	if n >= 4:   # front branch forks again
 		_tine(g, fc, 0.5, Vector3(0.1, 1.0, 0.5 + _j(rng, 0.1)), 0.09 * rng.randf_range(0.85, 1.1), mir, rng)
+	if n >= 6:   # an extra point low on the back branch
+		_tine(g, bc, 0.22, Vector3(0.6, 1.0, 0.1), 0.07, mir, rng)
 	if n >= 5:   # small brow (eye guard)
 		var c := _sample([bp[0], bp[1], bp[2]], 4)
 		_tine(g, {"p": c, "r": [0.022, 0.021, 0.02, 0.02, 0.019, 0.019, 0.019, 0.018, 0.018], "c0": 0.05, "c1": 0.2}, 0.3, Vector3(-0.1, 0.8, 1.0), 0.045, mir, rng)
@@ -107,11 +117,11 @@ static func _tine(g: Dictionary, curve: Dictionary, t: float, dir: Vector3, leng
 	var idx := clampi(int(round(t * (p.size() - 1))), 0, p.size() - 1)
 	var s := p[idx]
 	var r: float = curve.r[mini(idx, curve.r.size() - 1)]
-	var d := (dir * mir).normalized()
+	var d := (dir * mir).normalized(); length *= _long
 	var bend := Vector3(_j(rng, 0.2), 0, _j(rng, 0.2)) * mir
 	var pts := [s - d * r * 0.6, s + d * length * 0.45, s + (d + bend * 0.5).normalized() * length * 0.8, s + (d + bend).normalized() * length]
 	var c0: float = lerpf(curve.c0, curve.c1, float(idx) / maxf(1.0, p.size() - 1))
-	_tube(g, pts, r * 0.72, 0.004, c0, 1.0, 0.003, rng)
+	_tube(g, pts, r * 0.72 / _thick, 0.004, c0, 1.0, 0.003, rng)          # (r is already as thick as this rack is)
 
 ## Catmull-Rom resample of a control polyline
 static func _sample(ctrl: Array, per_seg: int) -> PackedVector3Array:
@@ -143,7 +153,7 @@ static func _tube(g: Dictionary, ctrl: Array, r0: float, r1: float, c0: float, c
 			normal = (normal - tan * normal.dot(tan)).normalized()   # parallel transport keeps the rings from twisting
 		var bin := tan.cross(normal)
 		var f := float(i) / (m - 1)
-		var r := lerpf(r0, r1, pow(f, 0.85))
+		var r := lerpf(r0, r1, pow(f, 0.85)) * lerpf(_thick, 1.0, f * 0.6)
 		radii.append(r)
 		var col := _col(lerpf(c0, c1, f))
 		for s in SIDES:

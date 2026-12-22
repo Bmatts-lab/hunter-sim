@@ -15,11 +15,11 @@ const AMMO := {
 		"desc": "One heavy slug. Hits like a truck out to about 90 m, then drops fast."},
 	"a44": {"name": ".357 Magnum JSP", "short": ".357", "box": 12, "price": 36, "vel": 440.0, "drag": 0.0012, "power": 0.9, "pen": 0.5,
 		"desc": "158 gr jacketed soft-point for the revolver. Keep shots under 60 m."},
-	"a223": {"name": ".223 Rem 55 gr V-Max", "short": ".223", "box": 20, "price": 32, "vel": 990.0, "drag": 0.0009, "power": 0.55, "pen": 0.38,
+	"a223": {"name": ".223 Rem 55 gr Varmint", "short": ".223", "box": 20, "price": 32, "vel": 990.0, "drag": 0.0009, "power": 0.55, "pen": 0.38,
 		"desc": "Fast, light, frangible varmint bullet. Perfect on coyotes and foxes, too light for deer."},
 	"a2250": {"name": ".22-250 Rem 55 gr Varmint", "short": ".22-250", "box": 20, "price": 48, "vel": 1100.0, "drag": 0.0008, "power": 0.6, "pen": 0.38,
 		"desc": "The fastest cartridge in the store. Laser-flat out to 400 m on predators; light for deer."},
-	"a65": {"name": "6.5 Creedmoor 143 gr ELD-X", "short": "6.5 CM", "box": 20, "price": 62, "vel": 820.0, "drag": 0.0003, "power": 1.25, "pen": 1.1,
+	"a65": {"name": "6.5 Creedmoor 143 gr Hunting", "short": "6.5 CM", "box": 20, "price": 62, "vel": 820.0, "drag": 0.0003, "power": 1.25, "pen": 1.1,
 		"desc": "Long, sleek bullet that holds its speed. The long-range deer and elk round."},
 	"a3006": {"name": ".30-06 Springfield 165 gr", "short": ".30-06", "box": 20, "price": 52, "vel": 860.0, "drag": 0.00045, "power": 1.5, "pen": 1.2,
 		"desc": "A century of elk, moose and bear. Hits hard at every sensible range."},
@@ -42,7 +42,7 @@ const WEAPONS := {
 		"magazine": 3, "zoom": [3.0, 9.0], "cycle_time": 1.3, "reload_time": 3.0, "sway": 1.12, "recoil": 0.08, "zero": 200.0, "holds": [300.0, 400.0, 500.0, 600.0], "loud": 800.0, "pitch": 0.84, "db": 2.0,
 		"desc": "Heavy-barrelled magnum zeroed at {200}. The rifle for elk and bear; it kicks and it is loud.",
 		"stats": {"Power": 0.95, "Range": 1.0, "Handling": 0.55, "Quiet": 0.0}},
-	"ar223": {"name": "AR-15 .223 Semi-Auto", "slot": "AR-15", "kind": "rifle", "ammo": ["a223"], "model": "ar15", "price": 3250,
+	"ar223": {"name": ".223 Semi-Auto Rifle", "slot": ".223 Semi", "kind": "rifle", "ammo": ["a223"], "model": "ar15", "price": 3250,
 		"magazine": 5, "zoom": [1.5, 6.0], "own_scope": true, "cycle_time": 0.22, "reload_time": 2.4, "sway": 0.95, "recoil": 0.028, "zero": 100.0,
 		"holds": [200.0, 300.0, 400.0], "loud": 600.0, "pitch": 1.15, "db": -1.0,
 		"desc": "Light, handy and fast: a shot every quarter second with its own 1.5-6x optic, zeroed at {100}. A predator gun.",
@@ -135,7 +135,7 @@ const SHOP := [
 ## What a harvest is worth before bonuses: a little for the animal, more for a good one. Hunting well for something like
 ## twenty-five hours buys everything in the store. (Before 0.19 an afternoon did.)
 static func pay(sp: Dictionary, score: float) -> float:
-	return sp.base_pay * (0.47 if sp.base in AnimalManager.SMALL else 0.27) + score * 1.15
+	return sp.base_pay * (0.47 if sp.base in AnimalManager.SMALL else 0.27) + score * 1.0
 
 static func item(id: String) -> Dictionary:
 	if WEAPONS.has(id): return WEAPONS[id]

@@ -80,6 +80,7 @@ func _ready() -> void:
 		_on_start.call_deferred()
 
 func _on_settings() -> void:
+	if animals: animals.color_blood()
 	if weapons: weapons.base_fov = Game.settings.fov
 	if Game.settings.head_tracking:
 		if not ht.bound or ht.port != int(Game.settings.ht_port): ht.start(int(Game.settings.ht_port))
@@ -96,6 +97,7 @@ func _on_start() -> void:
 		hud.loading.text = ""
 		if _host_after_build: _host_after_build = false; net.host()
 		if net.is_client(): _arrive_as_guest()
+		elif Game.lesson == "" and (Game.guide or (not Game.testing and not net.active and not _host_after_build and not Game.peaceful and Game.profile.harvests.is_empty() and not Game.profile.get("guided", false))): _begin_guide()
 		if Game.lesson != "": lesson = Lessons.new(); lesson.m = self; add_child(lesson); lesson.begin(Game.lesson)
 	_resume()
 
@@ -175,7 +177,7 @@ func _apply_gear() -> void:
 	if player == null: return
 	player.vis_mul = 0.6 if Game.owns("ghillie") else (0.8 if Game.owns("camo_forest") else 1.0)
 	player.noise_mul = 0.72 if Game.owns("boots_soft") else 1.0
-	player.calm = 0.55 if Game.peaceful else 1.0
+	player.calm = 0.55 if Game.peaceful else (0.7 if guide != null else 1.0)
 	weapons.steady = 0.6 if Game.owns("sticks") else 1.0
 	weapons.bipod = Game.owns("bipod")
 	weapons.suppressor = Game.owns("suppressor")
@@ -290,6 +292,7 @@ func _open_quick() -> void:
 	if weapons.current.kind == "weapon" and weapons.current.def.kind != "bow" and weapons.current.mag < weapons.current.def.magazine: l.append(["Reload", weapons.reload])
 	if weapons.has_thermal(weapons.current): l.append(["Thermal off" if weapons.thermal else "Thermal on", func(): weapons.thermal = not weapons.thermal])
 	l.append(["Flashlight", func(): player.flashlight.visible = not player.flashlight.visible])
+	if guide != null: l.append(["Leave the guide", func(): guide.finish()])
 	l.append(["Map", _toggle_device]); l.append(["Menu", _pause])
 	hud.quick.open(l)
 
@@ -393,6 +396,7 @@ func _process(dt: float) -> void:
 		_t = _p("weapons", _t)
 		animals.update(dt, player, wind, net.remote_hunters() if net.is_host else [])
 		if lesson != null: lesson.tick(dt)
+		if guide != null: guide.update(dt)
 		_t = _p("animals", _t)
 		water_t -= dt
 		if water_t < 0.0: water_t = 0.5; water_near = _water_near()
@@ -693,7 +697,7 @@ func _range_to_target() -> int:
 	if best:
 		var act: String = best.doing()
 		if best.dead: best.set_meta("found", true)         # seen lying there: the map may show it now
-		bino_id = "%s · %s%s · %s" % [best.sp.name, best.sex_name, (" · %d pts" % best.points) if best.points > 0 else "", act]
+		bino_id = "%s · %s%s · %s%s" % [best.sp.name, best.sex_name, (" · %d pts" % best.points) if best.points > 0 else "", act, "" if not best.protected() else (" · Protected" if best.young else " · With cubs: protected")]
 		return int(o.distance_to(best.global_position))
 	var s := 2.0
 	while s < 1600.0:
@@ -905,6 +909,9 @@ func _try_harvest() -> void:
 	elif wdef.kind == "handgun": pay *= 1.1; notes.append("Handgun harvest +10%")
 	if organs.has("Stomach"): pay *= 0.85; notes.append("Gut shot, meat damage −15%")
 	if a.shots_taken > 2: pay *= 0.9; notes.append("Multiple shots −10%")
+	if a.protected() or a.has_meta("fine"):                     # the warden: nothing for it, and a fine (never more than he has)
+		if not a.has_meta("fine"): a.set_meta("fine", mini(int(Game.profile.cash), 250 if a.sp.base == "deer" else 500))
+		pay = -float(a.get_meta("fine")); notes = ["%s protected. The warden takes it and fines you" % ("Fawns, calves and cubs are" if a.young else "A sow with cubs is")]
 	a.set_meta("pay", int(round(pay)))
 	var tracked := 0.0
 	if a.hit_pos != null and a.death_pos != null: tracked = a.hit_pos.distance_to(a.death_pos)
@@ -942,7 +949,7 @@ func _on_harvest_closed() -> void:
 	_save_world(); Game.save_profile()
 	harvesting = null
 	sfx.cash()
-	hud.show_toast("Harvest recorded · +$%d" % pay)
+	hud.show_toast("Harvest recorded · +$%d" % pay if pay >= 0 else "Fined $%d. Look with the binoculars first: they say what is protected." % -pay)
 	if not _told_empty and not net.is_client() and animals.alive() <= animals.first_count * 0.2:
 		_told_empty = true
 		hud.show_toast("Harvest recorded · +$%d\nThere is little game left here. Reset game, on the main menu, brings the animals back." % pay, 8.0)
@@ -1048,7 +1055,22 @@ func _bodies_near(p: Vector3, reach: float) -> Array:
 var lesson: Lessons = null
 
 ## From the menu. Lessons made of questions run right there; the ones with animals need the country, so the scene starts over.
+var guide: Guide = null
+
+## The guided first hunt: starts by itself for a hunter who has never harvested anything, and any time from the lessons page.
+func _begin_guide() -> void:
+	Game.guide = false; Game.peaceful = false
+	if guide != null: guide.queue_free()
+	guide = Guide.new(); guide.m = self; hud.hud.add_child(guide); _apply_gear()
+
 func _start_lesson(id: String) -> void:
+	if id == "guide":
+		if net.active: hud.show_toast("Leave the multiplayer hunt first (Multiplayer > Leave).", 5.0); return
+		if not Reserve.DEFS[hud.picked_reserve].species.keys().any(func(k): return AnimalManager.SPECIES[k].base == "deer"): hud.picked_reserve = "cascade"
+		Game.peaceful = false
+		if started and hud.picked_reserve == Reserve.id: _begin_guide(); _resume()
+		else: Game.guide = true; _travel(hud.picked_reserve)
+		return
 	if net.active: hud.show_toast("Leave the multiplayer hunt first (Multiplayer > Leave).", 5.0); return
 	if not Lessons.in_field(id): hud.ask_questions(id); return
 	if started: _save_world(true); Game.save_profile()

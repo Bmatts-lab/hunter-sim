@@ -214,7 +214,11 @@ func _build_hud() -> void:
 	status_lbl.position.y -= 96; status_lbl.grow_vertical = Control.GROW_DIRECTION_BEGIN; hud.add_child(status_lbl)
 	toast = _label("", 19); toast.set_anchors_and_offsets_preset(Control.PRESET_CENTER_TOP); toast.position.y = 180
 	toast.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER; toast.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART; toast.mouse_filter = Control.MOUSE_FILTER_IGNORE; hud.add_child(toast)
-	toast.offset_left = -520; toast.offset_right = 520                  # long ones wrap instead of running off a small screen
+	_backed(prompt); _backed(toast); _backed(status_lbl); toast.modulate.a = 0.0
+
+func _backed(l: Label) -> void:
+	var sb := StyleBoxFlat.new(); sb.bg_color = Color(0.03, 0.05, 0.04, 0.55); sb.set_corner_radius_all(5); sb.content_margin_left = 14; sb.content_margin_right = 14; sb.content_margin_top = 6; sb.content_margin_bottom = 7
+	l.add_theme_stylebox_override("normal", sb)
 
 func set_hotbar(items: Array, index: int) -> void:
 	for c in hotbar.get_children(): c.queue_free()
@@ -231,7 +235,10 @@ func set_hotbar(items: Array, index: int) -> void:
 		hotbar.add_child(p)
 
 func show_toast(msg: String, secs := 2.5) -> void:
-	toast.text = Controls.t(msg); toast.modulate.a = 1.0; toast_t = secs
+	toast.text = Controls.t(msg); toast.modulate.a = 1.0 if msg != "" else 0.0; toast_t = secs
+	# as wide as it needs to be; long ones wrap instead of running off a small screen
+	var w := minf(1040.0, minf(root.size.x - 40.0, toast.get_theme_font("font").get_multiline_string_size(toast.text, HORIZONTAL_ALIGNMENT_LEFT, -1, 19).x + 34.0))
+	toast.offset_left = -w * 0.5; toast.offset_right = w * 0.5; toast.offset_bottom = toast.offset_top
 
 func hit_marker() -> void:
 	hitmark.visible = true; hit_t = 0.25
@@ -275,7 +282,7 @@ func _process_inner(dt: float) -> void:
 	crosshair.visible = not scoped and it.kind == "weapon" and not is_bow
 	crosshair.position = state.get("aim_px", root.size / 2.0) - Vector2(2, 2)
 	bow_sight.visible = is_bow and ws.draw > 0.2
-	status_lbl.text = state.get("status", "")
+	status_lbl.text = state.get("status", ""); status_lbl.visible = status_lbl.text != ""
 	range_card.visible = state.get("card") != null
 	if range_card.visible: range_card.queue_redraw()
 	zoom_lbl.visible = scope.visible
@@ -421,7 +428,7 @@ func show_harvest(info: Dictionary) -> void:
 			["SHOTS TAKEN", str(info.shots)], ["TRACKED", Game.dist(info.tracked)]]:
 		t += "[cell][color=#a9b2aa][font_size=12]%s[/font_size][/color]\n[font_size=20]%s[/font_size]          [/cell]" % pair
 	t += "[/table]\n\n[color=#a9b2aa]Hit: %s\nTaken with: %s[/color]\n\n" % [info.organs, info.get("weapon", "")]
-	t += "[font_size=26][color=#7fc46a]+$%d[/color][/font_size]\n[color=#a9b2aa][font_size=13]%s[/font_size][/color]" % [info.pay, info.notes]
+	t += "[font_size=26][color=%s]%s$%d[/color][/font_size]\n[color=#a9b2aa][font_size=13]%s[/font_size][/color]" % ["#7fc46a" if info.pay >= 0 else "#ff8a66", "+" if info.pay >= 0 else "-", absi(info.pay), info.notes]
 	harvest_body.text = t
 	harvest_caption = "%s, %s  ·  %s  ·  score %s  ·  %s" % [info.species, info.sex, Game.weight(info.weight), info.score_text, Game.dist(info.distance)]
 	photo_rect.texture = null; photo_wait.text = "Taking the photo…"; photo_wait.visible = true
@@ -452,7 +459,7 @@ func _build_menu() -> void:
 	where.set_anchors_and_offsets_preset(Control.PRESET_BOTTOM_LEFT); where.offset_left = 14; where.offset_top = -30; where.offset_right = 520; where.offset_bottom = -8
 	menu.add_child(where)
 	var v := VBoxContainer.new(); v.custom_minimum_size = Vector2(660, 0); v.add_theme_constant_override("separation", 10); center.add_child(v)
-	var title := HBoxContainer.new(); title.alignment = BoxContainer.ALIGNMENT_CENTER; v.add_child(title)
+	var title := HBoxContainer.new(); title.alignment = BoxContainer.ALIGNMENT_CENTER; v.add_child(title); menu_title = title
 	title.add_child(_label("HUNTER", 64)); title.add_child(_label(" SIM", 64, ACCENT))
 	sub_lbl = _label("", 16, MUTED); sub_lbl.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER; v.add_child(sub_lbl)
 	_build_update_box(v)
@@ -527,6 +534,15 @@ func _build_menu() -> void:
 	fs.toggled.connect(func(on): Game.set_fullscreen(on))
 	Game.fullscreen_changed.connect(fs.set_pressed_no_signal)
 	opts.add_child(_row("Full screen" if Game.on_mac() else "Full screen (F11)", fs))
+	var ts := OptionButton.new(); var tkeys: Array = Game.TEXT_SIZES.keys()
+	for o in ["Normal", "Large", "Extra large"]: ts.add_item(o)
+	ts.selected = maxi(0, tkeys.find(str(Game.settings.get("text_size", "normal"))))
+	ts.item_selected.connect(func(i): Game.settings.text_size = tkeys[i]; Game.save_settings(); Game.apply_text_size())
+	opts.add_child(_row("Text size (as big as the window has room for)", ts))
+	var co := OptionButton.new(); co.add_item("Normal"); co.add_item("Easy to tell apart")
+	co.selected = 1 if str(Game.settings.get("colors", "normal")) == "safe" else 0
+	co.item_selected.connect(func(i): Game.settings.colors = ["normal", "safe"][i]; Game.save_settings(); settings_changed.emit())
+	opts.add_child(_row("Colors (for color blindness: blood is blue instead of red)", co))
 	var vs := OptionButton.new(); var vkeys := ["smooth", "off", "classic"]
 	for o in ["Smooth", "Off", "Classic"]: vs.add_item(o)
 	vs.selected = maxi(0, vkeys.find(str(Game.settings.vsync)))
@@ -602,7 +618,7 @@ func _build_menu() -> void:
 ## Shows one page of the menu and hides the others.
 func open_page(p: Control) -> void:
 	for q in [menu_main, menu_settings, menu_reset, menu_mp, menu_lessons, menu_controls]: q.visible = q == p
-	menu_credits.visible = false; Controls.capture = Callable(); bank_lbl.visible = p == menu_main; sub_lbl.visible = p == menu_main
+	menu_credits.visible = false; Controls.capture = Callable(); bank_lbl.visible = p == menu_main; menu_title.visible = p == menu_main or root.size.y > 800.0; sub_lbl.visible = p == menu_main
 
 ## The controller's back button in the menu. False on the front page.
 func menu_back() -> bool:
@@ -731,6 +747,7 @@ var map_foot: Label
 var menu_lessons: VBoxContainer
 var menu_controls: VBoxContainer
 var menu_credits: RichTextLabel
+var menu_title: Control
 var menu_rows := []
 var hands_lbl: Label
 var pad_pick: OptionButton

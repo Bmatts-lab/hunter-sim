@@ -4,6 +4,7 @@ class_name LessonBook
 ## Utah, New Jersey, Colorado, Wisconsin, Iowa, Maryland, New York and Virginia.
 
 const LIST := [
+	{"id": "guide", "name": "Your first hunt", "what": "a guide walks you through it"},
 	{"id": "handling", "name": "Safe gun handling", "what": "8 questions"},
 	{"id": "shoot", "name": "Shoot or don't shoot", "what": "12 scenes in the field"},
 	{"id": "placement", "name": "Where to aim", "what": "8 scenes in the field, rifle and bow"},

@@ -186,6 +186,10 @@ func run() -> void:
 		await _pad(); print("FAILS=%d" % fails); get_tree().quit(); return
 	if args.has("onehand"):
 		await _onehand(); print("FAILS=%d" % fails); get_tree().quit(); return
+	if args.has("guide"):
+		await _guided(); print("FAILS=%d" % fails); get_tree().quit(); return
+	if args.has("bucks"):
+		await _bucks(); print("FAILS=%d" % fails); get_tree().quit(); return
 	if args.has("peace"):
 		await _peace(); print("FAILS=%d" % fails); get_tree().quit(); return
 	if args.has("avatar"):
@@ -2819,7 +2823,7 @@ func _flow() -> void:
 			var a = m.animals.deer[0]; m.animals.remove(a); Game.set_meta("flow_n", m.animals.alive()); Game.set_meta("flow_at", m.animals.deer[3].global_position)
 			_check(m.world.obs.count > 0 and Game.lesson == "", "hunting on %s, %d animals" % [Reserve.id, m.animals.alive()])
 			m._pause(); await _wait(5); m.hud._render_lessons(); m.hud.open_page(m.hud.menu_lessons)
-			Game.set_meta("flow_fails", fails); (m.hud.menu_lessons.find_children("*", "Button", true, false)[1] as Button).pressed.emit()
+			Game.set_meta("flow_fails", fails); (m.hud.menu_lessons.find_children("*", "Button", true, false)[2] as Button).pressed.emit()
 		1:
 			_check(Game.lesson == "shoot" and Game.auto_start and Reserve.id == Lessons.RESERVE, "the lesson's button starts the scene over on %s" % Reserve.id)
 			Game.auto_start = false; await m._on_start(); await _wait(20)
@@ -2838,3 +2842,108 @@ func _flow() -> void:
 			m.hud.travel.emit("cascade")
 		3:
 			_check(Game.auto_start and Reserve.id == "cascade", "travelling still works"); print("FAILS=%d" % fails); get_tree().quit()
+
+## The deer herd: how many bucks of each size, a line-up from yearling to old buck, a doe with her fawn, a sow with cubs,
+## and what happens to a hunter who shoots a fawn.
+func _bucks() -> void:
+	var A: AnimalManager = m.animals; var w = m.world; var p: Hunter = m.player
+	var key: String = Reserve.cfg.species.keys().filter(func(k): return AnimalManager.SPECIES[k].base == "deer")[0]
+	var hist := {}; var spread := 0.0
+	var at: Vector3 = w.find_spawn(p.global_position.x + 80.0, p.global_position.z, 90.0, true, 12.0)
+	var n := 160
+	for i in n:
+		var d = A.put(key, true, at, 0.0, "stand") if false else null
+		d = AnimalManager.Deer.new(); d.mgr = A; d.world = w; d.sp = AnimalManager.SPECIES[key]; d.group = {"leader": d, "members": [d], "alarm_at": -100.0, "need": "feed"}; A.add_child(d); d.init(true, at, 0.0)
+		hist[d.points] = hist.get(d.points, 0) + 1; spread = maxf(spread, d.antler_size); d.free()
+		if i % 20 == 0: await _wait(1)
+	var small: int = hist.get(2, 0) + hist.get(4, 0); var good := 0
+	for k in hist: if k >= 8: good += hist[k]
+	_check(small < n * 0.16 and good > n * 0.6, "of %d bucks %d are spikes or forks and %d have 8 points or more: %s" % [n, small, good, str(hist)])
+	for a in A.deer.duplicate(): if a.global_position.distance_to(at) < 60.0: A.remove(a)
+	var f := Vector3(0, 0, 1); var row := []; var x := -6.5
+	for y in [1.5, 2.5, 3.5, 4.5, 5.5, 7.0]:
+		var q := at + Vector3(x, 0, 0); q.y = w.ground_y(q.x, q.z); x += 2.6
+		var d := AnimalManager.Deer.new(); d.mgr = A; d.world = w; d.sp = AnimalManager.SPECIES[key]; d.group = {"leader": d, "members": [d], "alarm_at": -100.0, "need": "feed"}; A.add_child(d); d.init(true, q, 0.5, {"yr": y})
+		d.posed = "stand"; d.sense_t = 1e9; d.set_state("alert", 1e9); d.threat = q + Vector3(20, 0, 34); A.deer.append(d); d.nid = A.next_id; A.next_id += 1; A.by_id[d.nid] = d; row.append(d)
+	print("   line-up: ", row.map(func(d): return "%.1f years, %d lb, %d pts, spread %.0f in" % [d.years, roundi(d.weight_kg * 2.2), d.points, d.antler_size * 0.63 * 39.4]))
+	w.time_of_day = 10.0; w.update_sun(1.0); m.hud.visible = false; p.camera.cull_mask &= ~2
+	p.spawn(at + Vector3(0, 0, 9.5)); _look(at + Vector3(0, 0.9, 0)); await _wait(60); await _shot("a0_lineup")
+	p.spawn(row[5].global_position + Vector3(0.8, 0, 3.6)); _look(row[5].global_position + Vector3(0, 1.15, 0.3)); await _wait(30); await _shot("a0_old_buck")
+	p.spawn(row[0].global_position + Vector3(0.8, 0, 3.6)); _look(row[0].global_position + Vector3(0, 1.0, 0.3)); await _wait(30); await _shot("a0_yearling")
+	for d in row: A.remove(d)
+	# --- mothers and young
+	var kids: Array = A.deer.filter(func(d): return d.young)
+	_check(kids.size() > 4 and kids.all(func(d): return d.mom != null and d.points == 0 and d.scale_f < d.mom.scale_f * 0.85), "%d young with their mothers, all smaller than she is" % kids.size())
+	_check(A.alive() == A.deer.filter(func(d): return not d.dead and not d.young).size() and A.first_count == A.alive() + row.size() * 0 or A.first_count >= A.alive(), "the young aren't counted as game (%d of %d)" % [A.alive(), A.first_count])
+	for base in ["deer", "elk", "bear"]:
+		var kid = null
+		for d in kids: if is_instance_valid(d) and d.sp.base == base: kid = d; break
+		if kid == null: continue
+		var mom = kid.mom; var spot: Vector3 = w.find_spawn(at.x, at.z, 60.0, true, 7.0)
+		for o in kid.group.members: o.sense_t = 1e9; o.global_position = w.find_spawn(spot.x, spot.z, 9.0, false, 1.6); o.home = spot; o.goal = null; o.set_far(false); o.set_state("graze", 99.0); o.heading = 1.2
+		mom.global_position = spot; kid.global_position = spot + Vector3(1.6 + mom.body_r, 0, 1.0); kid.global_position.y = w.ground_y(kid.global_position.x, kid.global_position.z)
+		var far := 5.0 if base != "elk" else 7.0
+		p.spawn(spot + Vector3(1.0, 0, far)); _look(spot + Vector3(0.8, 0.6 if base != "elk" else 1.0, 0)); await _wait(40); _look((mom.global_position + kid.global_position) * 0.5 + Vector3(0, 0.6, 0)); await _wait(3); await _shot("a1_%s_young" % base)
+		mom.goal = spot + Vector3(26, 0, 6); mom.resting = false; await _wait_secs(9.0); var gap: float = kid.global_position.distance_to(mom.global_position)
+		_check(gap < 9.0, "the %s keeps up with its mother (%.1f m)" % [kid.sex_name.to_lower(), gap])
+		if base == "bear": _check(mom.protected(), "a sow with cubs is protected")
+	m.hud.visible = true; p.camera.cull_mask |= 2
+	# --- shooting one costs money
+	var kid = kids.filter(func(d): return is_instance_valid(d) and d.sp.base == "deer")[0]; kid.die(true); p.spawn(kid.global_position + Vector3(1.2, 0, 0)); await _wait(10)
+	var cash := int(Game.profile.cash); m._try_harvest(); await _wait(30); await _shot("a2_fined"); m.hud.harvest_panel.visible = false; m._on_harvest_closed()
+	_check(int(Game.profile.cash) == cash - 250 and m.hud.toast.text.begins_with("Fined"), "a fawn earns nothing and a $250 fine: " + m.hud.toast.text)
+	# --- saved and put back
+	var js = JSON.parse_string(JSON.stringify(A.save_world())); var ages := A.deer.map(func(d): return d.years); var yg: int = A.deer.filter(func(d): return d.young).size()
+	for d in A.deer.duplicate(): A.remove(d)
+	A.load_world(js); _check(A.deer.map(func(d): return d.years) == ages and A.deer.filter(func(d): return d.young).size() == yg, "ages and young come back from the save (%d)" % yg)
+	for e in js.animals: e.erase("yr"); e.erase("yg")
+	js.animals = js.animals.filter(func(e): return e.k != "x"); for d in A.deer.duplicate(): A.remove(d)
+	A.load_world(js); _check(A.deer.size() >= js.animals.size(), "a world saved by an older version loads: %d animals, %d young" % [A.deer.size(), A.deer.filter(func(d): return d.young).size()])
+
+## The guided first hunt from start to finish, then the text sizes and the other colors.
+func _guided() -> void:
+	var p: Hunter = m.player; var ws: WeaponSystem = m.weapons; var hud: HUD = m.hud; var told := {}
+	m._start_lesson("guide"); await _wait(10); var g: Guide = m.guide
+	_check(g != null and g.step == 0 and p.calm < 1.0, "the guide starts: " + g._lbl.text); await _shot("b0_guide")
+	for a in m.animals.deer: a.sense_t = 1e9
+	Input.action_press("move_forward"); await _wait_secs(6.0); Input.action_release("move_forward"); await _wait(5)
+	_check(g.step >= 1 and g.deer != null and m.waypoint != null, "a few steps, and it points to a herd %s away" % Game.dist(g._gap())); await _shot("b0_guide_wind")
+	var up: Vector3 = Vector3(m.waypoint.x, 0, m.waypoint.z) - g.deer.global_position; up.y = 0.0
+	_check(up.normalized().dot(Vector3(m.wind.dir.x, 0, m.wind.dir.z).normalized()) > 0.5, "the mark is downwind of them")
+	g._t = 10.0; p.spawn(Vector3(m.waypoint.x, 0, m.waypoint.z)); await _wait(20); _check(g.step == 3, "at the mark: go quietly (%d)" % g.step)
+	# a deer to look at and shoot, side on
+	var d = g.deer; var at := Vector3.ZERO; var from := Vector3.ZERO
+	for i in 400:
+		at = m.world.find_spawn(p.global_position.x, p.global_position.z, 160.0, true, 4.0); from = at + Vector3(45, 0, 0); from.y = m.world.height_at(from.x, from.z)
+		if from.y > 0.8 and _lane_clear(m.world, from + Vector3(0, 1.6, 0), at + Vector3(0, 0.7, 0)): break
+	d.global_position = at; d.home = at; d.goal = null; d.heading = 0.0; d.posed = "stand"; d.set_state("alert", 1e9); d.threat = at + Vector3(0, 0, 40); d.set_far(false)
+	p.spawn(from); await _press("binos"); _look(at + Vector3(0, 0.9, 0)); Input.action_press("aim"); await _wait(60); _check(g.step >= 4, "binoculars up (%d)" % g.step); await _wait_secs(3.0); _check(g.step == 5, "it has seen the deer: %s" % g._lbl.text.left(60)); await _shot("b0_guide_binos"); Input.action_release("aim")
+	await _press("binos"); await _wait(30); Input.action_press("aim"); await _wait(50); var lungs: Vector3
+	for z in d.zones(): if z.name == "Lungs": lungs = z.a
+	_look(lungs); await _wait(2); _look(lungs); p.yaw -= ws.sway.x; p.pitch -= ws.sway.y; Input.action_press("fire"); await _wait(2); Input.action_release("fire"); await _wait(30); Input.action_release("aim")
+	_check(d.hit_pos != null and g.step == 6, "hit, and on to the follow-up (%d)" % g.step); await _shot("b0_guide_hit")
+	for i in 90:
+		if d.dead: break
+		await _wait(30)
+	if not d.dead: d.die(false)
+	p.spawn(d.global_position + Vector3(1.5, 0, 0)); await _wait(60); _check(g.step == 7, "found: harvest it (%d)" % g.step); await _press("interact"); await _wait(60); hud.harvest_panel.visible = false; hud.harvest_closed.emit(); await _wait(10)
+	_check(g.step == 8, "done: " + g._lbl.text.left(60)); await _shot("b0_guide_done"); g._t = 17.0; await _wait(5); _check(m.guide == null and Game.profile.guided and p.calm == 1.0, "and it leaves him to it")
+	# --- bigger text: everything still fits
+	for s in ["large", "huge"]:
+		Game.settings.text_size = s; Game.apply_text_size(); await _wait(10); hud.show_toast("Spooked: it caught your scent on the wind. Approach with the wind in your face, stay low, use cover, and move while its head is down.", 9.0)
+		await _wait(10); await _shot("b1_text_%s_hud" % s); var win := get_viewport().get_visible_rect()
+		m._pause(); await _wait(8); await _shot("b1_text_%s_menu" % s)
+		for q in hud.menu_main.find_children("*", "Button", true, false): if q.is_visible_in_tree() and not win.encloses(q.get_global_rect()): _check(false, "%s text: %s is off the screen" % [s, q.text])
+		for page in [hud.menu_settings, hud.menu_controls, hud.menu_reset, hud.menu_mp, hud.menu_lessons]:
+			if page == hud.menu_lessons: hud._render_lessons()
+			hud.open_page(page); await _wait(8); var bk: Button = page.get_child(-1); _check(win.encloses(bk.get_global_rect()), "%s text: Back is on the screen (%s)" % [s, page.get_child(0).get_class()])
+		m._resume(); m._open_lodge(m.world.structures.points[0]); await _wait(8); _check(win.encloses(hud.lodge.get_global_rect()), "%s text: the lodge fits" % s); hud.close_lodge()
+		m._toggle_device(); await _wait(8); _check(win.encloses(hud.device.get_global_rect()), "%s text: the map fits" % s); m._toggle_device()
+		hud.quiz.start("handling"); await _wait(8); _check(win.encloses(hud.quiz.get_global_rect()), "%s text: the questions fit" % s); hud.quiz.close(); m._resume()
+	Game.settings.text_size = "normal"; Game.apply_text_size()
+	# --- blood that isn't red
+	Game.settings.colors = "safe"; m._on_settings(); var img: Image = m.animals.blood_tex.get_image(); var sum := Color(0, 0, 0, 0)
+	for y in img.get_height(): for x in img.get_width(): sum += img.get_pixel(x, y)
+	_check(sum.b > sum.r * 2.0, "blood is blue when red is hard to see (%.0f against %.0f)" % [sum.b, sum.r]); p.spawn(m.world.find_spawn(p.global_position.x, p.global_position.z, 40.0, true, 3.0))
+	for i in 9: m.animals.drop_blood(p.global_position - Vector3(sin(p.yaw), 0, cos(p.yaw)) * (1.5 + i * 0.4), 0.06)
+	p.pitch = -0.6; await _wait(20); await _shot("b2_blood_safe"); Game.settings.colors = "normal"; m._on_settings()

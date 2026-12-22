@@ -19,6 +19,7 @@ var testing := false            # automated test run: uses a throw-away profile 
 var auto_start := false         # set before reloading the scene to travel straight into another reserve
 var peaceful := false           # walking and watching: no gun on the belt, a camera instead
 var lesson := ""                # set before reloading the scene to start a safety lesson in the field ("" = an ordinary hunt)
+var guide := false              # start the next hunt with the guide (Guide)
 var pending_join := ""          # set before reloading the scene to join a multiplayer hunt from a solo one
 
 func _ready() -> void:
@@ -41,6 +42,7 @@ func _ready() -> void:
 	AudioServer.set_bus_volume_db(0, linear_to_db(settings.volume))
 	if bool(settings.get("fullscreen", false)) and not testing: set_fullscreen(true)
 	apply_vsync()
+	get_window().size_changed.connect(apply_text_size, CONNECT_DEFERRED); apply_text_size.call_deferred()
 	apply_render_scale.call_deferred()
 	# started from one of the "If it crashes - try Mode N" files: that mode works on this PC, so keep it for
 	# the next start too (and after updates, which restart the game without the batch file)
@@ -77,6 +79,13 @@ func text(s: String) -> String:
 		var t := str(r) if r < 1000 else "%d,%03d" % [r / 1000, r % 1000]
 		out += s.substr(at, mt.get_start() - at) + t + " yd"; at = mt.get_end()
 	return out + s.substr(at)
+
+## Text size, from Settings: everything drawn flat on the screen grows, as far as the menus still fit the window.
+const TEXT_SIZES := {"normal": 1.0, "large": 1.25, "huge": 1.5}
+func text_scale() -> float:
+	return clampf(minf(float(TEXT_SIZES.get(str(settings.get("text_size", "normal")), 1.0)), get_window().size.y / 700.0), 1.0, 1.5)
+func apply_text_size() -> void:
+	if not is_equal_approx(get_window().content_scale_factor, text_scale()): get_window().content_scale_factor = text_scale()
 
 ## Full screen, from Settings, F11 or Alt+Enter. Leaving it puts the window back the way it was.
 signal fullscreen_changed(on)

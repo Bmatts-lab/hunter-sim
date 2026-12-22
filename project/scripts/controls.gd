@@ -222,7 +222,7 @@ func label(id: String) -> String:
 ## Text with {interact} and the like filled in. Driving and walking have no single button, so they are words here.
 func t(s: String) -> String:
 	if not s.contains("{"): return s
-	s = s.replace("{steer}", ("the stick" if one_stick() else "the left stick") if by_pad else "W, A, S and D").replace("{brake}", label("run"))
+	s = s.replace("{steer}", ("the stick" if one_stick() else "the left stick") if by_pad else ("a click of the mouse" if mode() == "mouse" else "W, A, S and D")).replace("{brake}", label("run"))
 	for a in ACTIONS:
 		var k: String = "{" + a.id + "}"; var i := s.find(k)
 		while i >= 0:

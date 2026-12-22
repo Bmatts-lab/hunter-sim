@@ -82,6 +82,9 @@ const SIMPLE := {
 		"bones": {"neck": "spine.005_09", "chest": "spine.003_07", "spine": "spine.001_05", "pelvis": "spine_01"}},
 }
 ## Small, quick animals: simulated in detail and animated at full rate only within a shorter range.
+## The young of each kind: how heavy against a small female, how big, and what they are called.
+const YOUNG := {"deer": {"weight": 0.42, "size": 0.7, "name": "Fawn"}, "elk": {"weight": 0.4, "size": 0.68, "name": "Calf"}, "bear": {"weight": 0.25, "size": 0.55, "name": "Cub"}}
+var skins := {}                  # build -> skin (see Deer._shape_body)
 const SMALL := ["turkey", "coyote", "fox", "raccoon", "bobcat"]
 var targets := {}              # species key -> head count for the current reserve
 
@@ -109,7 +112,7 @@ func setup(w) -> void:
 	targets = {}
 	for key in Reserve.cfg.species: targets[key] = maxi(1, roundi(Reserve.cfg.species[key] * k))
 	await _prepare_assets()
-	blood_tex = _make_blood_texture()
+	blood_tex = _make_blood_texture(); color_blood()
 
 # ------------------------------------------------------------ one-time asset prep
 func _prepare_assets() -> void:
@@ -257,13 +260,26 @@ func spawn_group(center: Vector3, key := "deer") -> void:
 		deer.append(d)
 		d.nid = next_id; next_id += 1; by_id[d.nid] = d
 		if net and net.is_host: net.animal_event("spawn", d.nid, d.describe())
+	_add_young(group)
+
+## About half the grown females have young with them: a fawn or two, a calf, one to three cubs.
+func _add_young(group: Dictionary) -> void:
+	for m in group.members.duplicate():
+		if m.male or m.dead or m.young or not YOUNG.has(m.sp.base) or rng.randf() > (0.5 if m.sp.base != "elk" else 0.35): continue
+		var n := 1 if m.sp.base == "elk" else (1 + int(rng.randf() < 0.3) if m.sp.base == "deer" else rng.randi_range(1, 3))
+		for i in n:
+			var d := Deer.new(); d.mgr = self; d.world = world; d.group = group; d.sp = m.sp; add_child(d)
+			d.init(rng.randf() < 0.5, world.find_spawn(m.global_position.x, m.global_position.z, 5.0, false, 0.8), m.heading, {"yg": true, "yr": 0.4})
+			d.mom = m; group.members.append(d); deer.append(d)
+			d.nid = next_id; next_id += 1; by_id[d.nid] = d
+			if net and net.is_host: net.animal_event("spawn", d.nid, d.describe())
 
 ## One animal exactly here, for a safety lesson: it stands (or runs back and forth across the view) until it is shot.
 func put(key: String, male: bool, at: Vector3, h: float, pose: String):
 	var sp: Dictionary = SPECIES[key]; var d := Deer.new()
 	d.mgr = self; d.world = world; d.sp = sp; d.group = {"leader": d, "members": [d], "alarm_at": -100.0, "need": "feed"}
 	add_child(d)
-	d.init(male, at, h, {"w": lerpf(sp.weight_m[0], sp.weight_m[1], 0.62)} if male else {})
+	d.init(male, at, h, {"yr": 4.5} if male else {})
 	d.posed = pose; d.pose_t = 3.2; d.sense_t = 1e9; d.set_state("alert", 1e9); d.threat = at + Vector3(sin(h), 0, cos(h)) * 40.0
 	deer.append(d); d.nid = next_id; next_id += 1; by_id[d.nid] = d
 	return d
@@ -282,7 +298,7 @@ func _place(key: String, avoid: Vector3, min_dist: float) -> bool:
 func count_alive(key: String) -> int:
 	var n := 0
 	for d in deer:
-		if not d.dead and d.sp.key == key: n += 1
+		if not d.dead and not d.young and d.sp.key == key: n += 1
 	return n
 
 func populate(avoid: Vector3, _groups := 0) -> void:
@@ -290,7 +306,7 @@ func populate(avoid: Vector3, _groups := 0) -> void:
 		var tries := 0
 		while count_alive(key) < targets[key] and tries < 400:
 			tries += 1; _place(key, avoid, 200.0)
-	first_count = deer.size()
+	first_count = alive()
 
 ## One alarm sound per herd, not one per animal.
 func alarm_sound(src) -> void:
@@ -364,6 +380,18 @@ func raycast(a: Vector3, b: Vector3):
 		if h and (best == null or h.t < best.t):
 			best = h; best.animal = d
 	return best
+
+## Blood is red, or blue for hunters who can't tell red from green (Settings: Colors).
+func color_blood() -> void:
+	if blood_tex == null: return
+	var img := _make_blood_texture().get_image()
+	if str(Game.settings.get("colors", "normal")) == "safe":
+		if img.is_compressed(): img.decompress()
+		for y in img.get_height():
+			for x in img.get_width():
+				var c := img.get_pixel(x, y); var v := maxf(c.r, maxf(c.g, c.b))
+				img.set_pixel(x, y, Color(v * 0.1, minf(1.0, v * 1.1), minf(1.0, v * 2.4), c.a))
+	blood_tex.set_image(img)
 
 func drop_blood(pos: Vector3, rate: float, relay := true) -> void:
 	if relay and net and net.is_host: net.animal_event("blood", 0, [pos, rate])
@@ -446,7 +474,7 @@ func save_world() -> Dictionary:
 		if d.is_queued_for_deletion(): continue
 		var g := herds.find(d.group)
 		if g < 0: g = herds.size(); herds.append(d.group)
-		var e := {"k": d.sp.key, "m": d.male, "w": snappedf(d.weight_kg, 0.01), "ps": d.antler_per_side, "av": d.antler_variant, "g": g, "l": d.group.leader == d,
+		var e := {"k": d.sp.key, "m": d.male, "w": snappedf(d.weight_kg, 0.01), "ps": d.antler_per_side, "av": d.antler_variant, "yr": d.years, "yg": d.young, "g": g, "l": d.group.leader == d,
 			"p": _v(d.global_position), "h": snappedf(wrapf(d.heading, -PI, PI), 0.01), "hm": _v(d.home)}
 		if d.dead or d.hit_pos != null or d.state == "wounded" or d.bleed_rate > 0.0:
 			who[d.get_instance_id()] = list.size()
@@ -471,14 +499,17 @@ var _trails := {}                # prints and blood waiting for the track system
 ## Puts a saved world back. False when there is none to put back (then the reserve is filled afresh).
 func load_world(s: Dictionary) -> bool:
 	if int(s.get("v", 0)) != 1 or not s.get("animals") is Array: return false
-	var herds := []
+	var herds := []; var older := false
 	for w in s.get("herds", []): herds.append({"leader": null, "members": [], "alarm_at": -100.0, "need": "feed", "wary": float(w), "wary_at": Time.get_ticks_msec()})
 	for e in s.animals:
 		if not SPECIES.has(e.get("k", "")) or int(e.g) >= herds.size(): continue
 		var d := Deer.new(); var g: Dictionary = herds[int(e.g)]; var p: Vector3 = _from(e.p); var h: Dictionary = e.get("hurt", {})
 		d.mgr = self; d.world = world; d.group = g; d.sp = SPECIES[e.k]; add_child(d)
 		p.y = world.ground_y(p.x, p.z)
-		d.init(bool(e.m), p, float(e.h), {"w": e.w, "ps": e.ps, "av": e.av})
+		# a world saved before 0.19: bucks nobody has shot at are drawn again, in the new sizes
+		var look := {"w": e.w, "ps": e.ps, "av": e.av, "yr": e.get("yr", 3.5), "yg": e.get("yg", false)}
+		if not e.has("yr"): older = true; if h.is_empty() and bool(e.m) and d.sp.base in ["deer", "elk"]: look = {}
+		d.init(bool(e.m), p, float(e.h), look)
 		var home = _from(e.hm); if home != null: d.home = home
 		g.members.append(d)
 		if bool(e.l) or g.leader == null: g.leader = d
@@ -498,7 +529,8 @@ func load_world(s: Dictionary) -> bool:
 		if h.is_empty(): continue
 		if d.bleed_rate > 0.0 or not d.wounds.is_empty():
 			d.flee_from = d.hit_pos if d.hit_pos != null else p; d.set_state("wounded"); d.bedded = bool(h.bedded)
-	first_count = maxi(int(s.get("first", 0)), deer.size())
+	if older: for g in herds: _add_young(g)
+	first_count = maxi(int(s.get("first", 0)), alive())
 	_trails = s
 	return true
 
@@ -515,7 +547,7 @@ func load_trails() -> void:
 
 func alive() -> int:
 	var n := 0
-	for d in deer: if not d.dead: n += 1
+	for d in deer: if not d.dead and not d.young: n += 1          # the young aren't game
 	return n
 
 # ------------------------------------------------------------ multiplayer
@@ -615,7 +647,29 @@ class Deer extends Node3D:
 	var posed := ""              # held for a lesson: "stand" or "run"
 	var pose_t := 0.0
 	var sex_name: String:
-		get: return sp.male if male else sp.female
+		get: return YOUNG[sp.base].name if young else (sp.male if male else sp.female)
+	var years := 3.0
+	var young := false           # a fawn, calf or cub: stays with its mother, and is protected
+	var mom = null
+	## Not to be shot: the young, and a sow with cubs.
+	func protected() -> bool:
+		if young: return true
+		return sp.base == "bear" and not male and group.members.any(func(o): return o.young and not o.dead)
+	## Beside its mother: walks when she walks, lies down when she lies down.
+	func _stay_close(dt: float) -> bool:
+		if not young: return false
+		if mom == null or not is_instance_valid(mom) or mom.dead:
+			mom = null
+			for o in group.members: if not o.young and not o.dead and (mom == null or not o.male): mom = o
+			if mom == null: return false
+		var gap := Vector2(mom.global_position.x - global_position.x, mom.global_position.z - global_position.z).length()
+		resting = mom.resting and gap < 6.0; state_t = 5.0
+		pose_t -= dt
+		if gap > 5.0 + body_r or pose_t < 0.0 and not resting:
+			pose_t = rnd.randf_range(4.0, 12.0)
+			var ang: float = mom.heading + (PI * 0.5 if nid % 2 == 0 else -PI * 0.5) + rnd.randf_range(-0.7, 0.7); var off: float = mom.body_r + body_r + rnd.randf_range(0.9, 2.6)
+			goal = mom.global_position + Vector3(sin(ang) * off, 0, cos(ang) * off)
+		return true
 	var male := false
 	var weight_kg := 50.0
 	var scale_f := 1.0
@@ -697,10 +751,15 @@ class Deer extends Node3D:
 		rnd.randomize()
 		male = is_male
 		var wr: Array = sp.weight_m if male else sp.weight_f
+		young = bool(fixed.get("yg", false))
+		years = float(fixed.get("yr", _roll_years()))
 		weight_kg = lerpf(wr[0], wr[1], pow(rnd.randf(), 1.3))
+		if male and sp.base in ["deer", "elk"]: weight_kg = lerpf(wr[0], wr[1], clampf(pow(clampf((years - 1.0) / 5.5, 0.0, 1.0), 0.7) * 0.86 + rnd.randf() * 0.14, 0.0, 1.0))
+		if young: weight_kg = sp.weight_f[0] * YOUNG[sp.base].weight * rnd.randf_range(0.85, 1.15)
 		if fixed.has("w"): weight_kg = float(fixed.w)
 		antler_per_side = int(fixed.get("ps", 0)); antler_variant = int(fixed.get("av", -1))
 		scale_f = lerpf(sp.scale[0], sp.scale[1], inverse_lerp(sp.weight_f[0], sp.weight_m[1], weight_kg))
+		if young: scale_f = sp.scale[0] * YOUNG[sp.base].size * rnd.randf_range(0.94, 1.06)
 		model = SCENES[sp.base].instantiate()
 		var holder := Node3D.new(); add_child(holder); holder.add_child(model)
 		AnimalManager._orient_model(model, sp.offset_z)
@@ -743,11 +802,12 @@ class Deer extends Node3D:
 					if sp.base == "bear": m.roughness = 0.62; m.metallic_specular = 0.4     # a glossy, oily coat
 					if sp.has("tint"): m.albedo_color = sp.tint                     # coat colour of this kind
 					mi.set_surface_override_material(si, m)
-		if sp.base == "deer" and male: _add_antlers()
+		_shape_body()
+		if sp.base == "deer" and male and not young: _add_antlers()
 		if sp.base == "elk":
-			var age := inverse_lerp(sp.weight_m[0], sp.weight_m[1], weight_kg)
-			for mi in model.find_children("Chifre*", "MeshInstance3D", true, false): mi.visible = male
-			if male: points = 8 + int(age * 3.99) * 2; antler_size = lerpf(0.7, 1.0, age)
+			var age := clampf(inverse_lerp(sp.weight_m[0], sp.weight_m[1], weight_kg), 0.0, 1.0)
+			for mi in model.find_children("Chifre*", "MeshInstance3D", true, false): mi.visible = male and not young
+			if male and not young: points = 8 + int(age * 3.99) * 2; antler_size = lerpf(0.7, 1.0, age)
 		heading = h
 		home = pos
 		global_position = pos
@@ -757,32 +817,86 @@ class Deer extends Node3D:
 		_play(TURKEY_WALK if sp.base == "turkey" else (SIMPLE[sp.base].idle if SIMPLE.has(sp.base) else "Stand_Eating_01"))
 		ap.seek(rnd.randf() * 1.7, true)
 
+	## A herd's bucks: a few yearlings, mostly grown ones, and now and then an old one worth a long wait.
+	func _roll_years() -> float:
+		var r := rnd.randf(); var y := 7.0
+		for c in [[0.08, 1.5], [0.24, 2.5], [0.5, 3.5], [0.76, 4.5], [0.93, 5.5]]:
+			if r < c[0]: y = c[1]; break
+		return y
+
 	func _add_antlers() -> void:
-		# young bucks get the small set, mature bucks the large one; size scales with age/weight
-		var age := clampf(inverse_lerp(sp.weight_m[0], sp.weight_m[1], weight_kg), 0.0, 1.0)
 		# whitetails grow tines off one beam; mule and black-tailed deer grow forked racks
 		var style := "typical" if sp.key == "whitetail" else "forked"
-		var per_side := clampi(1 + int(age * 4.6 + rnd.randf_range(-0.6, 0.6)), 1, 5)
+		var r := rnd.randf(); var top := 7 if style == "typical" else 6
+		var per_side := 1 if years < 2.0 and r < 0.35 else 2
+		if years >= 5.0: per_side = 4 if r < 0.12 else (5 if r < 0.62 or years < 6.0 and r < 0.8 else (6 if r < 0.93 else top))
+		elif years >= 4.0: per_side = 4 if r < 0.5 else 5
+		elif years >= 3.0: per_side = 3 if r < 0.22 else (4 if r < 0.88 else 5)
+		elif years >= 2.0: per_side = 2 if r < 0.15 else (3 if r < 0.7 else 4)
 		if antler_per_side > 0: per_side = antler_per_side
 		if antler_variant < 0: antler_variant = rnd.randi() % 3
 		antler_per_side = per_side
 		antler_big = per_side >= 4
-		antler_size = lerpf(0.78, 1.0, age) * sp.antler[1] / 1.1   # biggest mule deer rack ~80 cm outside spread
+		var grown := clampf((years - 1.5) / 5.5, 0.0, 1.0)
+		antler_size = lerpf(0.6, 1.2, pow(grown, 0.62)) * sp.antler[1] / 1.1          # the widest mule deer rack is about 33 inches across
 		points = per_side * 2
 		var att := BoneAttachment3D.new()
 		att.bone_name = "RigHead_00"
 		sk.add_child(att)
-		var mi := MeshInstance3D.new(); mi.mesh = Antlers.get_mesh(style, per_side, antler_variant)
+		var mi := MeshInstance3D.new(); mi.mesh = Antlers.get_mesh(style, per_side, antler_variant, 0 if years < 3.0 else (1 if years < 5.0 else 2))
 		mi.transform = mgr.rack_xf * Transform3D(Basis().scaled(Vector3.ONE * antler_size), Vector3.ZERO)
 		att.add_child(mi)
 
+	## Every deer is the same model, so the build is changed in the skin: a grown buck has a thick neck and a deep chest, a
+	## yearling is slim, a fawn has a big head on a thin neck. Done in the bind poses, so it costs nothing while it moves.
+	func _shape_body() -> void:
+		if not sp.base in ["deer", "elk", "bear"]: return
+		var k := {"neck": 1.0, "chest": 1.0, "belly": 1.0, "head": 1.0}; var id := "f"
+		if young: k = {"neck": 0.84, "chest": 0.9, "belly": 0.88, "head": 1.2}; id = "y"
+		elif male and sp.base != "bear":
+			var g := clampf((years - 1.5) / 4.0, 0.0, 1.0); id = "m%d" % roundi(g * 4.0); g = roundi(g * 4.0) / 4.0
+			k = {"neck": lerpf(1.0, 1.42, g) if sp.base == "deer" else lerpf(1.0, 1.15, g), "chest": lerpf(0.98, 1.17, g), "belly": lerpf(0.96, 1.08, g), "head": lerpf(1.0, 1.05, g)}
+		elif male: k = {"neck": 1.12, "chest": 1.08, "belly": 1.05, "head": 1.06}; id = "m"
+		else: return
+		var part := {}                                    # bone -> how much thicker
+		for c in [["RigNeck1_019", "neck"], ["RigChest_013", "chest"], ["RigSpine1_011", "belly"]]: part[bones[c[0]]] = k[c[1]]
+		var up: int = sk.get_bone_parent(bones["RigHead_00"])
+		while up >= 0 and up != bones["RigChest_013"]: part[up] = k.neck; up = sk.get_bone_parent(up)
+		up = sk.get_bone_parent(bones["RigChest_013"])
+		while up >= 0 and up != bones["RigPelvis_02"]: part[up] = k.belly; up = sk.get_bone_parent(up)
+		var head: int = bones["RigHead_00"]
+		for mi in model.find_children("*", "MeshInstance3D", true, false):
+			if mi.skin == null: continue
+			var key := "%s|%s|%s" % [sp.base, id, mi.name]
+			if not mgr.skins.has(key):
+				var skin: Skin = mi.skin.duplicate()
+				for i in skin.get_bind_count():
+					var b := skin.get_bind_bone(i)
+					if b < 0 or skin.get_bind_name(i) != "": b = sk.find_bone(skin.get_bind_name(i))
+					if b < 0: continue
+					var on_head := b; while on_head >= 0 and on_head != head: on_head = sk.get_bone_parent(on_head)
+					if on_head == head:                               # the whole head, ears and jaw, grows from the head bone
+						if k.head == 1.0: continue
+						var rel := sk.get_bone_global_rest(head).affine_inverse() * sk.get_bone_global_rest(b)
+						skin.set_bind_pose(i, rel.affine_inverse() * Transform3D(Basis().scaled(Vector3.ONE * k.head), Vector3.ZERO) * rel * skin.get_bind_pose(i)); continue
+					if not part.has(b) or part[b] == 1.0: continue
+					var axis := Vector3.UP                            # thicker round the bone, not longer
+					var kids := sk.get_bone_children(b)
+					for c in kids: if part.has(c) or c == head: axis = sk.get_bone_rest(c).origin.normalized()
+					var s: float = part[b]; var e := 1.0 - s
+					var basis := Basis(Vector3(s + e * axis.x * axis.x, e * axis.x * axis.y, e * axis.x * axis.z), Vector3(e * axis.x * axis.y, s + e * axis.y * axis.y, e * axis.y * axis.z), Vector3(e * axis.x * axis.z, e * axis.y * axis.z, s + e * axis.z * axis.z))
+					skin.set_bind_pose(i, Transform3D(basis, Vector3.ZERO) * skin.get_bind_pose(i))
+				mgr.skins[key] = skin
+			mi.skin = mgr.skins[key]
+
 	## What another machine needs to show this animal exactly.
 	func describe() -> Dictionary:
-		return {"nid": nid, "key": sp.key, "male": male, "w": weight_kg, "ps": antler_per_side, "av": antler_variant,
+		return {"nid": nid, "key": sp.key, "male": male, "w": weight_kg, "ps": antler_per_side, "av": antler_variant, "yr": years, "yg": young,
 			"pos": global_position, "h": heading, "dead": dead, "wounds": Array(wounds), "shooter": shooter}
 
 	var trophy_score: float:
 		get:
+			if young: return 0.0
 			if sp.base == "turkey": return snappedf(weight_kg * (5.0 if male else 3.0), 0.1)
 			if sp.base == "bear": return snappedf(weight_kg * 1.1, 0.1)
 			if SIMPLE.has(sp.base): return snappedf(weight_kg * 1.5, 0.1)          # predators: scored on the pelt (body size)
@@ -1097,13 +1211,14 @@ class Deer extends Node3D:
 				if lure != null:
 					lure_t -= dt; goal = lure
 					if lure_t < 0.0: lure = null; goal = null
+				elif _stay_close(dt): pass
 				elif sp.base != "bear": _routine(dt)
 				if goal != null and not resting:
-					target_speed = (sp.trot if lure != null and SIMPLE.has(sp.base) and sp.base != "raccoon" else sp.walk * (1.0 if lure != null else 0.6)); turn_to = goal      # predators come to a call at a trot (a bobcat's "trot" is a slow stalk)
+					target_speed = sp.trot * 0.8 if young and mom != null and mom.global_position.distance_to(global_position) > 10.0 else (sp.trot if lure != null and SIMPLE.has(sp.base) and sp.base != "raccoon" else sp.walk * (1.0 if lure != null else 0.6)); turn_to = goal      # predators come to a call at a trot (a bobcat's "trot" is a slow stalk)
 					if Vector2(goal.x - global_position.x, goal.z - global_position.z).length() < 2.0:
 						goal = null
 						if lure != null: lure = null; state_t = 20.0 + rnd.randf() * 25.0      # arrived: stand and look for the caller
-				if state_t < 0.0 and lure == null:
+				if state_t < 0.0 and lure == null and not young:
 					state_t = 6.0 + rnd.randf() * 18.0
 					if not resting and rnd.randf() < 0.55: _pick_goal()
 			"alert":
@@ -1270,6 +1385,7 @@ class Deer extends Node3D:
 		elif s < 6.5: n = "Trot"
 		elif s < 10.5: n = "Run"
 		else: n = "Sprint"
+		if posed == "stand": n = "Stand_Breathing_01"                  # head up, looking on
 		_play(n, 0.25)
 		var ns: float = mgr.native_speed[sp.base].get(n, 0.0)
 		ap.speed_scale = clampf(s / (ns * scale_f), 0.4, 2.2) if ns > 0.1 and s > 0.15 else 1.0
