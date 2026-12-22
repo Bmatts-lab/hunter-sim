@@ -1329,7 +1329,18 @@ class Deer extends Node3D:
 		for s in seen:
 			through.append([s[0].name, s[1]])
 			if s[0].type != "muscle" or not has_organ: out.append(s[0])
-		return {"zones": out, "through": through, "reach": reach}
+		# how far it was inside the animal, and whether it came out again
+		var depth := 0.0; var s2 := 0.0
+		while s2 <= reach + 0.03:
+			var q := at + dir * s2
+			for z in zones():
+				if _near_line(q, z.a, z.b if z.has("b") else z.a) < z.r: depth = s2; break
+			s2 += 0.03
+		return {"zones": out, "through": through, "reach": reach, "depth": minf(depth, reach), "out": depth < reach - 0.03}
+
+	static func _near_line(q: Vector3, a: Vector3, b: Vector3) -> float:
+		var d := b - a; var l := d.length_squared()
+		return q.distance_to(a + d * clampf((q - a).dot(d) / l, 0.0, 1.0)) if l > 1e-9 else q.distance_to(a)
 
 	static func _seg_sphere(a: Vector3, b: Vector3, c: Vector3, r: float) -> float:
 		var d := b - a; var f := a - c

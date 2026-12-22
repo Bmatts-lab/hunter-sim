@@ -202,6 +202,13 @@ static func lodge_pos() -> Vector2:
 		"northwoods": return Vector2(river_trail_x(-60.0) + 24.0, -40.0)
 	return Vector2(river_trail_x(0.0) + 24.0, 0.0)
 
+## The lodge's shooting range: [bench x, bench z, the way it points (radians, 0 = +Z, a quarter turn = +X)].
+## Picked by tools/find_range.gd: the bench can see all the way to 400 yards.
+static func range_line() -> Array:
+	var p: Array = {"granite": [20.0, 19.0, 0.0], "northwoods": [80.0, 23.0, 108.0], "prairie": [10.0, 19.0, 0.0]}.get(id, [170.0, 27.0, 153.0])
+	var b: Vector2 = lodge_pos() + Vector2(sin(deg_to_rad(p[0])), cos(deg_to_rad(p[0]))) * p[1]
+	return [b.x, b.y, deg_to_rad(p[2])]
+
 ## Outpost camps: [name, x, z]. You can rest, re-supply and fast travel at them.
 static func camps() -> Array:
 	match id:

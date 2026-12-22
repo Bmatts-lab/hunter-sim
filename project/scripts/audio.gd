@@ -54,6 +54,7 @@ func _ready() -> void:
 	gust = AudioStreamPlayer.new(); gust.stream = streams.wind_gust; gust.volume_db = -20.0; add_child(gust)
 	for i in 4: streams["step_snow_%d" % i] = _crunch(i)
 	streams.stomp = _stomp()
+	streams.gong = _gong()
 	streams.shot_quiet = _quiet_shot()
 	streams.engine = _engine()
 	streams.thunder_0 = _thunder(0); streams.thunder_1 = _thunder(1)
@@ -228,6 +229,18 @@ func _stomp() -> AudioStreamWAV:
 		out[i] = (sin(TAU * 70.0 * t) * 0.8 + lp * 2.5) * exp(-t * 30.0) * minf(1.0, t / 0.002)
 	return _wav(out)
 
+## A steel plate struck by a bullet: a hard smack, then the plate's own clashing notes dying away.
+func _gong() -> AudioStreamWAV:
+	var r := RandomNumberGenerator.new(); r.seed = 5
+	var n := int(1.9 * RATE); var out := PackedFloat32Array(); out.resize(n)
+	var notes := [[612.0, 0.34, 2.4], [987.0, 0.27, 3.1], [1433.0, 0.22, 4.2], [2071.0, 0.17, 6.0], [2890.0, 0.12, 9.0], [4105.0, 0.08, 14.0]]
+	for i in n:
+		var t := float(i) / RATE
+		var v := r.randf_range(-1.0, 1.0) * exp(-t * 220.0) * 0.7
+		for p in notes: v += sin(TAU * p[0] * t) * p[1] * exp(-t * p[2])
+		out[i] = v * 0.72 * minf(1.0, t / 0.0006) * minf(1.0, (1.9 - t) / 0.2)
+	return _wav(out)
+
 ## A suppressed rifle: no boom, but the bullet's supersonic crack, a deep cough from the can and the action.
 func _quiet_shot() -> AudioStreamWAV:
 	var r := RandomNumberGenerator.new(); r.seed = 7
@@ -387,7 +400,7 @@ func reload() -> void:
 func impact(kind: String, dist: float, arrow := false) -> void:
 	await get_tree().create_timer(minf(1.5, dist / 340.0)).timeout
 	if arrow: play("thwack" if kind != "animal" else "impact_flesh", -8.0 - dist / 12.0, 1.2)
-	else: play("impact_flesh" if kind == "animal" else "impact_ground", -6.0 - dist / 25.0)
+	elif kind != "target": play("impact_flesh" if kind == "animal" else "impact_ground", -6.0 - dist / 25.0)
 
 ## cover: 0 = open grass, 1 = forest floor litter
 func footstep(loud: float, water: bool, cover := 0.0) -> void:

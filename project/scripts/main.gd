@@ -114,6 +114,9 @@ func _build() -> void:
 	start_pos = world.structures.spawn_pos
 	player.spawn(start_pos, world.structures.spawn_yaw)
 	world.terrain.set_camera(player.camera)
+	# Terrain3D stops following for good if there was no camera when it was made (there never is: the world is built
+	# before the hunter). Without this the fine ground stays in the middle of the map and everything else is drawn coarsely.
+	world.terrain.set_physics_process(true)
 	world.grass.target = player.camera
 	player.footstep.connect(func(l, w): sfx.footstep(l, w, world.density_at(player.global_position.x, player.global_position.z)))
 	wind = Wind.new()
@@ -138,7 +141,8 @@ func _build() -> void:
 	weapons.player = player; weapons.world = world; weapons.wind = wind; weapons.animals = animals; weapons.audio = sfx
 	player.camera.add_child(weapons)
 	weapons.fired.connect(func(o, loud, kind):
-		if not net.is_client(): animals.on_gunshot(o, loud, kind == "quiet")
+		if weapons.at_bench: kind = "range:" + kind                    # the game round the lodge is used to the range
+		elif not net.is_client(): animals.on_gunshot(o, loud, kind == "quiet")
 		if net.active: net.send_shot(o, loud, kind))
 	weapons.hit.connect(_on_hit)
 	weapons.used.connect(_on_used)
@@ -174,6 +178,9 @@ func _pause() -> void:
 # ------------------------------------------------------------------ input
 func _unhandled_input(e: InputEvent) -> void:
 	if not started: return
+	if hud.viewer.visible:
+		if e.is_action_pressed("pause"): hud.viewer.visible = false
+		return
 	if hud.lodge.visible:
 		if e.is_action_pressed("pause"): hud.close_lodge()
 		return
@@ -244,11 +251,12 @@ func _process(dt: float) -> void:
 		var _t := Time.get_ticks_usec()
 		world.update_sun(dt, wind)
 		_t = _p("sun+sky", _t)
-		world.structures.update(dt, world.daylight)
+		world.structures.update(dt, world.daylight, wind)
 		_t = _p("structures", _t)
 		world.grass.set_wind(Vector2(wind.dir.x, wind.dir.z), clampf(wind.speed / 5.0, 0.15, 1.4))
 		player.enabled = playing and not hud.chat_open
 		player.tick(dt)
+		weapons.at_bench = player.riding == null and player.perch == null and world.structures.range_.at_bench(player.global_position)
 		_t = _p("player", _t)
 		weapons.update(dt, playing and not hud.chat_open and player.riding == null)
 		if weapons.visible == (player.riding != null): weapons.visible = player.riding == null
@@ -281,7 +289,8 @@ func _process(dt: float) -> void:
 		elif player.perch != null: prompt = "[E]  Climb down"
 		elif c: prompt = "[E]  Harvest " + c.sp.name
 		elif near_point != null:
-			prompt = "[E]  Climb the tower" if near_point.kind == "tower" else ("[E]  Enter the lodge" if near_point.kind == "lodge" else "[E]  Use the camp")
+			prompt = {"tower": "[E]  Climb the tower", "lodge": "[E]  Enter the lodge",
+				"range": "[E]  Put up fresh targets" if world.structures.range_.card != null and not weapons.aiming else ""}.get(near_point.kind, "[E]  Use the camp")
 		else:
 			track_t -= dt
 			if track_t < 0.0: track_t = 0.25; track_near = animals.tracks.nearest(player.global_position, 3.0); blood_near = animals.tracks.nearest_blood(player.global_position, 4.0)
@@ -299,14 +308,18 @@ func _process(dt: float) -> void:
 	if player.scent_t > 0.0: status.append("Scent masked  %d:%02d" % [int(player.scent_t) / 60, int(player.scent_t) % 60])
 	if player.perch != null: status.append("In the tower: harder to see and smell")
 	if player.riding != null: status.append("On the quad: %d mph%s  ·  the engine carries far  ·  no shooting from the saddle" % [roundi(absf(player.riding.speed) * 2.237), "  ·  on the trail" if player.riding.on_trail else ""])
+	if weapons.at_bench: status.append("At the range: steadied on the bench, free ammunition, and the animals are used to the noise")
 	if Game.settings.head_tracking and not ht.receiving(): status.append("Head tracking: waiting for OpenTrack (Output must be \"UDP over network\", port %d)" % int(Game.settings.ht_port))
 	hud.state = {"heading": player.heading_deg(), "wind": wind, "time": world.time_of_day, "player": player, "weapons": weapons,
 		"cash": Game.profile.cash, "prompt": prompt, "waypoint": waypoint, "bino_range": bino_range, "bino_id": bino_id, "lodge": start_pos,
 		"tracks": animals.tracks, "heard": heard, "clock": animals.tracks.clock, "aim_px": aim_px, "pins": weapons.pins(), "holds": weapons.holds(), "zero": weapons.current.def.get("zero", 0) if weapons.current.kind == "weapon" else 0, "fov": cam.fov,
-		"status": "\n".join(status), "points": _map_points(), "weather": world.weather_text(), "friends": _friends(), "shots": shots,
+		"status": "\n".join(status), "points": _map_points(), "weather": world.weather_text(), "friends": _friends(), "shots": shots, "card": world.structures.range_.card if weapons.at_bench else null,
 		"temp_c": world.weather.temperature(world.time_of_day)}
 	shots_t -= dt
-	if shots_t < 0.0: shots_t = 0.25; shots = _open_shots()
+	if shots_t < 0.0:
+		shots_t = 0.25; shots = _open_shots()
+		var lying = animals.nearest_carcass(player.global_position, 70.0)
+		world.grass.press(lying.global_position if lying != null else null, 0.55 + lying.body_front if lying != null else 1.0)
 	var dev = weapons.device
 	var hold: bool = weapons.current.kind == "device"
 	if dev.visible != hold: dev.set_held(hold)
@@ -501,10 +514,12 @@ func _on_hit(h: Dictionary) -> void:
 		for z in h.zones: a.hit_zones.append(z.name)
 		if a.first_hit_dist < 0.0: a.first_hit_dist = h.dist; a.hit_pos = a.global_position; a.hit_clock = animals.tracks.clock
 		if a.shooter == 0: a.shooter = net.my_id
+		if not a.dead: Trophy.shot_card(self, a, h)
 		if net.is_client(): net.send_hit(a.nid, h.zones, h.energy, player.global_position, h.cut)
 		else: a.apply_hit(h.zones, h.energy, player.global_position, h.cut)
 		for i in 3: animals.drop_blood(h.point, 0.03)
 		hud.hit_marker()
+	elif h.kind == "target": hud.hit_marker()
 	elif not h.get("arrow", false):
 		var col := Color(0.45, 0.4, 0.32)
 		if h.kind == "tree" or h.kind == "wood": col = Color(0.35, 0.27, 0.19)
@@ -568,6 +583,7 @@ func _interact() -> void:
 		if pt.kind == "tower":
 			player.climb({"pos": pt.top, "base": pt.base}); sfx.ui_click()
 			hud.show_toast("%s: animals see and smell you less up here. Press E to climb down." % pt.name, 5.0)
+		elif pt.kind == "range": world.structures.range_.reset(); sfx.ui_click()
 		else: _open_lodge(pt)
 		return
 	var i: int = animals.tracks.nearest_blood(player.global_position, 4.0)          # blood first: that is the trail to follow
@@ -643,7 +659,19 @@ func _try_harvest() -> void:
 		"score_text": ("%s · %d pts" % [str(a.trophy_score), a.points]) if a.points > 0 else str(a.trophy_score),
 		"distance": maxf(a.first_hit_dist, 0.0), "shots": maxi(a.shots_taken, 1), "tracked": tracked,
 		"organs": ", ".join(organs) if organs.size() else "Unknown", "pay": int(round(pay)), "weapon": wdef.name,
-		"notes": " · ".join(notes) if notes.size() else "Standard payout"})
+		"notes": " · ".join(notes) if notes.size() else "Standard payout", "cards": a.get_meta("cards", [])})
+	_photograph(a)
+
+## The trophy photo: taken once per animal, while the harvest screen is up.
+func _photograph(a) -> void:
+	if a.has_meta("photo"): hud.set_photo(a.get_meta("photo_tex", null)); return
+	a.set_meta("photo", "")
+	var img: Image = await Trophy.photo(self, a)
+	if img == null or not is_instance_valid(a): return
+	a.set_meta("photo", Game.save_photo(img, a.sp.name))
+	var tex := ImageTexture.create_from_image(img)
+	a.set_meta("photo_tex", tex)
+	if harvesting == a: hud.set_photo(tex)
 
 func _on_harvest_closed() -> void:
 	var a = harvesting
@@ -654,7 +682,7 @@ func _on_harvest_closed() -> void:
 	for w in a.wounds: if not organs.has(w): organs.append(w)
 	Game.profile.harvests.append({"species": a.sp.name, "sex": a.sex_name, "weight": a.weight_kg, "score": a.trophy_score,
 		"distance": maxf(a.first_hit_dist, 0.0), "pay": pay, "organs": organs, "date": Time.get_unix_time_from_system(),
-		"x": a.global_position.x, "z": a.global_position.z, "reserve": Reserve.id, "weapon": a.get_meta("weapon", "rifle243")})
+		"x": a.global_position.x, "z": a.global_position.z, "reserve": Reserve.id, "weapon": a.get_meta("weapon", "rifle243"), "photo": a.get_meta("photo", "")})
 	Game.save_profile()
 	if net.active: net.send_harvested(a.nid)
 	if is_instance_valid(a) and animals.deer.has(a): animals.remove(a)
@@ -722,7 +750,7 @@ func leave_multiplayer() -> void:
 func remote_gunshot(origin: Vector3, kind := "gun") -> void:
 	if player == null: return
 	var d := origin.distance_to(player.global_position)
-	match kind:
+	match kind.trim_prefix("range:"):
 		"bow": sfx.play_at("twang", origin, -4.0, 80.0, d / 340.0, 6.0, randf_range(0.95, 1.05))
 		"quiet":
 			sfx.play_at("shot_quiet", origin, 0.0, 1500.0, d / 340.0, 25.0, randf_range(0.95, 1.05))

@@ -50,6 +50,15 @@ var map_view: MapView
 var log_box: RichTextLabel
 var harvest_panel: PanelContainer
 var harvest_body: RichTextLabel
+var harvest_pics: VBoxContainer
+var harvest_caption := ""
+var photo_rect: TextureRect
+var photo_wait: Label
+var card_view: Trophy.CardView
+var card_next: Button
+var viewer: ColorRect
+var viewer_pic: TextureRect
+var viewer_cap: Label
 var menu: Control
 var menu_main: VBoxContainer
 var menu_settings: VBoxContainer
@@ -57,6 +66,7 @@ var start_btn: Button
 var loading: Label
 var bank_lbl: Label
 var bow_sight: BowSight
+var range_card: RangeCard
 var status_lbl: Label
 var lodge: PanelContainer
 var lodge_tabs: TabContainer
@@ -66,6 +76,9 @@ var shop_list: VBoxContainer
 var shop_cat := 0
 var loadout_box: VBoxContainer
 var trophy_box: RichTextLabel
+var photo_head: HBoxContainer
+var photo_grid: HFlowContainer
+var _thumbs := {}                # photo file -> small texture, loaded when the Trophy Room is first opened
 var travel_box: VBoxContainer
 var lodge_in_world := false
 var lodge_points := []
@@ -163,6 +176,8 @@ func _build_hud() -> void:
 			vis_bar = b
 			var f := StyleBoxFlat.new(); f.bg_color = Color(0.62, 0.83, 1.0); b.add_theme_stylebox_override("fill", f)
 
+	range_card = RangeCard.new(); range_card.hud = self; range_card.set_anchors_preset(Control.PRESET_TOP_RIGHT)
+	range_card.offset_left = -246; range_card.offset_top = 176; range_card.offset_right = -16; range_card.offset_bottom = 460; hud.add_child(range_card)
 	hotbar = HBoxContainer.new(); hotbar.set_anchors_and_offsets_preset(Control.PRESET_CENTER_BOTTOM, Control.PRESET_MODE_MINSIZE, 16)
 	hotbar.add_theme_constant_override("separation", 6); _grow(hotbar, Control.PRESET_CENTER_BOTTOM)
 	hud.add_child(hotbar)
@@ -239,6 +254,8 @@ func _process_inner(dt: float) -> void:
 	crosshair.position = state.get("aim_px", root.size / 2.0) - Vector2(2, 2)
 	bow_sight.visible = is_bow and ws.draw > 0.2
 	status_lbl.text = state.get("status", "")
+	range_card.visible = state.get("card") != null
+	if range_card.visible: range_card.queue_redraw()
 	zoom_lbl.visible = scope.visible
 	zoom_lbl.text = "%.1fx%s%s" % [ws.scope_zoom, "  ·  holding breath" if ws.holding else ("  ·  out of breath" if ws.winded else ""), "  ·  THERMAL" if ws.thermal_view() else ("  ·  V: thermal" if ws.has_thermal(it) else "")]
 	thermal_rect.visible = ws.thermal_view()
@@ -335,11 +352,39 @@ func _build_harvest() -> void:
 	var sb := StyleBoxFlat.new(); sb.bg_color = Color(0.08, 0.1, 0.09, 0.96); sb.border_color = ACCENT; sb.border_width_top = 4; sb.set_content_margin_all(26)
 	harvest_panel.add_theme_stylebox_override("panel", sb)
 	harvest_panel.visible = false; root.add_child(harvest_panel)
-	var v := VBoxContainer.new(); v.add_theme_constant_override("separation", 12); harvest_panel.add_child(v)
-	harvest_body = RichTextLabel.new(); harvest_body.bbcode_enabled = true; harvest_body.fit_content = true; harvest_body.custom_minimum_size = Vector2(520, 0)
+	var cols := HBoxContainer.new(); cols.add_theme_constant_override("separation", 26); harvest_panel.add_child(cols)
+	var v := VBoxContainer.new(); v.add_theme_constant_override("separation", 12); cols.add_child(v)
+	harvest_body = RichTextLabel.new(); harvest_body.bbcode_enabled = true; harvest_body.fit_content = true; harvest_body.custom_minimum_size = Vector2(430, 0); harvest_body.size_flags_vertical = Control.SIZE_EXPAND_FILL
 	v.add_child(harvest_body)
 	var b := Button.new(); b.text = "Continue hunting"; v.add_child(b)
 	b.pressed.connect(func(): harvest_panel.visible = false; harvest_closed.emit())
+	# the trophy photo over the shot-placement card
+	harvest_pics = VBoxContainer.new(); harvest_pics.add_theme_constant_override("separation", 10); cols.add_child(harvest_pics)
+	photo_rect = TextureRect.new(); photo_rect.expand_mode = TextureRect.EXPAND_IGNORE_SIZE; photo_rect.stretch_mode = TextureRect.STRETCH_KEEP_ASPECT_COVERED
+	photo_rect.mouse_filter = Control.MOUSE_FILTER_STOP; photo_rect.tooltip_text = "Click for the full picture"
+	photo_rect.gui_input.connect(func(e): if e is InputEventMouseButton and e.pressed and e.button_index == MOUSE_BUTTON_LEFT and photo_rect.texture != null: view_photo(photo_rect.texture, harvest_caption))
+	photo_wait = _label("Taking the photo…", 14, MUTED); photo_wait.set_anchors_and_offsets_preset(Control.PRESET_CENTER); photo_wait.grow_horizontal = Control.GROW_DIRECTION_BOTH; photo_rect.add_child(photo_wait)
+	harvest_pics.add_child(photo_rect)
+	card_view = Trophy.CardView.new(); harvest_pics.add_child(card_view)
+	card_next = Button.new(); card_next.text = "Next shot"; card_next.add_theme_font_size_override("font_size", 13); card_next.pressed.connect(func(): card_view.next()); harvest_pics.add_child(card_next)
+	_build_viewer()
+
+## A photo filling the window; click or Esc puts it away.
+func _build_viewer() -> void:
+	viewer = ColorRect.new(); viewer.color = Color(0, 0, 0, 0.93); viewer.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT); viewer.visible = false; viewer.z_index = 5
+	viewer_pic = TextureRect.new(); viewer_pic.expand_mode = TextureRect.EXPAND_IGNORE_SIZE; viewer_pic.stretch_mode = TextureRect.STRETCH_KEEP_ASPECT_CENTERED; viewer_pic.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	viewer_pic.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT); viewer_pic.offset_bottom = -64; viewer_pic.offset_top = 16; viewer.add_child(viewer_pic)
+	viewer_cap = _label("", 17); viewer_cap.set_anchors_and_offsets_preset(Control.PRESET_BOTTOM_WIDE); viewer_cap.offset_top = -52; viewer_cap.offset_bottom = -20; viewer_cap.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER; viewer.add_child(viewer_cap)
+	viewer.gui_input.connect(func(e): if e is InputEventMouseButton and e.pressed: viewer.visible = false)
+	root.add_child.call_deferred(viewer)
+
+func view_photo(tex: Texture2D, caption: String) -> void:
+	viewer_pic.texture = tex; viewer_cap.text = caption + "      (click to close)"; viewer.visible = true; viewer.move_to_front()
+
+## The photo is ready (null: it couldn't be taken).
+func set_photo(tex) -> void:
+	photo_rect.texture = tex; photo_wait.visible = tex == null
+	if tex == null: photo_wait.text = "No photo"
 
 func show_harvest(info: Dictionary) -> void:
 	var t := "[font_size=26][b]%s[/b][/font_size]\n\n" % info.species
@@ -350,6 +395,17 @@ func show_harvest(info: Dictionary) -> void:
 	t += "[/table]\n\n[color=#a9b2aa]Hit: %s\nTaken with: %s[/color]\n\n" % [info.organs, info.get("weapon", "")]
 	t += "[font_size=26][color=#7fc46a]+$%d[/color][/font_size]\n[color=#a9b2aa][font_size=13]%s[/font_size][/color]" % [info.pay, info.notes]
 	harvest_body.text = t
+	harvest_caption = "%s, %s  ·  %s  ·  score %s  ·  %s" % [info.species, info.sex, Game.weight(info.weight), info.score_text, Game.dist(info.distance)]
+	photo_rect.texture = null; photo_wait.text = "Taking the photo…"; photo_wait.visible = true
+	# as big as the window allows, down to 720p
+	var cards: Array = info.get("cards", [])
+	var room := root.size - Vector2(430 + 26 * 3 + 40, 52 + 24)
+	card_view.visible = cards.size() > 0; card_next.visible = cards.size() > 1
+	var tall := room.y - (40.0 if card_next.visible else 0.0) - 10.0
+	var pw := clampf(minf(room.x, tall / (0.625 + (0.6 if card_view.visible else 0.0))), 300.0, 640.0)
+	photo_rect.custom_minimum_size = Vector2(pw, pw * 0.625); card_view.custom_minimum_size = Vector2(pw, pw * 0.6)
+	card_view.show_cards(cards)
+	harvest_panel.reset_size()
 	harvest_panel.visible = true
 	await get_tree().process_frame
 	harvest_panel.position = (root.size - harvest_panel.size) / 2.0
@@ -693,7 +749,12 @@ func _build_lodge() -> void:
 	# loadout
 	var lsc := ScrollContainer.new(); lsc.name = "Loadout"; lodge_tabs.add_child(lsc)
 	loadout_box = VBoxContainer.new(); loadout_box.size_flags_horizontal = Control.SIZE_EXPAND_FILL; loadout_box.add_theme_constant_override("separation", 10); lsc.add_child(loadout_box)
-	trophy_box = RichTextLabel.new(); trophy_box.name = "Trophy Room"; trophy_box.bbcode_enabled = true; lodge_tabs.add_child(trophy_box)
+	var trs := ScrollContainer.new(); trs.name = "Trophy Room"; trs.horizontal_scroll_mode = ScrollContainer.SCROLL_MODE_DISABLED; lodge_tabs.add_child(trs)
+	var trv := VBoxContainer.new(); trv.size_flags_horizontal = Control.SIZE_EXPAND_FILL; trv.add_theme_constant_override("separation", 12); trs.add_child(trv)
+	photo_head = HBoxContainer.new(); photo_head.add_child(_label("Photos", 20, ACCENT)); var gap := Control.new(); gap.size_flags_horizontal = Control.SIZE_EXPAND_FILL; photo_head.add_child(gap)
+	var pf := Button.new(); pf.text = "Open the photo folder"; pf.add_theme_font_size_override("font_size", 13); pf.pressed.connect(func(): OS.shell_open(Game.photo_dir())); photo_head.add_child(pf); trv.add_child(photo_head)
+	photo_grid = HFlowContainer.new(); photo_grid.add_theme_constant_override("h_separation", 10); photo_grid.add_theme_constant_override("v_separation", 10); trv.add_child(photo_grid)
+	trophy_box = RichTextLabel.new(); trophy_box.bbcode_enabled = true; trophy_box.fit_content = true; trophy_box.size_flags_horizontal = Control.SIZE_EXPAND_FILL; trv.add_child(trophy_box)
 	var tsc := ScrollContainer.new(); tsc.name = "Rest & Travel"; lodge_tabs.add_child(tsc)
 	travel_box = VBoxContainer.new(); travel_box.size_flags_horizontal = Control.SIZE_EXPAND_FILL; travel_box.add_theme_constant_override("separation", 8); tsc.add_child(travel_box)
 	lodge_tabs.tab_changed.connect(func(_i): _render_lodge())
@@ -777,15 +838,38 @@ func _render_loadout() -> void:
 	for id in Catalog.AMMO: at += "%s:  %d      " % [Catalog.AMMO[id].short, Game.ammo(id)]
 	loadout_box.add_child(_label(at, 15))
 	loadout_box.add_child(_label("Always with you", 20, ACCENT))
-	var gear := ["Binoculars (%s)" % ("10x42 rangefinder" if Game.owns("binos_rf") else "8x, ranging to " + Game.dist(300)), "Scout handheld", "Rifle scope: %s" % ("4-16x long range" if Game.owns("scope_lr") else "3-9x")]
-	for id in ["call_deer", "call_elk", "camo_forest", "ghillie", "boots_soft", "sticks"]:
-		if Game.owns(id): gear.append(Catalog.GEAR[id].name)
+	var gear := ["Binoculars (%s)" % ("10x42 rangefinder" if Game.owns("binos_rf") else "8x, ranging to " + Game.dist(300)), "Scout handheld", "Rifle scope: %s" % ("5-25x precision" if Game.owns("scope_pro") else ("4-16x long range" if Game.owns("scope_lr") else "3-9x"))]
+	for id in Catalog.GEAR:
+		if Game.owns(id) and not id in ["scope_lr", "scope_pro", "binos_rf"]: gear.append(Catalog.GEAR[id].name)
 	if Game.uses("scent_spray") > 0: gear.append("Scent eliminator × %d" % Game.uses("scent_spray"))
 	var gl := _label("  ·  ".join(gear), 14, MUTED); gl.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART; gl.custom_minimum_size = Vector2(900, 0); loadout_box.add_child(gl)
 	var tip := _label("Clothing, boots, optics and shooting sticks work as soon as you own them. Calls and scent spray appear on your belt after the Scout.", 13, MUTED)
 	tip.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART; tip.custom_minimum_size = Vector2(900, 0); loadout_box.add_child(tip)
 
+const PHOTOS_SHOWN := 24
+func _render_photos() -> void:
+	for c in photo_grid.get_children(): photo_grid.remove_child(c); c.queue_free()
+	var hs: Array = Game.profile.harvests
+	for i in range(hs.size() - 1, -1, -1):
+		if photo_grid.get_child_count() >= PHOTOS_SHOWN: break
+		var h: Dictionary = hs[i]; var file := str(h.get("photo", ""))
+		if file == "": continue
+		if not _thumbs.has(file):
+			var img := Game.load_photo(file)
+			if img != null: img.resize(304, 190, Image.INTERPOLATE_LANCZOS)
+			_thumbs[file] = ImageTexture.create_from_image(img) if img != null else null
+		if _thumbs[file] == null: continue            # deleted by hand
+		var b := TextureButton.new(); b.texture_normal = _thumbs[file]; b.ignore_texture_size = true; b.stretch_mode = TextureButton.STRETCH_SCALE; b.custom_minimum_size = Vector2(228, 142)
+		var cap := "%s, %s  ·  %s  ·  score %s  ·  %s" % [h.species, h.sex, Game.weight(h.weight), str(h.score), Game.dist(h.distance)]
+		b.tooltip_text = cap
+		b.pressed.connect(func():
+			var full := Game.load_photo(file)
+			if full != null: view_photo(ImageTexture.create_from_image(full), cap))
+		var v := VBoxContainer.new(); v.add_theme_constant_override("separation", 2); v.add_child(b); v.add_child(_label("%s  ·  %s" % [h.species, str(h.score)], 12, MUTED)); photo_grid.add_child(v)
+	photo_head.visible = photo_grid.get_child_count() > 0; photo_grid.visible = photo_head.visible
+
 func _render_trophies() -> void:
+	if lodge_tabs.current_tab == 2: _render_photos()
 	var hs: Array = Game.profile.harvests
 	if hs.is_empty():
 		trophy_box.text = "[color=#a9b2aa]The wall is bare. Your harvests will hang here: best of each species first, then the full log.[/color]"; return
@@ -815,7 +899,7 @@ func _render_travel() -> void:
 			b.pressed.connect(func(): rest_until.emit(o[0]); close_lodge())
 		travel_box.add_child(_label("Fast travel in this reserve", 20, ACCENT))
 		for p in lodge_points:
-			if p.kind == "tower": continue
+			if not p.kind in ["lodge", "camp"]: continue
 			var b := Button.new(); b.text = p.name; b.alignment = HORIZONTAL_ALIGNMENT_LEFT; travel_box.add_child(b)
 			b.pressed.connect(func(): fast_travel.emit(p); close_lodge())
 	travel_box.add_child(_label("Reserves", 20, ACCENT))
@@ -893,6 +977,36 @@ class WindRose extends Control:
 		var t := "Wind " + Game.wind_speed(s.wind.speed)
 		var w := font.get_string_size(t, HORIZONTAL_ALIGNMENT_LEFT, -1, 12).x
 		draw_string(font, Vector2(c.x - w / 2.0, 114), t, HORIZONTAL_ALIGNMENT_LEFT, -1, 12, Color(0.75, 0.78, 0.75))
+
+## The last paper target hit on the shooting range, as a spotter would see it: every hole, the group and where it sits.
+class RangeCard extends Control:
+	var hud
+	func _ready() -> void: mouse_filter = Control.MOUSE_FILTER_IGNORE; visible = false
+	func _draw() -> void:
+		var c = hud.state.get("card")
+		if c == null: return
+		var font := get_theme_default_font()
+		draw_rect(Rect2(Vector2.ZERO, size), HUD.PANEL); draw_rect(Rect2(Vector2.ZERO, size), Color(1, 1, 1, 0.12), false, 1.0)
+		var face := Rect2(10, 10, size.x - 20, size.x - 20)
+		var k: float = face.size.x / c.size; var m := face.get_center(); var ring: float = c.ring
+		var ink := Color(0.05, 0.05, 0.05); var grid := Color(0.55, 0.62, 0.66, 0.35)
+		draw_rect(face, Color(0.92, 0.9, 0.83))
+		for i in range(1, int(c.size)):
+			draw_line(face.position + Vector2(i * k, 0), face.position + Vector2(i * k, face.size.y), grid)
+			draw_line(face.position + Vector2(0, i * k), face.position + Vector2(face.size.x, i * k), grid)
+		for i in range(3, 6):
+			if ring * i * 2.0 < c.size: draw_arc(m, ring * i * k, 0, TAU, 64, ink, 1.0, true)
+		draw_circle(m, ring * 2.0 * k, ink); draw_arc(m, ring * k, 0, TAU, 48, Color(0.9, 0.9, 0.9), 1.0, true)
+		draw_circle(m, ring * 0.4 * k, HUD.ACCENT)
+		var holes: Array = c.holes
+		for i in holes.size():
+			var p: Vector2 = m + Vector2(holes[i].x, -holes[i].y) * k
+			var last: bool = i == holes.size() - 1
+			draw_circle(p, 4.5 if last else 3.5, Color(1.0, 0.25, 0.2) if last else Color(0.86, 1.0, 0.1)); draw_circle(p, 1.6, Color.BLACK)
+		var y := face.end.y + 20
+		draw_string(font, Vector2(12, y), "Target at " + c.name, HORIZONTAL_ALIGNMENT_LEFT, -1, 15, HUD.ACCENT); y += 19
+		for line in ShootingRange.reading(holes).split("\n"):
+			draw_string(font, Vector2(12, y), line, HORIZONTAL_ALIGNMENT_LEFT, -1, 14); y += 18
 
 class StanceIcon extends Control:
 	var hud
@@ -1079,6 +1193,9 @@ class MapView extends Control:
 				draw_circle(q, 5, Color(0.42, 0.66, 0.36))
 				draw_arc(q, 5, 0, TAU, 16, Color(0.1, 0.14, 0.1), 1.5)
 				if zoom >= 2.0: draw_string(font, q + Vector2(9, 4), "Quad", HORIZONTAL_ALIGNMENT_LEFT, -1, 11, Color(0.6, 0.85, 0.55))
+			elif pt.kind == "range":
+				draw_circle(q, 6, Color(0.95, 0.9, 0.75)); draw_circle(q, 4, Color(0.1, 0.1, 0.1)); draw_circle(q, 1.6, ACCENT)
+				if zoom >= 2.0: draw_string(font, q + Vector2(9, 4), "Range", HORIZONTAL_ALIGNMENT_LEFT, -1, 11, Color(0.95, 0.9, 0.75))
 			elif pt.kind == "tower":
 				draw_rect(Rect2(q - Vector2(4, 4), Vector2(8, 8)), Color(0.95, 0.9, 0.75), false, 2.0)
 				if zoom >= 2.0: draw_string(font, q + Vector2(8, 4), pt.name, HORIZONTAL_ALIGNMENT_LEFT, -1, 11, Color(0.95, 0.9, 0.75))

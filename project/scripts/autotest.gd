@@ -185,6 +185,12 @@ func run() -> void:
 		await _anim(); print("FAILS=%d" % fails); get_tree().quit(); return
 	if args.has("shots"):
 		await _shots(); print("FAILS=", fails); get_tree().quit(); return
+	if args.has("ground"):
+		await _ground(); print("FAILS=%d" % fails); get_tree().quit(); return
+	if args.has("trophy"):
+		await _trophy(); print("FAILS=%d" % fails); get_tree().quit(); return
+	if args.has("range"):
+		await _range(); print("FAILS=%d" % fails); get_tree().quit(); return
 	if args.has("vitals"):
 		await _vitals(); print("FAILS=%d" % fails); get_tree().quit(); return
 	if args.has("country"):
@@ -1357,7 +1363,10 @@ func _hunt() -> void:
 	var cash0: int = Game.profile.cash
 	m._try_harvest()
 	await _wait(10)
+	await _wait(30)
 	await _shot("54_harvest")
+	_check(m.hud.photo_rect.texture != null and target.get_meta("photo", "") != "", "a trophy photo was taken: " + str(target.get_meta("photo", "")))
+	_check(m.hud.card_view.cards.size() > 0 and m.hud.card_view.cards[0].tex != null, "the shot card has its picture: " + (Trophy.card_text(m.hud.card_view.cards[0]) if m.hud.card_view.cards.size() else ""))
 	m.hud.harvest_panel.visible = false; m._on_harvest_closed()
 	_check(int(Game.profile.cash) > cash0, "harvest paid $%d" % (int(Game.profile.cash) - cash0))
 	m._toggle_device(); await _wait(10)
@@ -2006,3 +2015,162 @@ func _vitals() -> void:
 					if got.size() and got[0].kind == "animal" and got[0].zones.any(func(z): return z.name == which[0]): n[which[0]] += 1
 			_check(n.Heart == tries and n.Lungs == tries, "%s, %s: heart shots that count as heart %d/%d, lung shots %d/%d" % [key, am.short, n.Heart, tries, n.Lungs, tries])
 	m.weapons.hit.disconnect(catch); m.weapons.hit.connect(m._on_hit)
+
+## The shooting range by the lodge: every target can be seen and hit from the bench, the paper reads right, the steel
+## rings, ammunition is free, the game stays put, and the wind pushes a long shot the way it blows.
+func _range() -> void:
+	var w = m.world; var p: Hunter = m.player; var wp = m.weapons
+	var rg: ShootingRange = w.structures.range_
+	Game.profile.owned.append_array(["scope_lr", "rifle65", "bow_compound"]); Game.profile.loadout = ["rifle65", "bow_compound"]
+	Game.profile.ammo["a65"] = 20; Game.profile.ammo["arrow"] = 6; m._apply_gear()
+	for a in m.animals.deer: a.sense_t = 1e9
+	w.time_of_day = 10.0; w.update_sun(1.0)
+	m.wind.base = 0.0; m.wind.target_base = 0.0; m.wind.speed = 0.0; m.wind.change = 1e9
+	var kinds := {}
+	for tg in rg.targets: kinds[tg.kind] = kinds.get(tg.kind, 0) + 1
+	_check(kinds.get("straw", 0) == 3 and kinds.get("paper", 0) == 4 and kinds.get("steel", 0) == 4, "all the targets are up: %s" % str(kinds))
+	p.spawn(rg.bench); _look(rg.bench + rg.dir * 60.0 + Vector3(0, 1.3, 0)); await _wait(40)
+	_check(wp.at_bench, "standing at the bench counts")
+	_check(m._point_near() != null and m._point_near().kind == "range", "the range is a place on the map")
+	await _shot("98_range")
+	p.spawn(rg.bench - rg.dir * 9.0 - rg.side * 5.0); _look(rg.bench + Vector3(0, 1.6, 0)); await _wait(30); await _shot("98_range_shelter")
+	for d in [8.0, 40.0]:
+		var q: Vector3 = rg.bench + rg.dir * d; p.spawn(q); _look(rg.bench + rg.dir * (d + 25.0) + Vector3(0, 1.0, 0)); await _wait(20); await _shot("98_lane_%d" % int(d))
+	p.spawn(rg.bench); p.set_stance("stand"); await _wait(20)
+	# aim the barrel (not the swaying view) so the bullet strikes the target's centre
+	var aim := func(tg):
+		var d: Vector3 = tg.centre - p.camera.global_position
+		var dist := Vector2(d.x, d.z).length()
+		var it: Dictionary = wp.current
+		var hold: float = wp.zero_angle(it, d.length()) - wp.zero_angle(it, Game.u(it.def.zero))
+		p.yaw = atan2(-d.x, -d.z) - wp.sway.x
+		p.pitch = atan2(d.y, dist) + hold - wp.sway.y - wp.recoil
+	var had: int = Game.ammo("a65"); var calm := 0
+	for a in m.animals.deer: if a.state == "graze": calm += 1
+	_select("rifle65"); await _wait(30)
+	for tg in rg.targets:
+		if tg.kind == "straw": continue
+		Input.action_press("aim"); wp.scope_zoom = 12.0; await _wait(30)
+		for i in 3:
+			if wp.current.mag <= 0: wp.reload(); await _wait(200)
+			Input.action_press("aim"); await _wait(20)
+			aim.call(tg); await _wait(1); aim.call(tg); await get_tree().process_frame; aim.call(tg)
+			wp.cooldown = 0.0; await get_tree().process_frame
+			Input.action_press("fire"); await _wait(2); Input.action_release("fire"); await _wait(60)
+		if tg.dist > 90.0 and tg.dist < 100.0 and tg.kind == "paper": await _shot("98_scope_100")
+		if tg.dist > 200.0 and tg.kind == "paper": await _shot("98_scope_300")
+		if tg.kind == "steel" and tg.dist < 100.0: await _shot("98_steel_100")
+		_check(tg.holes.size() == 3, "%s at %d: %d of 3 shots hit  (%s)" % [tg.kind, int(tg.range), tg.holes.size(), ShootingRange.reading(tg.holes).replace("\n", ", ")])
+	Input.action_release("aim")
+	_check(Game.ammo("a65") == had, "range ammunition is free (%d -> %d)" % [had, Game.ammo("a65")])
+	var still := 0
+	for a in m.animals.deer: if a.state == "graze": still += 1
+	_check(still >= calm - 3, "the animals round the lodge stay put (%d calm before, %d after)" % [calm, still])
+	# arrows stand in the straw
+	_select("bow_compound"); await _wait(30)
+	var st = rg.targets[0]
+	for i in 2:
+		Input.action_press("aim"); await _wait(80); aim.call(st); await _wait(1); aim.call(st); await get_tree().process_frame
+		Input.action_press("fire"); await _wait(2); Input.action_release("fire"); Input.action_release("aim"); await _wait(80)
+	_check(st.arrows.size() == 2, "arrows stand in the straw (%d)" % st.arrows.size())
+	_look(st.centre); await _wait(30); await _shot("98_bow")
+	p.spawn(st.centre - rg.dir * 2.2 + rg.side * 1.0); _look(st.centre); await _wait(30); await _shot("98_straw")
+	var pt = rg.targets.filter(func(t): return t.kind == "paper")[1]
+	p.spawn(pt.centre - rg.dir * 1.8); _look(pt.centre); await _wait(30); await _shot("98_paper")
+	pt = rg.targets.filter(func(t): return t.kind == "steel")[1]
+	p.spawn(pt.centre - rg.dir * 3.0); _look(pt.centre); await _wait(30); await _shot("98_plate")
+	# wind drift: a 10 m/s crosswind, the same shot
+	p.spawn(rg.bench); await _wait(10); _select("rifle65"); m._interact(); await _wait(5)
+	_check(rg.card == null and pt.holes.is_empty(), "E puts up fresh targets")
+	var far = rg.targets.filter(func(t): return t.kind == "paper")[3]
+	var side_v: Vector3 = rg.side
+	for blow in [0.0, 5.0]:
+		var pos := rg.bench + Vector3(0, 1.4, 0)
+		var d: Vector3 = (far.centre - pos).normalized()
+		var g := wp.zero_angle(wp.current, pos.distance_to(far.centre)) as float
+		d = d.rotated(d.cross(Vector3.UP).normalized(), g)
+		m.wind.dir = side_v; m.wind.speed = blow
+		wp.projectiles.append({"pos": pos, "start": pos, "vel": d * 820.0, "v0": 820.0, "drag": Catalog.AMMO.a65.drag, "life": 3.0, "power": 1.0, "cut": 1.0, "weapon": "rifle65", "arrow": false})
+		for k in 60:
+			if wp.projectiles.is_empty(): break
+			wp._update_projectiles(1.0 / 60.0)
+	_check(far.holes.size() == 2, "both long shots struck the paper")
+	if far.holes.size() == 2:
+		var drift: float = far.holes[1].x - far.holes[0].x
+		_check(drift > 1.5 and drift < 14.0, "an 11 mph crosswind pushes the 6.5 downwind %.1f in at 300" % drift)
+	m._toggle_device(); m.hud.map_view.zoom = 5.0; m.hud.map_view.centre_on(rg.bench); m.hud.map_view.queue_redraw(); await _wait(15); await _shot("98_map"); m._toggle_device()
+	w.time_of_day = 22.0; w.update_sun(1.0); p.spawn(rg.bench); _look(rg.bench + rg.dir * 60.0 + Vector3(0, 1.3, 0)); await _wait(40); await _shot("98_range_night")
+
+## The harvest screen's pictures, for one animal of every kind on the map: a shot from the side, one quartering, the
+## photo with the hunter, and the Trophy Room afterwards. Run on several reserves, by day and after dark.
+func _trophy() -> void:
+	var w = m.world; var p: Hunter = m.player
+	for a in m.animals.deer: a.sense_t = 1e9
+	var n := 0
+	for key in Reserve.cfg.species:
+		var a = null
+		for d in m.animals.deer:
+			if d.sp.key == key and not d.dead and d.global_position.y > 2.0 and (d.male or a == null): a = d
+			if a != null and a.male: break
+		if a == null: continue
+		w.time_of_day = [9.0, 17.2, 12.0, 21.5][n % 4]; w.update_sun(1.0)
+		var at: Vector3 = w.find_spawn(a.global_position.x, a.global_position.z, 40.0, true, 4.0)
+		a.global_position = at; a.home = at; a.goal = null; a.lure = null; a.resting = false; a.set_state("graze", 60.0); a.speed = 0.0
+		var quarter := n % 2 == 1
+		var side := Vector3(cos(a.heading), 0, -sin(a.heading)); var fwd := Vector3(sin(a.heading), 0, cos(a.heading))
+		p.spawn(at + (side * 12.0 - (fwd * 9.0 if quarter else Vector3.ZERO))); _look(at + Vector3(0, 0.7, 0)); await _wait(40)
+		a.goal = null; a.speed = 0.0; await _wait(3)
+		var heart: Vector3 = a.zones()[2 if a.sp.base == "turkey" else 4].a
+		var from: Vector3 = p.camera.global_position
+		m.weapons.projectiles.append({"pos": from, "start": from, "vel": (heart - from).normalized() * 820.0, "v0": 820.0, "drag": 0.0003, "life": 3.0, "power": 1.25, "pen": 1.1, "cut": 1.0, "weapon": "rifle65", "arrow": false})
+		await _wait(10)
+		_check(a.shots_taken == 1, "%s: the test shot hit (%s)" % [key, str(a.hit_zones)])
+		if not a.dead: a.die()
+		await _wait(150)
+		p.spawn(a.global_position + Vector3(1.6, 0, 0.5)); _look(a.global_position + Vector3(0, 0.2, 0)); await _wait(20); await _shot("99_%d_%s_lying" % [n, key])
+		m._try_harvest(); await _wait(50)
+		await _shot("99_%d_%s" % [n, key])
+		var cards: Array = m.hud.card_view.cards
+		_check(cards.size() == 1 and cards[0].tex != null, "%s: shot card  (%s)" % [key, Trophy.card_text(cards[0]) if cards.size() else "none"])
+		var file := str(a.get_meta("photo", ""))
+		_check(file != "" and Game.load_photo(file) != null, "%s: photo saved as %s" % [key, file])
+		var fits: bool = get_viewport().get_visible_rect().encloses(m.hud.harvest_panel.get_global_rect())
+		_check(fits, "%s: the harvest screen fits the window %s" % [key, str(m.hud.harvest_panel.size)])
+		m.hud.harvest_panel.visible = false; m._on_harvest_closed(); await _wait(10)
+		_check(m.get_children().filter(func(c): return c is SubViewport or c is RemoteHunter).is_empty(), "%s: the camera and the posed hunter are gone again" % key)
+		n += 1
+	m.hud.open_lodge(false, "Lodge", []); m.hud.lodge_tabs.current_tab = 2; await _wait(15); await _shot("99_trophy_room")
+	_check(m.hud.photo_grid.get_child_count() == n, "the Trophy Room shows %d photos" % n)
+	(m.hud.photo_grid.get_child(0).get_child(0) as TextureButton).pressed.emit(); await _wait(5); await _shot("99_viewer")
+	_check(m.hud.viewer.visible, "a photo opens full size")
+	m.hud.viewer.visible = false; m.hud.close_lodge()
+
+## Is the ground drawn where the game thinks it is? Bright balls are set on the ground around 40 random spots (after a
+## long jump each time, as fast travel does) and counted on screen: a buried ball means the drawn land is too high.
+func _ground() -> void:
+	var w = m.world; var p: Hunter = m.player
+	w.grass.visible = false; m.weapons.visible = false; w.time_of_day = 12.0
+	_check(w.terrain.is_physics_processing(), "the fine ground follows the hunter")
+	var mat := StandardMaterial3D.new(); mat.albedo_color = Color(1, 0, 1); mat.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED; mat.disable_fog = true
+	var balls := []
+	for i in 6:
+		var b := MeshInstance3D.new(); var s := SphereMesh.new(); s.radius = 0.1; s.height = 0.2; b.mesh = s; b.material_override = mat; w.add_child(b); balls.append(b)
+	var rr := RandomNumberGenerator.new(); rr.seed = 21; var bad := []
+	for i in 40:
+		var at: Vector3 = w.find_spawn(rr.randf_range(-850, 850), rr.randf_range(-850, 850), 30.0, true, 5.0)
+		if at.y < 1.0 or w.slope_at(at.x, at.z) > 0.25: continue            # in a lake, or on a cliff that hides the balls
+		p.spawn(at); p.yaw = rr.randf() * TAU; p.pitch = -0.75; p.set_stance("stand"); p.eye = 1.68
+		var f := Vector3(-sin(p.yaw), 0, -cos(p.yaw)); var r := Vector3(-f.z, 0, f.x)
+		for k in 6:
+			var q := at + f * (1.4 + (k / 3) * 0.9) + r * ((k % 3) - 1) * 0.7
+			balls[k].global_position = Vector3(q.x, w.height_at(q.x, q.z) + 0.06, q.z)
+		await _wait(20); await RenderingServer.frame_post_draw
+		var img := get_viewport().get_texture().get_image(); img.resize(400, 225, Image.INTERPOLATE_NEAREST)
+		var n := 0
+		for y in 225:
+			for x in 400:
+				var c := img.get_pixel(x, y)
+				if c.r > 0.7 and c.b > 0.7 and c.g < 0.45: n += 1
+		if n < 120: bad.append([i, n, at.snapped(Vector3.ONE)]); await _shot("95_ground_%d" % i)
+	_check(bad.is_empty(), "the drawn ground is where it should be (%d spots wrong) %s" % [bad.size(), str(bad)])
+

@@ -101,6 +101,21 @@ func add_capsule(a: Vector3, b: Vector3, r: float, flags: int, mat: int, tag := 
 func add_box(c: Vector3, half: Vector3, yaw: float, flags: int, mat: int, tag := "") -> void:
 	_put([BOX, c.x, c.z, Vector2(half.x, half.z).length(), flags, c.y, half.x, half.y, half.z, cos(yaw), sin(yaw), 0, mat], tag)
 
+## Takes out every shape for which gone(tag, x, z) is true (clearing the shooting lane, packing up a blind).
+func remove(gone: Callable) -> int:
+	var n := 0
+	for key in grid:
+		var a: PackedFloat32Array = grid[key]
+		var keep := PackedFloat32Array(); var cut := false
+		for k in range(0, a.size(), STRIDE):
+			var tag := tags[int(a[k + 13])]
+			if gone.call(tag, a[k + 1], a[k + 2]):
+				cut = true
+				if _is_home(a, k, key): n += 1; count -= 1; counts[tag] -= 1
+			else: keep.append_array(a.slice(k, k + STRIDE))
+		if cut: grid[key] = keep
+	return n
+
 # ------------------------------------------------------------ walking
 ## Pushes a body (feet at pos.y, given radius) out of everything that stops walking at its height. XZ only.
 ## Repeats until it settles: leaving one rock can push you into its neighbour.

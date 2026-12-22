@@ -41,6 +41,12 @@ func set_wind(dir: Vector2, strength: float) -> void:
 	(material_override as ShaderMaterial).set_shader_parameter("wind_dir", dir.normalized())
 	(material_override as ShaderMaterial).set_shader_parameter("wind_strength", strength)
 
+## A carcass lies in a bed of flattened grass (the nearest one; null for none).
+var posing := false              # the photographer has pressed it down in front of the lens: leave it so for a moment
+func press(at, r := 1.2, photo := false) -> void:
+	if posing and not photo: return
+	(material_override as ShaderMaterial).set_shader_parameter("pressed", Vector4(at.x, at.z, r, 1.0) if at != null else Vector4.ZERO)
+
 var prof_us := 0
 func _process(_dt: float) -> void:
 	var _t0 := Time.get_ticks_usec()

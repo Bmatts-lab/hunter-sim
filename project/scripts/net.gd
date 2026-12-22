@@ -353,7 +353,7 @@ func send_shot(origin: Vector3, loud: float, kind := "gun") -> void:
 
 @rpc("any_peer", "call_remote", "reliable")
 func _shot(origin: Vector3, loud: float, kind: String) -> void:
-	if is_host: m.animals.on_gunshot(origin, loud, kind == "quiet")
+	if is_host and not kind.begins_with("range:"): m.animals.on_gunshot(origin, loud, kind == "quiet")
 	m.remote_gunshot(origin, kind)
 
 ## Client -> host: my bullet struck animal `nid`.

@@ -10,6 +10,7 @@ var points := []            # [{kind: "lodge"|"camp"|"tower", name, pos, ...}]
 var fires := []             # world positions of burning fires (for sound)
 var spawn_pos := Vector3.ZERO
 var spawn_yaw := 0.0
+var range_: ShootingRange     # the lodge's shooting range
 var _mats := {}
 var _glow: Array[StandardMaterial3D] = []
 var _lamps: Array[OmniLight3D] = []
@@ -21,6 +22,7 @@ func build(w) -> void:
 	var lp := Reserve.lodge_pos()
 	_lodge(Vector3(lp.x, world.height_at(lp.x, lp.y), lp.y))
 	for c in Reserve.camps(): _camp(c[0], Vector3(c[1], world.height_at(c[1], c[2]), c[2]))
+	range_ = ShootingRange.new(); add_child(range_); range_.build(self)
 
 ## Towers go up after the forest is planted, so each one finds a gap in the trees.
 func build_towers() -> void:
@@ -182,8 +184,9 @@ func _fence(a: Vector2, b: Vector2) -> void:
 			add_child(mmi)
 
 ## Night lighting: windows and lanterns warm up as daylight goes, fires flicker.
-func update(dt: float, daylight: float) -> void:
+func update(dt: float, daylight: float, wind = null) -> void:
 	_t += dt
+	if range_ != null: range_.update(dt, wind)
 	for b in _blades: b.rotation.z += dt * 1.1
 	var night := 1.0 - daylight
 	for m in _glow: m.emission_energy_multiplier = lerpf(0.25, 3.2, night)

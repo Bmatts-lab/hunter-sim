@@ -46,6 +46,7 @@ func _ready() -> void:
 	camera.fov = Game.settings.fov
 	camera.near = 0.03
 	camera.far = 2600.0
+	camera.cull_mask &= ~(Trophy.PHOTO_LAYER | Trophy.CARD_LAYER)
 	add_child(camera)
 	camera.current = true
 	flashlight = SpotLight3D.new()

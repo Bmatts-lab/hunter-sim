@@ -439,7 +439,7 @@ func _scatter_props() -> void:
 			var px: float = x + rng.randf_range(-0.5, 0.5) * step; var pz: float = z + rng.randf_range(-0.5, 0.5) * step
 			var h := height_at(px, pz); var d := density_at(px, pz); var r := rng.randf()
 			x += step
-			if trail_at(px, pz) > 0.3 or slope_at(px, pz) > 0.35 or tree_near(px, pz, 1.2): continue
+			if trail_at(px, pz) > 0.3 or slope_at(px, pz) > 0.35 or tree_near(px, pz, 1.2) or ShootingRange.in_lane(px, pz, 4.0): continue
 			var yaw := Basis(Vector3.UP, rng.randf() * TAU)
 			if d > 0.35 and r < 0.022 and h > 2.0:
 				if r < 0.014: logs.append(Transform3D(yaw.scaled(Vector3.ONE * rng.randf_range(1.4, 2.6)), Vector3(px, h - 0.05, pz)))
@@ -552,12 +552,24 @@ func _scatter() -> void:
 		z += us
 	_scatter_shores(lists)
 	_blowdown = _scatter_blowdowns(lists)
+	_clear_lane(lists)
 	var total := 0
 	for id in lists:
 		if lists[id].size():
 			terrain.instancer.add_transforms(id, lists[id])
 			total += lists[id].size()
 	print("Scattered %d instances in %d ms" % [total, Time.get_ticks_msec() - t0])
+
+## The shooting range's line of fire: whatever grew or lay there goes (everything else stays where it always was).
+func _clear_lane(lists: Dictionary) -> void:
+	for id in lists:
+		var wide := 2.5 if id in [0, 1, 2, 3, 4, 6, 7, 20, 21] else 0.0          # trees also keep their branches out of it
+		var kept: Array[Transform3D] = []
+		for xf: Transform3D in lists[id]:
+			if not ShootingRange.in_lane(xf.origin.x, xf.origin.z, wide): kept.append(xf)
+		lists[id] = kept
+	_blowdown = _blowdown.filter(func(xf): return not ShootingRange.in_lane(xf.origin.x, xf.origin.z, 4.0))
+	obs.remove(func(tag, x, z): return tag in ["trunk", "sapling", "rock", "stump"] and ShootingRange.in_lane(x, z, 2.5 if tag == "trunk" else 0.0))
 
 ## Named lookouts keep their view: no trees (or, closer in, boulders) within r.
 func _open_view(x: float, z: float, r: float) -> bool:

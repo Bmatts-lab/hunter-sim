@@ -321,6 +321,26 @@ func _write_safely(path: String, text: String) -> void:
 	if DirAccess.rename_absolute(ProjectSettings.globalize_path(tmp), gp) != OK:
 		DirAccess.copy_absolute(ProjectSettings.globalize_path(tmp), gp)
 
+# ------------------------------------------------------------ trophy photos
+## Pictures live next to the save ("Photos"), as ordinary JPEGs the hunter can copy or send.
+func photo_dir() -> String:
+	if testing:
+		for a in OS.get_cmdline_user_args(): if a.begins_with("out="): return a.substr(4).path_join("photos")
+	return ProjectSettings.globalize_path(data_dir).path_join("Photos")
+
+## Saves a picture and returns its file name ("" if it couldn't be written).
+func save_photo(img: Image, what: String) -> String:
+	if img == null or img.is_empty(): return ""
+	var dir := photo_dir()
+	if DirAccess.make_dir_recursive_absolute(dir) != OK and not DirAccess.dir_exists_absolute(dir): return ""
+	var name := "%s %s.jpg" % [Time.get_datetime_string_from_system().replace("T", " ").replace(":", "."), what.validate_filename()]
+	return name if img.save_jpg(dir.path_join(name), 0.88) == OK else ""
+
+func load_photo(name: String) -> Image:
+	if name == "" or name.get_file() != name: return null
+	var p := photo_dir().path_join(name)
+	return Image.load_from_file(p) if FileAccess.file_exists(p) else null
+
 # ------------------------------------------------------------ inventory
 func owns(id: String) -> bool:
 	return profile.owned.has(id)

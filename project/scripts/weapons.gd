@@ -56,6 +56,7 @@ var hold_t := 0.0                # seconds at full draw
 var use_t := 0.0                 # call / spray raise animation
 var steady := 1.0                # shooting sticks etc.
 var bipod := false               # owns a bipod: steadier prone and crouched with rifles and the crossbow
+var at_bench := false            # standing at the shooting range's bench: steady rest, free ammunition
 var suppressor := false          # owns a suppressor: fitted to every rifle but the muzzleloader
 var thermal := false             # the scope / monocular is showing the thermal picture (toggled with T)
 var _zero := {}
@@ -283,6 +284,7 @@ func update(dt: float, active: bool) -> void:
 	breath = clampf(breath + (-dt / 6.0 if holding else dt / 4.0), 0.0, 1.0)
 	sway_t += dt * (1.0 + exertion * 1.5)
 	var rest := steady if not player.moving and player.stance != "prone" else 1.0
+	if at_bench and not player.moving: rest = minf(rest, 0.3)         # elbows and fore-end on the bench
 	if def.get("kind", "") == "crossbow": rest *= 0.9
 	var fatigue := 1.0 + clampf((hold_t - float(def.get("hold", 99.0))) / 3.0, 0.0, 1.0) * 3.5 if is_bow else 1.0
 	var amp: float = (def.sway if it.kind == "weapon" else 0.5) * stance_sway() * rest * fatigue * (1.0 + exertion * 2.5) * (0.15 if holding else 1.0) * 0.0018
@@ -441,7 +443,8 @@ func _reach(m: Node3D) -> float:
 func _fire(it: Dictionary) -> void:
 	var def: Dictionary = it.def
 	var am := ammo_of(it)
-	it.mag -= 1; Game.add_ammo(def.ammo[it.ammo_i], -1)
+	it.mag -= 1
+	if not at_bench: Game.add_ammo(def.ammo[it.ammo_i], -1)          # range ammunition is on the lodge
 	cooldown = def.cycle_time; shots_fired += 1
 	var cam := player.camera
 	var origin := cam.global_position
@@ -499,6 +502,8 @@ func _update_projectiles(dt: float) -> void:
 			if ah: cands.append(["animal", ah.t])
 			var tt: float = world.segment_tree_hit(a, b)
 			if tt >= 0.0: cands.append([world.last_hit_kind, tt])
+			var butt = world.structures.range_.crossing(a, b)          # a target on the lodge's shooting range
+			if butt != null and butt.target.kind != "paper": cands.append(["target", butt.t])
 			if b.y < world.height_at(b.x, b.z):
 				var lo := 0.0; var hi := 1.0
 				for k in 10:
@@ -506,8 +511,9 @@ func _update_projectiles(dt: float) -> void:
 					if q.y < world.height_at(q.x, q.z): hi = m
 					else: lo = m
 				cands.append(["ground", hi])
+			if cands.size() > 1: cands.sort_custom(func(x, y): return x[1] < y[1])
+			if butt != null and (cands.is_empty() or butt.t <= cands[0][1]): world.structures.range_.strike(butt, p.arrow, v.normalized(), audio)
 			if cands.size():
-				cands.sort_custom(func(x, y): return x[1] < y[1])
 				var kind: String = cands[0][0]
 				var at := a.lerp(b, cands[0][1])
 				var dist := at.distance_to(p.start)
