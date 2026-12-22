@@ -2,8 +2,7 @@
 
 Versions follow MAJOR.MINOR.PATCH: PATCH = bug fixes, MINOR = new features/content, MAJOR = 1.0 public release / breaking changes (saves).
 
-## 0.19.0 — 2026-12-22
-Everything from 0.18.0 below, plus:
+## 0.18.0 — 2026-12-22
 - **The world remembers.** Animals on every reserve stay where they were from one hunt to the next, and through updates. The ones you kill stay dead, and no new ones turn up. A carcass you haven't harvested still lies there next time, a wounded animal is still wounded, and its blood trail and the marks on your map are still there to follow. The main menu and the Scout say how many animals are left.
 - **Reset game,** on the main menu. "Bring the animals back" fills every reserve again and leaves your money, gear and trophies alone. "Start over completely" also takes you back to one rifle and $1,000 (a copy of your old hunter is kept). Both ask twice. You can also choose how many animals to put out: few, normal or many.
 - **About half as many animals.** Granite Peaks goes from about 147 to 78, Cascade Valley from 171 to 95.
@@ -11,8 +10,6 @@ Everything from 0.18.0 below, plus:
 - **Money is harder to come by.** Harvests pay a bit over a third of what they did and gear costs 25% more, so buying everything takes 20 to 30 hours of hunting instead of an afternoon. What you own and the money you have are not touched.
 - In a multiplayer hunt the reserve is the host's: their animals are the ones that are remembered.
 - The main menu fits a small window.
-
-## 0.18.0 — 2026-12-21 (test build, not released)
 - **Good shots now always count.** The game followed a bullet or arrow in short steps and stopped at the first step that touched the animal, so when a step happened to end just under the hide, a perfect heart shot was scored as a flesh wound. Bows had it worst: on an elk, about 9 out of 10 perfect heart shots with an arrow were lost, and on a deer 4 out of 10. Slow, heavy bullets and buckshot lost up to half on elk, and rifles a few in a hundred. Every shot now goes along its whole path through the animal, as deep as that load would really drive.
 - **The ground is sharp under your feet.** The detailed ground was stuck in the middle of the map instead of following you, so most of the country was drawn from the coarse, far-away version: blurry, and in places a foot or more too high or too low, with feet, carcasses and even your rifle sunk into it. It now follows you everywhere.
 - **Shooting range at every lodge.** A covered bench beside the lodge clearing, with straw butts at 20, 30 and 40 for bows, paper out to 300, steel plates that ring out to 400, and wind flags. A card shows every hole, your group size and how far off centre it sits. Ammunition is free at the bench, you are steadied on it, and the animals nearby are used to the noise. Press E for fresh targets. It is lit at night.
