@@ -2,6 +2,16 @@
 
 Versions follow MAJOR.MINOR.PATCH: PATCH = bug fixes, MINOR = new features/content, MAJOR = 1.0 public release / breaking changes (saves).
 
+## 0.19.0 — 2026-12-22
+- **Play with a game controller.** Plug in an Xbox, PlayStation or Switch controller and press a button. Everything works with it, every menu included, and the screen names the buttons of the controller you have. Push the stick halfway for a slow, quiet step. It shakes when you shoot (you can turn that off). You can go back to the mouse and keys at any moment. A radio-control transmitter or flight stick that happens to be plugged in is left alone.
+- **Play with one hand.** With only the mouse, or with only the left or right half of a controller. One button does whatever the screen offers, or fires when the gun is up, and a ring of choices holds everything else.
+- **Easier to control.** A new Controls page on the main menu: press once instead of holding for aiming, running and holding your breath; steadier hands; reload by itself; an aiming help that slows the stick down on an animal; and any action on any key or button. The arrow keys look around, Q swaps gun and binoculars, and the mouse wheel changes what you hold when you aren't aiming.
+- **Safety lessons,** on the main menu. Safe gun handling, after the shot, and tree stand safety are questions with the reasons explained. "Shoot or don't shoot" and "Where to aim" happen in the field: a deer on the skyline, another hunter behind it, a bad angle, too far. You decide, and see where your shot went. It is practice for a hunter education course, not a replacement for one.
+- **A harness for the tree stand.** Clip in to the lifeline before you climb, and stay clipped until you are back on the ground. Stands you already own have it too.
+- **Walk and watch.** Leave the gun at home and take a camera. Animals let you come closer, and every kind you photograph goes in a Wildlife Journal at the lodge. Switch back to hunting whenever you like.
+- Long messages wrap instead of running off the screen, and the map has a Close button.
+- Fixed: a message on the screen showed through the menu.
+
 ## 0.18.0 — 2026-12-22
 - **The world remembers.** Animals on every reserve stay where they were from one hunt to the next, and through updates. The ones you kill stay dead, and no new ones turn up. A carcass you haven't harvested still lies there next time, a wounded animal is still wounded, and its blood trail and the marks on your map are still there to follow. The main menu and the Scout say how many animals are left.
 - **Reset game,** on the main menu. "Bring the animals back" fills every reserve again and leaves your money, gear and trophies alone. "Start over completely" also takes you back to one rifle and $1,000 (a copy of your old hunter is kept). Both ask twice. You can also choose how many animals to put out: few, normal or many.

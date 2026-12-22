@@ -58,7 +58,7 @@ var steady := 1.0                # shooting sticks etc.
 var bipod := false               # owns a bipod: steadier prone and crouched with rifles and the crossbow
 var at_bench := false            # standing at the shooting range's bench: steady rest, free ammunition
 var suppressor := false          # owns a suppressor: fitted to every rifle but the muzzleloader
-var thermal := false             # the scope / monocular is showing the thermal picture (toggled with T)
+var thermal := false             # the scope / monocular is showing the thermal picture (toggled with V)
 var _zero := {}
 var models := []                 # view model per item (or null)
 var flash: OmniLight3D
@@ -88,13 +88,16 @@ func rebuild() -> void:
 	for m in models:
 		if m: m.queue_free()
 	items.clear(); models.clear()
-	for wid in Game.profile.loadout:
-		if str(wid) != "" and Catalog.WEAPONS.has(wid) and Game.owns(wid):
+	var guns: Array = Game.profile.loadout if not Game.peaceful else []
+	if Game.lesson != "": guns = [lesson_gun]
+	for wid in guns:
+		if str(wid) != "" and Catalog.WEAPONS.has(wid) and (Game.owns(wid) or Game.lesson != ""):
 			var def: Dictionary = Catalog.WEAPONS[wid]
 			var it := {"kind": "weapon", "id": wid, "def": def, "name": def.slot, "ammo_i": 0, "mag": 0}
 			it.mag = mini(def.magazine, Game.ammo(def.ammo[0]))
 			items.append(it)
 	items.append({"kind": "binoculars", "id": "binoculars", "name": "Binoculars", "zoom": 8.0})
+	if Game.peaceful and Game.lesson == "": items.append({"kind": "camera", "id": "camera", "name": "Camera", "zoom": 4.0})
 	items.append({"kind": "device", "id": "scout", "name": "Scout"})
 	for cid in ["call_deer", "call_elk", "call_turkey", "call_predator", "ecaller"]:
 		if Game.owns(cid): items.append({"kind": "call", "id": cid, "name": {"call_deer": "Deer Call", "call_elk": "Elk Call", "call_turkey": "Turkey Call",
@@ -108,6 +111,7 @@ func rebuild() -> void:
 				if it.def.has("tint") and it.def.model != "rifle": ViewModels.tint(m, it.def.tint)
 				if suppressed(it.def): ViewModels.add_suppressor(m)
 			"binoculars": m = ViewModels.build_binoculars()
+			"camera": m = ViewModels.build_camera()
 			"call", "spray": m = ViewModels.build(it.id)
 		if m: add_child(m); m.visible = false
 		models.append(m)
@@ -130,7 +134,16 @@ func scope_range() -> Array:
 	return [4.0, 16.0] if Game.owns("scope_lr") else [3.0, 9.0]
 
 func bino_range() -> Array:
+	if current and current.kind == "camera": return [1.5, 14.0]
 	return [6.0, 12.0] if Game.owns("binos_rf") else [8.0, 8.0]
+
+## Zooms whatever he is looking through by `dz` steps.
+func zoom_by(dz: float) -> void:
+	if not aiming: return
+	if current.kind in ["binoculars", "camera"]:
+		var br := bino_range(); current.zoom = clampf(current.zoom + dz * (1.0 if current.kind == "binoculars" else 0.6 * sqrt(current.zoom)), br[0], br[1])
+	else:
+		var sr := scope_range(); scope_zoom = clampf(scope_zoom + dz, sr[0], sr[1])
 
 static func rifle_model(def: Dictionary) -> Node3D:
 	var root := Node3D.new()
@@ -206,10 +219,21 @@ func holds() -> Array:
 	for d in it.def.holds: out.append([d, zero_angle(it, Game.u(d)) - a0])
 	return out
 
+var _before_binos := 0
+var lesson_gun := "rifle243"      # what a safety lesson puts in his hands
+## The next thing on the belt, or the one before it.
+func cycle(by: int) -> void: if items.size() > 1: select(posmod(index + by, items.size()))
+## The binoculars, or back to what was in hand before them.
+func swap_binos() -> void:
+	if current.kind == "binoculars": select(_before_binos if _before_binos < items.size() and items[_before_binos].kind != "binoculars" else 0); return
+	for i in items.size(): if items[i].kind == "binoculars": select(i); return
+
 var _auto_reload_t := 0.0        # single-shot guns start reloading on their own after the shot
 
 func select(i: int) -> void:
 	if i < 0 or i >= items.size() or i == index: return
+	if current.kind != "binoculars": _before_binos = index
+	Controls.lower()
 	index = i; aiming = false; reloading = 0.0; draw = 0.0; hold_t = 0.0; use_t = 0.0
 	_auto_reload_t = 0.4 if _empty_single(current) else 0.0
 	_raise = 0.0
@@ -258,9 +282,9 @@ func update(dt: float, active: bool) -> void:
 	var is_bow: bool = it.kind == "weapon" and def.kind == "bow"
 	# the weapon follows the body's aim; head tracking only moves the eyes
 	transform = Transform3D(player.camera.transform.basis.inverse() * player.aim_basis(), Vector3.ZERO)
-	aiming = active and Input.is_action_pressed("aim") and reloading <= 0.0 and not it.kind in ["device", "call", "spray"]
+	aiming = active and Controls.aim() and reloading <= 0.0 and not it.kind in ["device", "call", "spray"]
 	if is_bow: aiming = aiming and it.mag > 0 and cooldown <= 0.0
-	player.aiming = aiming
+	player.aiming = aiming; Controls.aiming = aiming
 	aim_blend = lerpf(aim_blend, 1.0 if aiming else 0.0, 1.0 - exp(-dt * 14.0))
 	if is_bow:
 		draw = move_toward(draw, 1.0 if aiming else 0.0, dt / def.draw_time * (1.0 if aiming else 2.0))
@@ -269,26 +293,26 @@ func update(dt: float, active: bool) -> void:
 		draw = 0.0; hold_t = 0.0
 	var zoom: float = 1.0
 	if aiming:
-		if it.kind == "binoculars": zoom = it.zoom
+		if it.kind in ["binoculars", "camera"]: zoom = it.zoom
 		elif def.has("zoom"): zoom = scope_zoom
 		else: zoom = lerpf(1.0, def.ads_zoom, draw if is_bow else 1.0)
 	var cam := player.camera
 	var target_fov := base_fov / zoom
-	var scoped: bool = it.kind == "binoculars" or def.has("zoom")
+	var scoped: bool = it.kind in ["binoculars", "camera"] or def.has("zoom")
 	cam.fov = target_fov if aiming and aim_blend > 0.9 and scoped else lerpf(cam.fov, base_fov if not aiming else target_fov, 1.0 - exp(-dt * 16.0))
 	zoom_factor = base_fov / cam.fov
 
 	exertion = clampf(exertion + (dt * 0.12 if player.running else -dt * 0.05), 0.0, 1.0)
 	if breath <= 0.02: winded = true
-	elif winded and breath >= (0.35 if not Input.is_action_pressed("run") else 1.0): winded = false
-	holding = aiming and Input.is_action_pressed("run") and not winded
+	elif winded and breath >= (0.35 if not Controls.breath_pressed() else 1.0): winded = false
+	holding = aiming and Controls.breath() and not winded
 	breath = clampf(breath + (-dt / 6.0 if holding else dt / 4.0), 0.0, 1.0)
 	sway_t += dt * (1.0 + exertion * 1.5)
 	var rest := steady if not player.moving and player.stance != "prone" else 1.0
 	if at_bench and not player.moving: rest = minf(rest, 0.3)         # elbows and fore-end on the bench
 	if def.get("kind", "") == "crossbow": rest *= 0.9
 	var fatigue := 1.0 + clampf((hold_t - float(def.get("hold", 99.0))) / 3.0, 0.0, 1.0) * 3.5 if is_bow else 1.0
-	var amp: float = (def.sway if it.kind == "weapon" else 0.5) * stance_sway() * rest * fatigue * (1.0 + exertion * 2.5) * (0.15 if holding else 1.0) * 0.0018
+	var amp: float = (def.sway if it.kind == "weapon" else 0.5) * stance_sway() * rest * fatigue * (1.0 + exertion * 2.5) * (0.15 if holding else 1.0) * Controls.steady() * 0.0018
 	if not scoped: amp *= 2.2       # open sights and bows wander more in the hand (no magnification hides it)
 	var ease := 1.0 - exp(-dt * 5.0)
 	_amp_to = lerpf(_amp_to, amp, ease); sway_amp = lerpf(sway_amp, _amp_to, ease)
@@ -313,12 +337,14 @@ func update(dt: float, active: bool) -> void:
 	if _auto_reload_t > 0.0:
 		_auto_reload_t -= dt
 		if _auto_reload_t <= 0.0 and it.kind == "weapon" and it.def.get("auto_reload", false): reload()
-	if active and Input.is_action_just_pressed("reload"): reload()
+	if active and (Input.is_action_just_pressed("reload") or (Controls.auto_reload() and it.kind == "weapon" and it.mag <= 0 and cooldown <= 0.0 and reloading <= 0.0)): reload()
 	if active and Input.is_action_just_pressed("ammo_type"): cycle_ammo()
 	if active and Input.is_action_just_pressed("thermal") and has_thermal(it):
 		thermal = not thermal
 		if audio: audio.ui_click()
-	if active and Input.is_action_just_pressed("fire"):
+	var pull: bool = Input.is_action_just_pressed("fire") or Controls.trigger
+	Controls.trigger = false
+	if active and pull:
 		if it.kind == "weapon":
 			if is_bow:
 				if draw > 0.95: _fire(it)
@@ -327,6 +353,8 @@ func update(dt: float, active: bool) -> void:
 				if it.mag <= 0:
 					if audio: audio.dry_fire()
 				else: _fire(it)
+		elif it.kind == "camera":
+			if cooldown <= 0.0 and aim_blend > 0.9: cooldown = 0.7; used.emit("camera")
 		elif it.kind in ["call", "spray"] and cooldown <= 0.0:
 			if it.kind == "spray" and Game.uses("scent_spray") <= 0:
 				if audio: audio.dry_fire()
@@ -360,10 +388,11 @@ func _place_viewmodel(it: Dictionary, dt: float) -> void:
 	var px := {}
 	var bow_hand := 0.0
 	match it.kind:
-		"binoculars":
+		"binoculars", "camera":
 			m.visible = aim_blend < 0.92
 			m.position = Vector3(lerpf(0.07, 0.0, aim_blend), lerpf(-0.12, -0.03, aim_blend) + bob, lerpf(-0.3, -0.12, aim_blend)) + low
 			m.rotation = Vector3(lerpf(-0.5, 0.0, aim_blend), lerpf(0.12, 0.0, aim_blend), lerpf(-0.06, 0.0, aim_blend))
+			if it.kind == "camera": m.position += Vector3(0.03, -0.02, -0.08) * (1.0 - aim_blend); m.rotation.y += 0.28 * (1.0 - aim_blend)          # held a little away, turned so the lens shows
 		"call", "spray":
 			var lift := clampf(sin(clampf(use_t / 1.6, 0.0, 1.0) * PI), 0.0, 1.0)
 			m.position = Vector3(lerpf(0.15, 0.05, lift), lerpf(-0.17, -0.07, lift) + bob, lerpf(-0.34, -0.24, lift)) + low
@@ -441,6 +470,8 @@ func _reach(m: Node3D) -> float:
 		m.set_meta("reach", maxf(-box.position.z, box.end.z) * maxf(m.scale.z, 0.01))
 	return float(m.get_meta("reach")) - m.position.z
 
+static func shaft_gun(def: Dictionary) -> bool: return def.kind in ["bow", "crossbow"]
+
 func _fire(it: Dictionary) -> void:
 	var def: Dictionary = it.def
 	var am := ammo_of(it)
@@ -465,6 +496,7 @@ func _fire(it: Dictionary) -> void:
 			"power": am.power * def.get("power_mul", 1.0), "pen": am.pen * def.get("power_mul", 1.0), "cut": am.get("cut", 1.0), "weapon": it.id, "arrow": shaft})
 	var quiet := suppressed(def)
 	recoil += def.recoil * (0.5 if player.stance == "prone" else 1.0) * (0.8 if quiet else 1.0)
+	Controls.rumble(0.3, clampf(float(def.recoil) * 14.0, 0.15, 1.0), 0.09 if shaft_gun(def) else 0.18)
 	if def.kind == "bow":
 		draw = 0.0; hold_t = 0.0
 		if audio: audio.bow_shot()

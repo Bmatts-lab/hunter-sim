@@ -2,7 +2,8 @@
 
 An open-world hunting simulator: four reserves (Pacific Northwest coast, Rocky Mountain high country,
 Northwoods lakes, and a night-only high-plains predator map), deer, elk, bear, turkey, coyote, fox, bobcat and raccoon with sight, hearing and smell, tracking, calls, a lodge and
-outfitter, and co-op multiplayer for up to 8 hunters. Made with Godot 4.7 and Terrain3D.
+outfitter, and co-op multiplayer for up to 8 hunters. Hunter safety lessons, a walk-and-watch mode with a camera instead of a
+gun, and full game controller and one-handed play. Made with Godot 4.7 and Terrain3D.
 
 ## Play
 
@@ -23,7 +24,7 @@ See `README - How to play.txt` (in the zip) for controls, multiplayer and the Ta
 5. Share build: bump `config/version` in `project/project.godot` (and the export preset), then run
    `Build Share Zip.bat`.
 
-Automated tests: `Godot --path project -- autotest [reserve=cascade|granite|northwoods] [scenery|gear|hunt|stuck|lake|avatar|perf] out=<dir>`.
+Automated tests: `Godot --path project -- autotest [reserve=cascade|granite|northwoods] [scenery|gear|hunt|stuck|lake|avatar|perf|pad|onehand|lessons|peace|…] out=<dir>`.
 
 ## Credits and licences
 

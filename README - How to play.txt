@@ -1,4 +1,4 @@
-HUNTER SIM v0.18.0 - early access
+HUNTER SIM v0.19.0 - early access
 ================================
 (Version shown bottom-right of the main menu. Changes per version: CHANGELOG.md)
 
@@ -32,21 +32,52 @@ Reserves (pick one on the main menu, or travel from any lodge)
   Loon Lake Lowlands   Northwoods lake country: white-tailed deer, black bear, elk, wild turkey
   Coyote Creek         High plains at night (always night): coyote, red fox, bobcat, raccoon. Bring a light or thermal.
 
-Controls
+Controls (keys and mouse)
   W A S D      move                 Shift   run (or hold breath when aiming)
-  C / Z        crouch / prone       Mouse   look
+  C / Z        crouch / prone       Mouse or arrow keys   look
   Right mouse  aim (scope, sights, binoculars) - with a bow: hold to draw
-  Left mouse   fire - release the arrow - blow a call - use an item
-  Mouse wheel  scope / binocular zoom       R   reload       X   shotgun: buckshot <-> slugs
+  Left mouse   fire - release the arrow - blow a call - use an item - take a picture
+  Mouse wheel  next / previous item on the belt; while aiming, zoom
+  R            reload               X       shotgun: buckshot <-> slugs
+  Q            swap gun and binoculars      1 to 9, 0   pick an item from the belt
   V            thermal on/off (with a thermal scope or monocular, while looking through it)
-  1 to 9, 0    pick an item from the belt at the bottom of the screen
   E            harvest an animal, read tracks, enter the lodge or a camp, climb a tower
   B            set up or pack up your ground blind or tree stand
   M or Tab     map (zoom with wheel, drag to pan, click = waypoint)
+  G or wheel click   quick menu: a ring with everything on it
+  F            flashlight           Esc     menu
   F11          full screen on / off (also in Settings)
-  F            flashlight           Esc     pause / settings
   On the quad: W/S drive, A/D steer, Shift brake, E get off
   T            chat (multiplayer)
+
+Controls (game controller)
+  Plug it in and press a button. Xbox, PlayStation and Switch controllers work, and the screen names the right buttons.
+  Left stick   walk (push it halfway for a slow, quiet step). Click it to run.      Right stick   look
+  LT           aim                  RT      fire
+  LB / RB      previous / next item. While aiming, hold LB to hold your breath.
+  A            what the screen offers       B       crouch, hold it to lie down
+  X            reload               Y       swap gun and binoculars
+  D-pad        up: flashlight, down: blind or tree stand, left: quick menu, right: thermal. While aiming, up and down zoom.
+  View         map                  Menu    menu
+  On the quad: RT drives, LT brakes and backs up, the left stick steers, A gets off
+  In menus: left stick or D-pad to move, A chooses, B goes back, LB / RB turn the page.
+  A radio-control transmitter or flight stick that is plugged in is left alone, unless you pick it under Controls.
+
+Make it easier to control (main menu > Controls)
+  - Press once instead of holding: aiming, running and holding your breath each have their own switch.
+  - Steadier hands, automatic reload, and an aiming help that slows the stick down on an animal.
+  - Play with one hand: with only the mouse, or with only the left or right half of a controller. The page explains how.
+  - Put any action on any key, mouse button or controller button.
+
+Walk and watch (no gun)
+  - On the main menu. You carry a camera instead of a gun, and animals let you come closer than they would a hunter.
+  - Aim to look through it, fire to take the picture. Each kind you photograph goes in the Wildlife Journal at the lodge.
+  - It is the same country with the same animals as your hunt. You can switch in the middle: Esc > Pick up your gun and hunt.
+
+Safety lessons
+  - On the main menu: safe gun handling, shoot or don't shoot, where to aim, after the shot, and tree stand safety.
+  - "Shoot or don't shoot" and "Where to aim" happen in the field, with real shots and an x-ray of where they went.
+  - They are practice. They don't replace your state's hunter education course.
 
 The quad (ATV)
   - Buy it once and one is parked at the lodge and at each camp. Walk up and press E to get on.
@@ -56,7 +87,8 @@ The quad (ATV)
   - Parked quads are green dots on the map. One stays wherever you leave it.
 
 Lodge, camps and towers
-  - You start at the lodge. Walk to the door and press E: Outfitter (store), Loadout, Trophy Room, Rest & Travel.
+  - You start at the lodge. Walk to the door and press E: Outfitter (store), Loadout, Trophy Room, Wildlife Journal,
+    Rest & Travel.
   - The Outfitter is also on the main menu. You earn money for every harvest.
   - Two outpost camps per reserve (triangles on the map) offer the same services; you can fast travel between them.
   - Hunting towers (squares on the map): press E at the ladder. Animals see and smell you less up there.
@@ -78,7 +110,8 @@ The shooting range (beside every lodge; a black and white target on the map)
 Ground blind and tree stand (from the outfitter)
   - Ground blind: stand on level, open ground and press B. E gets in and out. Animals hardly see you inside; shoot out of
     the windows. Set it up downwind of where they feed.
-  - Tree stand: stand right against a tall, bare trunk and press B. E climbs up and down. Your scent goes over their heads.
+  - Tree stand: stand right against a tall, bare trunk and press B. E clips your harness to the lifeline, E again
+    climbs. You stay clipped until you are back on the ground. Your scent goes over their heads.
   - They stay where you leave them, on every reserve, and show on the map. Press B beside one to pack it up.
 
 Trophy photos

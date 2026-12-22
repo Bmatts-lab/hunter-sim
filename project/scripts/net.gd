@@ -318,7 +318,7 @@ func _pack_me() -> PackedFloat32Array:
 	var item := 0
 	if m.weapons:
 		var it: Dictionary = m.weapons.current
-		var key: String = str(it.def.model) if it.kind == "weapon" else str(it.kind)    # weapons by model (rifle, shotgun, bow...)
+		var key: String = str(it.def.model) if it.kind == "weapon" else ("binoculars" if it.kind == "camera" else str(it.kind))    # weapons by model (rifle, shotgun, bow...)
 		item = RemoteHunter.ITEMS.find(key) + 1
 		if m.weapons.aiming: flags |= RemoteHunter.AIMING
 	return PackedFloat32Array([p.global_position.x, p.global_position.y, p.global_position.z, p.yaw, p.pitch,

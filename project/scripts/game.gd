@@ -1,5 +1,5 @@
 extends Node
-## Autoload: input bindings, settings and the saved hunter profile (cash, gear, ammunition, harvest log).
+## Autoload: settings and the saved hunter profile (cash, gear, ammunition, harvest log).
 
 ## Progress and settings live in a "Saved" folder next to the game, so a copy on a thumb drive keeps its
 ## hunter on every PC. If that folder can't be written (the game sits in Program Files, a read-only share),
@@ -17,11 +17,12 @@ var settings := {"quality": "medium", "sensitivity": 1.0, "volume": 0.8, "fov": 
 var profile := {"cash": 0, "harvests": []}
 var testing := false            # automated test run: uses a throw-away profile and never saves
 var auto_start := false         # set before reloading the scene to travel straight into another reserve
+var peaceful := false           # walking and watching: no gun on the belt, a camera instead
+var lesson := ""                # set before reloading the scene to start a safety lesson in the field ("" = an ordinary hunt)
 var pending_join := ""          # set before reloading the scene to join a multiplayer hunt from a solo one
 
 func _ready() -> void:
 	testing = OS.get_cmdline_user_args().has("autotest")
-	_bind_inputs()
 	_pick_data_dir()
 	settings.merge(_load(SETTINGS_PATH), true)
 	if not WILDLIFE.has(str(settings.wildlife)): settings.wildlife = "normal"
@@ -231,23 +232,6 @@ func _migrate() -> void:
 	profile.loadout = ["rifle243", ""]
 	save_profile()
 
-func _bind_inputs() -> void:
-	var keys := {
-		"move_forward": KEY_W, "move_back": KEY_S, "move_left": KEY_A, "move_right": KEY_D,
-		"run": KEY_SHIFT, "crouch": KEY_C, "prone": KEY_Z, "reload": KEY_R, "interact": KEY_E,
-		"device": KEY_M, "device_alt": KEY_TAB, "pause": KEY_ESCAPE, "flashlight": KEY_F, "ammo_type": KEY_X, "chat": KEY_T,
-		"slot_1": KEY_1, "slot_2": KEY_2, "slot_3": KEY_3, "slot_4": KEY_4, "slot_5": KEY_5, "slot_6": KEY_6, "slot_7": KEY_7, "slot_8": KEY_8,
-		"slot_9": KEY_9, "slot_10": KEY_0, "thermal": KEY_V, "set_up": KEY_B,
-	}
-	for action in keys:
-		if not InputMap.has_action(action): InputMap.add_action(action)
-		var ev := InputEventKey.new(); ev.physical_keycode = keys[action]
-		InputMap.action_add_event(action, ev)
-	for pair in [["fire", MOUSE_BUTTON_LEFT], ["aim", MOUSE_BUTTON_RIGHT]]:
-		if not InputMap.has_action(pair[0]): InputMap.add_action(pair[0])
-		var mb := InputEventMouseButton.new(); mb.button_index = pair[1]
-		InputMap.action_add_event(pair[0], mb)
-
 func _load(path: String) -> Dictionary:
 	for p in [path, path + ".bak"]:        # a damaged save (drive pulled mid-write) falls back to the last good one
 		if not FileAccess.file_exists(p): continue
@@ -363,8 +347,11 @@ func reset(what: String) -> void:
 		if not testing and FileAccess.file_exists(PROFILE_PATH):
 			save_profile()
 			DirAccess.copy_absolute(ProjectSettings.globalize_path(PROFILE_PATH), ProjectSettings.globalize_path(data_dir.path_join("profile before reset.json")))
+		var keep := {}
+		for k in ["sightings", "lessons"]: if profile.has(k): keep[k] = profile[k]          # the photos stay, and so does what he learned
 		profile = {"cash": 0, "harvests": []}
 		_migrate()
+		profile.merge(keep)
 		profile.notice = "You start over: a .243 rifle, 24 rounds and $%s. Every reserve is full of game again. (Your old hunter is kept as \"profile before reset.json\" next to the save.)" % HUD._money(profile.cash)
 	else: profile.notice = "The animals are back: every reserve is full of game again. Your money, gear and trophies are as they were."
 	save_profile()
@@ -376,12 +363,21 @@ func photo_dir() -> String:
 		for a in OS.get_cmdline_user_args(): if a.begins_with("out="): return a.substr(4).path_join("photos")
 	return ProjectSettings.globalize_path(data_dir).path_join("Photos")
 
+var _photo_job := -1
+## Anything still being written is finished before the game closes.
+func _exit_tree() -> void:
+	for t in [_writer, _photo_job]: if t >= 0: WorkerThreadPool.wait_for_task_completion(t)
+	_writer = -1; _photo_job = -1
+
 ## Saves a picture and returns its file name ("" if it couldn't be written).
-func save_photo(img: Image, what: String) -> String:
+func save_photo(img: Image, what: String, later := false) -> String:
 	if img == null or img.is_empty(): return ""
 	var dir := photo_dir()
 	if DirAccess.make_dir_recursive_absolute(dir) != OK and not DirAccess.dir_exists_absolute(dir): return ""
 	var name := "%s %s.jpg" % [Time.get_datetime_string_from_system().replace("T", " ").replace(":", "."), what.validate_filename()]
+	if later:
+		if _photo_job >= 0: WorkerThreadPool.wait_for_task_completion(_photo_job)
+		_photo_job = WorkerThreadPool.add_task(func(): img.save_jpg(dir.path_join(name), 0.88)); return name          # don't hold up the hunt
 	return name if img.save_jpg(dir.path_join(name), 0.88) == OK else ""
 
 func load_photo(name: String) -> Image:
@@ -424,3 +420,12 @@ func buy(id: String) -> String:
 ## The warden never sends a hunter out empty-handed: a few .243 rounds are always on the house.
 func top_up_starter_ammo() -> void:
 	if ammo("a243") < 8: profile.ammo["a243"] = 8
+
+# ------------------------------------------------------------ wildlife journal
+## Every animal photographed alive: {species, sex, doing, dist, photo, reserve, date}, oldest first.
+func sightings() -> Array: return profile.get("sightings", [])
+func add_sighting(s: Dictionary) -> void:
+	if not profile.has("sightings"): profile.sightings = []
+	profile.sightings.append(s)
+	if profile.sightings.size() > 400: profile.sightings.pop_front()
+	save_profile()

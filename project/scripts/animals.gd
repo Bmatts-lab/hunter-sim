@@ -258,6 +258,16 @@ func spawn_group(center: Vector3, key := "deer") -> void:
 		d.nid = next_id; next_id += 1; by_id[d.nid] = d
 		if net and net.is_host: net.animal_event("spawn", d.nid, d.describe())
 
+## One animal exactly here, for a safety lesson: it stands (or runs back and forth across the view) until it is shot.
+func put(key: String, male: bool, at: Vector3, h: float, pose: String):
+	var sp: Dictionary = SPECIES[key]; var d := Deer.new()
+	d.mgr = self; d.world = world; d.sp = sp; d.group = {"leader": d, "members": [d], "alarm_at": -100.0, "need": "feed"}
+	add_child(d)
+	d.init(male, at, h, {"w": lerpf(sp.weight_m[0], sp.weight_m[1], 0.62)} if male else {})
+	d.posed = pose; d.pose_t = 3.2; d.sense_t = 1e9; d.set_state("alert", 1e9); d.threat = at + Vector3(sin(h), 0, cos(h)) * 40.0
+	deer.append(d); d.nid = next_id; next_id += 1; by_id[d.nid] = d
+	return d
+
 func _place(key: String, avoid: Vector3, min_dist: float) -> bool:
 	for i in 60:
 		# deer: half the herds on open feeding ground; elk like meadows; bears keep to timber
@@ -602,6 +612,8 @@ class Deer extends Node3D:
 	var lure_t := 0.0
 	var called_n := 0
 	var shock_t := 0.0           # seconds until it bolts, having seen a herd mate drop
+	var posed := ""              # held for a lesson: "stand" or "run"
+	var pose_t := 0.0
 	var sex_name: String:
 		get: return sp.male if male else sp.female
 	var male := false
@@ -1054,6 +1066,14 @@ class Deer extends Node3D:
 			var every := clampf(6.0 - bleed_rate * 300.0, 0.6, 6.0)
 			if blood_dist > every or (speed < 0.2 and rnd.randf() < dt * bleed_rate * 40.0):
 				blood_dist = 0.0; mgr.drop_blood(global_position, bleed_rate)
+		if posed != "" and state == "alert":
+			speed = 0.0
+			if posed == "run":
+				speed = sp.run * 0.75; pose_t -= dt
+				if pose_t <= 0.0: pose_t = 6.4; heading += PI                    # back the other way
+				global_position += Vector3(sin(heading), 0, cos(heading)) * speed * dt
+			global_position.y = world.ground_y(global_position.x, global_position.z)
+			_settle(dt, global_position.distance_to(mgr.player_pos)); _animate(); return
 		match state:
 			"graze":
 				call_t -= dt

@@ -1,8 +1,8 @@
 extends Node3D
 class_name FieldDevice
 ## Hand-held "Scout" unit: a rugged device held in the left hand with a live screen
-## (map, track scanner, shots to follow up, weather, hunter stats). Left click = next page, right click = raise it,
-## mouse wheel = map zoom. The screen is a SubViewport drawn by the Screen control below.
+## (map, track scanner, shots to follow up, weather, hunter stats). Fire = next page, aim = raise it, and then
+## the mouse wheel zooms the map. The screen is a SubViewport drawn by the Screen control below.
 
 const PAGES := ["MAP", "TRACKS", "SHOTS", "WEATHER", "HUNTER"]
 var page := 0
@@ -98,7 +98,7 @@ class Screen extends Control:
 			2: _shots(s, body)
 			3: _weather(s, body)
 			4: _hunter(s, body)
-		_txt(Vector2(8, size.y - 8), "L-click: page   R-click: raise   wheel: zoom", 11, DIM)
+		_txt(Vector2(8, size.y - 8), Controls.t("{fire}: page   {aim}: raise and zoom"), 11, DIM)
 
 	func _map(s: Dictionary, r: Rect2) -> void:
 		var pp: Vector3 = s.player.global_position
@@ -177,7 +177,7 @@ class Screen extends Control:
 			for part in line.split(" · "):
 				_txt(Vector2(10, y), part.strip_edges(), 13); y += 17
 		else:
-			_txt(Vector2(10, y), "Stand on prints and press E", 13, DIM); y += 17
+			_txt(Vector2(10, y), Controls.t("Stand on prints and press {interact}"), 13, DIM); y += 17
 		var hd = s.get("heard")
 		if hd != null:
 			y = maxf(y + 8.0, r.end.y - 58.0)

@@ -160,6 +160,7 @@ func run() -> void:
 	var args := OS.get_cmdline_user_args()
 	if not (args.has("mp_host") or args.has("mp_client")): get_tree().create_timer(540.0).timeout.connect(func(): print("TIMEOUT"); get_tree().quit())
 	await _wait(5)
+	if args.has("flow"): await _flow(); return
 	if args.has("mp_host") or args.has("mp_client"):
 		get_tree().create_timer(900.0).timeout.connect(func(): print("TIMEOUT"); get_tree().quit())
 		if args.has("mp_host"): await _mp_host()
@@ -177,8 +178,16 @@ func run() -> void:
 	_check(bk.text == "Back" and get_viewport().get_visible_rect().encloses(bk.get_global_rect()), "Settings fits the window: Back is on screen")
 	(m.hud.menu_settings.get_child(0) as ScrollContainer).scroll_vertical = 9999; await _wait(3); await _shot("00c_settings_end")
 	m.hud.menu_settings.visible = false; m.hud.menu_main.visible = true
+	if args.has("pad"): await _pad_menus()
+	if args.has("lessons"): await _lessons(); print("FAILS=%d" % fails); get_tree().quit(); return
 	await m._on_start()
 	m.world.time_of_day = 8.5
+	if args.has("pad"):
+		await _pad(); print("FAILS=%d" % fails); get_tree().quit(); return
+	if args.has("onehand"):
+		await _onehand(); print("FAILS=%d" % fails); get_tree().quit(); return
+	if args.has("peace"):
+		await _peace(); print("FAILS=%d" % fails); get_tree().quit(); return
 	if args.has("avatar"):
 		await _avatar_poses(); print("FAILS=", fails); get_tree().quit(); return
 	if args.has("maps"):
@@ -2285,7 +2294,12 @@ func _hides() -> void:
 		done[t[0]] = true
 		var out := Vector3(-sin(s.at[2]), 0, -cos(s.at[2])); var sd := Vector3(-out.z, 0, out.x)
 		p.spawn(c + (out + sd * 0.7).normalized() * (rad + 5.0)); _look(Vector3(c.x, s.pos.y - 0.6, c.z)); await _wait(30); await _shot("94_stand_%d" % t[0])
-		p.spawn(s.base); await _wait(20); await _press("interact"); await _wait(50)
+		p.spawn(s.base); await _wait(20)
+		_check(m.hud.state.prompt.contains("Clip your harness"), "tree %d: the harness comes first: %s" % [t[0], m.hud.state.prompt])
+		await _press("interact"); await _wait(20)
+		_check(p.perch == null and m.clipped and m.hud.state.prompt.contains("Climb the tree stand"), "tree %d: clipped to the lifeline, still on the ground: %s" % [t[0], m.hud.state.prompt])
+		_look(s.base + Vector3(0, 0.4, 0) - (s.pos - s.base) * Vector3(1, 0, 1)); p.pitch = -0.35; await _wait(10); await _shot("94_stand_clip_%d" % t[0])
+		await _press("interact"); await _wait(50)
 		_check(p.perch != null and p.perch.kind == "stand" and p.global_position.y > s.base.y + 2.3, "tree %d: E climbs %.1f m up" % [t[0], p.global_position.y - s.base.y])
 		p.pitch = -0.22; await _wait(20); await _shot("94_stand_view_%d" % t[0])
 		_check(m.weapons._block < 0.05, "tree %d: the trunk doesn't push the gun about (%.2f)" % [t[0], m.weapons._block])
@@ -2490,3 +2504,318 @@ func _herd() -> void:
 	for i in 5: an.on_gunshot(g[1][0].global_position + Vector3(60, 0, 0), 650.0)
 	_check(w0 == 0.0 and absf(AnimalManager.wary(grp) - 0.6) < 0.02, "a herd that is shot at grows wary, up to a limit (%.2f, then %.2f)" % [w0, AnimalManager.wary(grp)])
 	grp.wary_at = Time.get_ticks_msec() - 3600000; _check(AnimalManager.wary(grp) == 0.0, "and calms down again within an hour")
+
+# ------------------------------------------------------------ a pretend game controller
+const PAD := 5
+func _jb(b: int, down: bool, dev := PAD) -> void:
+	var e := InputEventJoypadButton.new(); e.device = dev; e.button_index = b as JoyButton; e.pressed = down; e.pressure = 1.0 if down else 0.0; Input.parse_input_event(e)
+func _ja(ax: int, v: float, dev := PAD) -> void:
+	var e := InputEventJoypadMotion.new(); e.device = dev; e.axis = ax as JoyAxis; e.axis_value = v; Input.parse_input_event(e)
+func _tap(b: int, frames := 3) -> void:
+	_jb(b, true); await _wait(frames); _jb(b, false); await _wait(3)
+func _mb(b: int, down: bool) -> void:
+	var e := InputEventMouseButton.new(); e.button_index = b as MouseButton; e.pressed = down; e.position = get_viewport().get_visible_rect().size * 0.5; e.global_position = e.position; Input.parse_input_event(e)
+func _click(b: int, frames := 3) -> void:
+	_mb(b, true); await _wait(frames); _mb(b, false); await _wait(3)
+func _focus() -> String:
+	var f := get_viewport().gui_get_focus_owner()
+	return "" if f == null else (f.text if f is Button else f.get_class())
+
+## Every menu page, worked with the controller alone.
+func _pad_menus() -> void:
+	var hud: HUD = m.hud
+	_ja(0, 1.0, 7); _ja(1, 1.0, 7); await _wait(10)
+	_check(get_viewport().gui_get_focus_owner() == null and not Controls.by_pad, "a stick that isn't the chosen controller does nothing in the menus")
+	_ja(0, 0.0, 7); _ja(1, 0.0, 7)
+	Controls.use_pad(PAD); await _wait(3)
+	await _tap(JOY_BUTTON_DPAD_DOWN); await _wait(5)
+	_check(_focus() == "Start Hunt" or _focus() == "Walk and watch (no gun)", "the first press picks a button: " + _focus())
+	await _shot("00_pad_menu")
+	var tried := []
+	for i in 12:
+		if _focus() == "Controls": break
+		tried.append(_focus()); await _tap(JOY_BUTTON_DPAD_DOWN)
+	_check(_focus() == "Controls", "down leads to Controls: %s" % str(tried))
+	await _tap(JOY_BUTTON_A); await _wait(8)
+	_check(hud.menu_controls.visible and not hud.menu_main.visible, "A opens the Controls page"); await _shot("00_pad_controls")
+	_check(get_viewport().get_visible_rect().encloses((hud.menu_controls.get_child(-1) as Button).get_global_rect()), "the Controls page fits the window")
+	var sc: ScrollContainer = hud.menu_controls.get_child(0); var seen := {}
+	for i in 60: await _tap(JOY_BUTTON_DPAD_DOWN, 1); seen[get_viewport().gui_get_focus_owner()] = true
+	_check(sc.scroll_vertical > 200 and seen.size() > 25, "the list follows down to the buttons (%d stops, scrolled %d)" % [seen.size(), sc.scroll_vertical]); await _shot("00_pad_controls_end")
+	# another button for "interact": the one that had it swaps
+	var was: String = Controls.names("interact", "pad")
+	hud._listen("interact", "pad"); await _wait(2); await _tap(JOY_BUTTON_X); await _wait(3)
+	_check(Controls.names("interact", "pad") == "X" and Controls.names("reload", "pad") == was, "a new button for harvest: %s, and reload moves to %s" % [Controls.names("interact", "pad"), Controls.names("reload", "pad")])
+	_check(Controls.t("{interact}") == "X", "the screen says so")
+	Game.settings.binds = JSON.parse_string(JSON.stringify(Game.settings.binds)); Controls.bind(); _check(Controls.names("interact", "pad") == "X", "still so after the settings file")
+	hud._listen("reload", "key"); await _wait(2)
+	var k := InputEventKey.new(); k.physical_keycode = KEY_E; k.keycode = KEY_E; k.pressed = true; Input.parse_input_event(k); await _wait(3); k = k.duplicate(); k.pressed = false; Input.parse_input_event(k); await _wait(2)
+	_check(Controls.names("reload", "key") == "E" and Controls.names("interact", "key") == "R", "keys swap as well")
+	Controls.reset_binds(); await _wait(2); _check(Controls.names("interact", "pad") == was and Controls.names("interact", "key") == "E", "and back to normal")
+	_ja(0, 0.0); await _tap(JOY_BUTTON_B); await _wait(5); _check(hud.menu_main.visible, "B goes back")
+	# a lesson of questions
+	hud._render_lessons(); hud.open_page(hud.menu_lessons); await _wait(8); await _shot("00_lessons")
+	m._start_lesson("handling"); await _wait(8)
+	_check(hud.quiz.visible, "a lesson of questions opens in the menu"); await _shot("00_quiz")
+	for i in LessonBook.QUESTIONS.handling.size():
+		for b in hud.quiz._btns.get_children(): if b.get_meta("i") == (0 if i != 2 else 1): b.grab_focus()
+		await _wait(2); await _tap(JOY_BUTTON_A); await _wait(4)
+		if i == 2: await _shot("00_quiz_wrong")
+		_check(hud.quiz._next.visible and _focus() in ["Next", "See how you did"], "question %d: answered, and on to the next: %s" % [i + 1, _focus()])
+		await _tap(JOY_BUTTON_A); await _wait(4)
+	_check(hud.quiz.right == 7 and hud.quiz._q.text.begins_with("7 of 8"), "the score is right: " + hud.quiz._q.text); await _shot("00_quiz_end")
+	await _tap(JOY_BUTTON_A); await _wait(4); _check(not hud.quiz.visible and int(Game.profile.lessons.handling.right) == 7, "and remembered")
+	for w in ["after", "stand"]: hud.quiz.start(w); await _wait(4); _check(hud.root.size.y > hud.quiz.size.y, w + " fits"); hud.quiz.close()
+	await _tap(JOY_BUTTON_B); await _wait(5); _check(hud.menu_main.visible, "back on the front page")
+	Controls._using(false); Controls.nav = false
+
+func _pad() -> void:
+	var p: Hunter = m.player; var ws: WeaponSystem = m.weapons; var hud: HUD = m.hud
+	for a in m.animals.deer: a.sense_t = 1e9
+	Controls.use_pad(PAD)
+	_ja(1, -1.0, 7); await _wait(20); _check(not p.moving, "a stick that isn't the chosen controller doesn't walk the hunter"); _ja(1, 0.0, 7)
+	var at: Vector3 = m.world.find_spawn(p.global_position.x + 90.0, p.global_position.z - 90.0, 60.0, true, 9.0); p.spawn(at, 0.3); await _wait(20)
+	# --- walking and turning
+	var go := func(push: float) -> Array:
+		p.spawn(at, 0.3); _ja(1, -push); await _wait(50); var v := Vector2(p.vel.x, p.vel.z).length(); var nz := p.noise; _ja(1, 0.0); await _wait(20); return [v, nz]
+	var slow: Array = await go.call(0.5); var full: Array = await go.call(1.0)
+	_check(full[0] > 1.5 and slow[0] < full[0] * 0.65 and slow[0] > 0.3 and slow[1] < full[1] * 0.85, "a half-pushed stick is a slower, quieter step: %.2f against %.2f m/s, noise %.2f against %.2f" % [slow[0], full[0], slow[1], full[1]])
+	_ja(1, -1.0); await _tap(JOY_BUTTON_LEFT_STICK); await _wait(40); _check(p.running, "a click of the left stick runs"); _ja(1, 0.0); await _wait(20); _ja(1, -1.0); await _wait(30); _check(not p.running, "until he stops"); _ja(1, 0.0); await _wait(10)
+	var turned := func(x: float, y: float, secs: float) -> Vector2:
+		var y0 := p.yaw; var p0 := p.pitch; _ja(2, x); _ja(3, y); await _wait_secs(secs); _ja(2, 0.0); _ja(3, 0.0); await _wait(2); return Vector2(p.yaw - y0, p.pitch - p0)
+	var r: Vector2 = await turned.call(1.0, 0.0, 0.6); _check(r.x < -1.0 and absf(r.y) < 0.01, "right stick turns right: %.2f rad" % r.x)
+	r = await turned.call(0.0, -1.0, 0.3); _check(r.y > 0.2, "and up"); r = await turned.call(0.0, 1.0, 0.3)
+	r = await turned.call(0.3, 0.0, 0.6); _check(r.x < -0.02 and r.x > -0.4, "a light touch turns slowly: %.3f" % r.x)
+	r = await turned.call(0.08, 0.05, 0.4); _check(r.length() < 0.001, "a stick that doesn't rest quite in the middle does nothing")
+	# --- what the screen says
+	var door: Vector3 = m.world.structures.points.filter(func(x): return x.kind == "lodge")[0].pos
+	p.spawn(door, 0.0); await _wait(30); _jb(JOY_BUTTON_RIGHT_STICK, false); _ja(2, 0.6); await _wait(2); _ja(2, 0.0); await _wait(20)
+	_check(hud.state.prompt.begins_with("[A]"), "prompts name the controller's buttons: " + hud.state.prompt); await _shot("95_pad_hud")
+	await _tap(JOY_BUTTON_A); await _wait(12); _check(hud.lodge.visible, "A enters the lodge")
+	_check(_focus() != "", "something is picked in the lodge: " + _focus()); await _shot("95_pad_lodge")
+	_check(get_viewport().get_visible_rect().grow(-4.0).encloses(hud.lodge.get_global_rect()), "the lodge fits the window (%s)" % hud.lodge.get_global_rect())
+	var cash := int(Game.profile.cash); var bought := ""
+	for i in 30:
+		if _focus() == "Buy": break
+		await _tap(JOY_BUTTON_DPAD_RIGHT if i % 3 == 0 else JOY_BUTTON_DPAD_DOWN)
+	bought = _focus(); await _tap(JOY_BUTTON_A); await _wait(8)
+	_check(bought == "Buy" and int(Game.profile.cash) < cash, "bought something with the controller: $%d left of $%d" % [int(Game.profile.cash), cash]); _check(_focus() != "", "still somewhere sensible after the list is redrawn: " + _focus())
+	for i in hud.lodge_tabs.get_tab_count(): await _tap(JOY_BUTTON_RIGHT_SHOULDER); await _wait(4)
+	_check(hud.lodge_tabs.current_tab == 0, "RB goes through all the pages and round again")
+	await _tap(JOY_BUTTON_B); await _wait(8); _check(not hud.lodge.visible and m.playing and p.stance == "stand", "B leaves the lodge (and doesn't crouch)")
+	p.spawn(at, 0.3); await _wait(20)
+	# --- the gun
+	ws.select(0); await _wait(30); var n0: int = ws.shots_fired
+	for v in [0.2, 0.5, 0.8, 1.0]: _ja(4, v); await _wait(1)
+	await _wait(40); _check(ws.aiming and ws.aim_blend > 0.9, "left trigger aims")
+	var z0: float = ws.scope_zoom; var lit: bool = p.flashlight.visible
+	_jb(JOY_BUTTON_DPAD_UP, true); await _wait(20); _jb(JOY_BUTTON_DPAD_UP, false); await _wait(2)
+	_check(ws.scope_zoom > z0 + 1.0 and p.flashlight.visible == lit, "D-pad up zooms while aiming: %.1f to %.1f, and leaves the light alone" % [z0, ws.scope_zoom])
+	_jb(JOY_BUTTON_LEFT_SHOULDER, true); await _wait(20); _check(ws.holding and ws.index == 0, "LB holds the breath while aiming"); _jb(JOY_BUTTON_LEFT_SHOULDER, false); await _wait(3)
+	r = await turned.call(1.0, 0.0, 0.5); _check(absf(r.x) < 0.5 and absf(r.x) > 0.01, "the stick is finer through the scope: %.3f rad" % r.x)
+	for v in [0.3, 0.6, 0.9, 1.0, 0.95]: _ja(5, v); await _wait(1)
+	await _wait(5); _check(ws.shots_fired == n0 + 1, "right trigger fires once (%d)" % (ws.shots_fired - n0)); await _shot("95_pad_scope"); _ja(5, 0.0); _ja(4, 0.0); await _wait(30)
+	var mag: int = ws.current.mag; await _tap(JOY_BUTTON_X); await _wait(5); _check(ws.reloading > 0.0, "X reloads"); ws.reloading = 0.01; await _wait(5); _check(ws.current.mag > mag, "loaded")
+	await _tap(JOY_BUTTON_DPAD_UP); _check(p.flashlight.visible != lit, "D-pad up is the light when not aiming"); await _tap(JOY_BUTTON_DPAD_UP)
+	# --- belt, stance, map, menu
+	await _tap(JOY_BUTTON_RIGHT_SHOULDER); _check(ws.index == 1, "RB: next on the belt"); await _tap(JOY_BUTTON_LEFT_SHOULDER); _check(ws.index == 0, "LB: back")
+	await _tap(JOY_BUTTON_Y); _check(ws.current.kind == "binoculars", "Y: binoculars"); await _tap(JOY_BUTTON_Y); _check(ws.index == 0, "Y: the gun again")
+	await _tap(JOY_BUTTON_B); _check(p.stance == "crouch", "B crouches"); await _wait(40); _check(p.stance == "crouch", "and stays so")
+	await _tap(JOY_BUTTON_B); _jb(JOY_BUTTON_B, true); await _wait(45); _jb(JOY_BUTTON_B, false); await _wait(3); _check(p.stance == "prone", "held, B lies down"); await _tap(JOY_BUTTON_RIGHT_STICK); _check(p.stance == "stand", "right stick click gets up")
+	await _tap(JOY_BUTTON_BACK); await _wait(10); _check(hud.device.visible, "View opens the map")
+	var c0: Vector2 = hud.map_view.center; hud.map_view.zoom = 3.0; hud.map_view.centre_on(p.global_position); await _wait(2); c0 = hud.map_view.center
+	_ja(0, 1.0); await _wait(20); _ja(0, 0.0); await _wait(2); _check(hud.map_view.center.x > c0.x + 10.0, "the stick moves the map"); await _shot("95_pad_map")
+	await _tap(JOY_BUTTON_A); await _wait(3); _check(m.waypoint != null and Vector2(m.waypoint.x, m.waypoint.z).distance_to(hud.map_view.center) < 1.0, "A marks the middle"); await _tap(JOY_BUTTON_A); await _wait(3); _check(m.waypoint == null, "A again clears it")
+	for i in 3: await _tap(JOY_BUTTON_RIGHT_SHOULDER); await _wait(3)
+	await _shot("95_pad_map_controls"); await _tap(JOY_BUTTON_B); await _wait(5); _check(not hud.device.visible and m.playing and p.stance == "stand", "B closes the map")
+	await _tap(JOY_BUTTON_START); await _wait(8); _check(hud.menu.visible and not m.playing and _focus() == "Resume Hunt", "Menu pauses, Resume picked: " + _focus()); await _shot("95_pad_pause"); await _tap(JOY_BUTTON_B); await _wait(5); _check(m.playing, "B goes on hunting")
+	# --- the ring
+	_jb(JOY_BUTTON_DPAD_LEFT, true); await _wait(4); _jb(JOY_BUTTON_DPAD_LEFT, false); await _wait(4); _check(hud.quick.visible, "D-pad left opens the quick menu")
+	var k: int = -1
+	for i in hud.quick.items.size(): if hud.quick.items[i][0] == "Crouch": k = i
+	var v2 := Vector2.from_angle(k * TAU / hud.quick.items.size() - PI * 0.5); _ja(0, v2.x); _ja(1, v2.y); await _wait(4); await _shot("95_pad_ring"); _ja(0, 0.0); _ja(1, 0.0); await _wait(2)
+	await _tap(JOY_BUTTON_A); await _wait(5); _check(not hud.quick.visible and p.stance == "crouch", "pointing at Crouch and A does it"); p.set_stance("stand")
+	# --- the Scout: a trigger turns one page
+	_select("scout"); await _wait(20); var pg: int = ws.device.page
+	for v in [0.3, 0.6, 0.9, 1.0]: _ja(5, v); await _wait(1)
+	_ja(5, 0.0); await _wait(3); _check(ws.device.page == (pg + 1) % 5, "one pull of the trigger turns one page"); ws.select(0)
+	# --- aiming help
+	var a = null
+	for d in m.animals.deer: if not d.dead: a = d; break
+	a.global_position = p.global_position - Vector3(sin(p.yaw), 0, cos(p.yaw)) * 60.0; a.global_position.y = m.world.height_at(a.global_position.x, a.global_position.z); a.goal = null; a.speed = 0.0
+	_ja(4, 1.0); await _wait(40); _look(a.global_position + Vector3(0, 0.8, 0)); await _wait(2); _check(m._aim_near(), "knows when the sight is on a deer"); p.pitch = 1.1; await _wait(2); _check(not m._aim_near(), "and when it isn't"); p.pitch = 0.0; _ja(4, 0.0)
+	# --- the quad
+	Game.profile.owned.append("atv"); m._park_atvs(); var q = m.atvs[0]
+	var flat: Vector3 = m.world.find_spawn(at.x, at.z, 200.0, true, 14.0); q.park(flat, 0.0); p.spawn(flat + Vector3(1.6, 0, 0)); await _wait(20); await _tap(JOY_BUTTON_A); await _wait(10); _check(p.riding == q, "A gets on the quad")
+	_ja(5, 1.0); await _wait(90); _check(q.speed > 2.0, "right trigger drives: %.1f m/s" % q.speed); _ja(5, 0.0); _ja(4, 1.0); await _wait(260); _check(q.speed < 0.5, "left trigger brakes and backs up: %.1f" % q.speed); _ja(4, 0.0); await _wait(60)
+	await _tap(JOY_BUTTON_A); await _wait(5); _check(p.riding == null, "A gets off")
+	# --- keys again
+	Input.parse_input_event(InputEventMouseMotion.new()); var km := InputEventKey.new(); km.physical_keycode = KEY_W; km.pressed = true; Input.parse_input_event(km); await _wait(20); _check(p.moving and not Controls.by_pad and Controls.t("{interact}") == "E", "keys work at any time, and the screen names them again"); km = km.duplicate(); km.pressed = false; Input.parse_input_event(km); await _wait(5)
+	var y1 := p.yaw; var ka := InputEventKey.new(); ka.physical_keycode = KEY_LEFT; ka.keycode = KEY_LEFT; ka.pressed = true; Input.parse_input_event(ka); await _wait(40); ka = ka.duplicate(); ka.pressed = false; Input.parse_input_event(ka); await _wait(2); _check(p.yaw > y1 + 0.1, "the arrow keys look around too")
+
+## One hand: the mouse alone, then each half of a controller.
+func _onehand() -> void:
+	var p: Hunter = m.player; var ws: WeaponSystem = m.weapons; var hud: HUD = m.hud
+	for a in m.animals.deer: a.sense_t = 1e9
+	var at: Vector3 = m.world.find_spawn(p.global_position.x + 90.0, p.global_position.z - 90.0, 60.0, true, 9.0)
+	m.animals.tracks.clear_near(at, 40.0) if m.animals.tracks.has_method("clear_near") else null
+	Controls.set_option("one_hand", "mouse"); await _wait(3)
+	var door: Vector3 = m.world.structures.points.filter(func(x): return x.kind == "lodge")[0].pos
+	p.spawn(door, 0.0); await _wait(30); _check(hud.state.prompt.begins_with("[Click]"), "mouse alone: " + hud.state.prompt)
+	await _click(1); await _wait(10); _check(hud.lodge.visible, "a click enters the lodge"); hud.close_lodge(); await _wait(5)
+	p.spawn(at, 0.3); await _wait(30)
+	if m._prompt_for == "interact" and m._prompt_weak: print("   (standing on tracks: %s)" % hud.state.prompt)
+	await _click(1); await _wait(30); _check(p.moving, "a click on open ground sets off walking"); await _click(1); await _wait(30); _check(not p.moving, "another stops")
+	_mb(1, true); await _wait(50); _check(p.moving, "holding it walks"); _mb(1, false); await _wait(25); _check(not p.moving, "letting go stops")
+	var n0: int = ws.shots_fired
+	await _click(2); await _wait(40); _check(ws.aiming, "right click raises the gun, and it stays up"); _check(ws.holding or ws.winded, "the breath is held by itself")
+	await _click(1); await _wait(5); _check(ws.shots_fired == n0 + 1 and not p.moving, "a click fires"); var z0: float = ws.scope_zoom; await _click(MOUSE_BUTTON_WHEEL_UP); _check(ws.scope_zoom > z0, "the wheel zooms")
+	await _click(2); await _wait(10); _check(not ws.aiming, "right click lowers it")
+	await _click(MOUSE_BUTTON_WHEEL_DOWN); _check(ws.index == 1, "the wheel changes what he holds"); await _click(MOUSE_BUTTON_WHEEL_UP); _check(ws.index == 0, "and back")
+	await _wait(60); ws.current.mag = 0; await _wait(5); _check(ws.reloading > 0.0, "an empty gun reloads by itself")
+	await _click(3); await _wait(3); _check(hud.quick.visible, "a click of the wheel opens the ring")
+	var pick := func(text: String) -> void:
+		for i in hud.quick.items.size():
+			if hud.quick.items[i][0] == text: hud.quick.point(Vector2.from_angle(i * TAU / hud.quick.items.size() - PI * 0.5) * 150.0)
+	pick.call("Lie down"); await _wait(3); await _shot("96_ring"); await _click(1); await _wait(3); _check(p.stance == "prone" and not hud.quick.visible, "a click chooses: lying down"); p.set_stance("stand")
+	await _click(3); pick.call("Menu"); await _click(1); await _wait(5); _check(hud.menu.visible, "the menu is in the ring too"); await _shot("96_menu"); m._resume(); await _wait(5)
+	await _click(3); await _wait(2); await _click(2); await _wait(2); _check(not hud.quick.visible and not ws.aiming, "right click puts the ring away")
+	_mb(3, true); await _wait(30); pick.call("Crouch"); await _wait(2); _mb(3, false); await _wait(4); _check(p.stance == "crouch", "or hold, point and let go"); p.set_stance("stand")
+	# --- the quad goes where he looks
+	Game.profile.owned.append("atv"); m._park_atvs(); var q = m.atvs[0]
+	var flat: Vector3 = m.world.find_spawn(at.x, at.z, 200.0, true, 16.0); q.park(flat, 0.0); p.spawn(flat + Vector3(1.6, 0, 0)); await _wait(20); await _click(1); await _wait(10); _check(p.riding == q, "a click gets on the quad")
+	p.yaw = q.heading + 0.8; var want := p.yaw; _mb(1, true); var top := 0.0; for i in 6: await _wait_secs(0.5); top = maxf(top, q.speed)
+	_check(top > 1.0 and absf(wrapf(q.heading - want, -PI, PI)) < 0.35, "it drives where he looks: %.2f, wanted %.2f, up to %.1f m/s" % [q.heading, want, top]); _mb(1, false); await _wait(5)
+	for i in 200:
+		if absf(q.speed) < 0.3: break
+		await _wait(2)
+	await _click(1); await _wait(10); _check(p.riding == null, "stopped, a click gets off")
+	# --- half a controller, either half
+	for half in [["pad_left", 0, JOY_BUTTON_LEFT_SHOULDER, func(d): _ja(4, 1.0 if d else 0.0), JOY_BUTTON_DPAD_UP], ["pad_right", 2, -1, func(d): _jb(JOY_BUTTON_RIGHT_SHOULDER, d), JOY_BUTTON_Y]]:
+		Controls.set_option("one_hand", half[0]); Controls.use_pad(PAD); await _wait(3)
+		var fire := func(d: bool) -> void:
+			if half[2] < 0: _ja(5, 1.0 if d else 0.0)
+			else: _jb(half[2], d)
+		p.spawn(at, 0.3); await _wait(20); _ja(half[1] + 1, -1.0); await _wait(40); _check(p.moving, half[0] + ": the stick walks"); _ja(half[1] + 1, 0.0); await _wait(20)
+		var y0 := p.yaw; _ja(half[1], 1.0); await _wait(25); _ja(half[1], 0.0); await _wait(3); _check(p.yaw < y0 - 0.2 and not p.moving, half[0] + ": and turns")
+		n0 = ws.shots_fired; ws.select(0); await _wait(20); half[3].call(true); await _wait(3); half[3].call(false); await _wait(40); _check(ws.aiming, half[0] + ": one press aims")
+		var p0 := p.pitch; _ja(half[1] + 1, -1.0); await _wait(20); _ja(half[1] + 1, 0.0); await _wait(3); _check(p.pitch > p0 + 0.005 and not p.moving, half[0] + ": aiming, the stick moves the sight")
+		ws.current.mag = 2; ws.reloading = 0.0; ws.cooldown = 0.0; await _wait(2); fire.call(true); await _wait(3); fire.call(false); await _wait(5); _check(ws.shots_fired == n0 + 1, half[0] + ": the one button fires")
+		half[3].call(true); await _wait(3); half[3].call(false); await _wait(10); _check(not ws.aiming, half[0] + ": another press lowers it")
+		await _tap(half[4]); await _wait(3); _check(hud.quick.visible, half[0] + ": the ring opens"); _ja(half[1], 1.0); await _wait(4); await _shot("96_ring_" + half[0]); var what: int = hud.quick.at; _ja(half[1], 0.0); hud.quick.close(); await _wait(3); _check(what >= 0, half[0] + ": and the stick points in it")
+		p.spawn(door, 0.0); await _wait(30); _check(hud.state.prompt.contains("lodge") and not hud.state.prompt.begins_with("[E]"), half[0] + ": " + hud.state.prompt)
+		fire.call(true); await _wait(3); fire.call(false); await _wait(10); _check(hud.lodge.visible, half[0] + ": the one button enters the lodge"); _check(_focus() != "", "and something is picked there")
+		if half[0] == "pad_left": _ja(4, 1.0); await _wait(3); _ja(4, 0.0)
+		else: await _tap(JOY_BUTTON_B)
+		await _wait(8); _check(not hud.lodge.visible and not ws.aiming, half[0] + ": and leaves again (%s, %s, %s)" % [hud.lodge.visible, ws.aiming, _focus()])
+	Controls.set_option("one_hand", "off")
+	# --- the other helps
+	Controls.set_option("aim_mode", "toggle"); Controls.use_pad(-1); Controls.by_pad = false; ws.select(0); p.spawn(at, 0.3); await _wait(20); await _press("aim"); await _wait(30); _check(ws.aiming, "press once to aim"); await _press("aim"); await _wait(20); _check(not ws.aiming, "and once more"); Controls.set_option("aim_mode", "hold")
+	Controls.set_option("breath_mode", "auto"); Input.action_press("aim"); await _wait(40); _check(ws.holding, "breath held by itself")
+	var s0: float = ws.sway_amp; ws.breath = 1.0; Controls.set_option("breath_mode", "hold"); await _wait(80); var sw: float = ws.sway_amp; Controls.set_option("steady", "rock"); await _wait(80); _check(ws.sway_amp < sw * 0.2, "rock steady hands: sway %.5f, was %.5f" % [ws.sway_amp, sw]); Controls.set_option("steady", "normal"); Input.action_release("aim")
+
+## Walk and watch: no gun, a camera, a journal, and animals that let him come closer.
+func _peace() -> void:
+	var p: Hunter = m.player; var ws: WeaponSystem = m.weapons; var hud: HUD = m.hud
+	for a in m.animals.deer: a.sense_t = 1e9
+	p.set_stance("stand"); await _wait(30); var vis: float = p.visibility; var scent := p.scent_factor()
+	hud.walk_pressed.emit(true); await _wait(30)
+	_check(not ws.items.any(func(i): return i.kind == "weapon") and ws.items.any(func(i): return i.kind == "camera"), "no gun on the belt, a camera instead")
+	_check(p.visibility < vis * 0.7 and p.scent_factor() < scent * 0.7, "animals notice him less: seen %.2f against %.2f" % [p.visibility, vis])
+	_select("camera"); await _wait(40); await _shot("97_camera_hand")
+	var kinds := {}; var n := 0
+	for a in m.animals.deer:
+		if a.dead or kinds.has(a.sp.key): continue
+		var at: Vector3 = m.world.find_spawn(p.global_position.x + 60.0, p.global_position.z, 90.0, true, 5.0)
+		a.global_position = at; a.home = at; a.goal = null; a.speed = 0.0; a.set_far(false); a.set_state("graze", 99.0)
+		var from := at + Vector3(sin(a.heading + 1.3), 0, cos(a.heading + 1.3)) * (18.0 if a.sp.base != "turkey" else 9.0); from.y = m.world.height_at(from.x, from.z)
+		if not _lane_clear(m.world, from + Vector3(0, 1.6, 0), at + Vector3(0, 0.9, 0)): continue
+		kinds[a.sp.key] = true; p.spawn(from); _look(at + Vector3(0, a.sp.eye_h * a.scale_f * 0.62, 0))
+		Input.action_press("aim"); await _wait(30); ws.current.zoom = 3.0; await _wait(20); _look(a.global_position + Vector3(0, a.sp.eye_h * a.scale_f * 0.62, 0)); await _wait(3)
+		if kinds.size() == 1: await _shot("97_finder"); await _wait(3)
+		n = Game.sightings().size(); Input.action_press("fire"); await _wait(2); Input.action_release("fire"); await _wait(20)
+		var s: Array = Game.sightings(); _check(s.size() == n + 1 and s[-1].species == a.sp.name, "%s photographed and noted: %s" % [a.sp.name, hud.toast.text.replace("\n", " / ")])
+		_check(hud.visible, "the screen comes back"); Input.action_release("aim"); await _wait(60)
+		if kinds.size() >= 4: break
+	_check(ws.shots_fired == 0, "nothing was shot"); await _wait(60)
+	for s in Game.sightings(): _check(FileAccess.file_exists(Game.photo_dir().path_join(s.photo)), "the picture is on disk: " + s.photo)
+	Game.profile.sightings = JSON.parse_string(JSON.stringify(Game.sightings()))
+	m._open_lodge(m.world.structures.points[0]); hud.lodge_tabs.current_tab = 3; await _wait(10); await _shot("97_journal"); hud.close_lodge(); await _wait(5)
+	m._pause(); await _wait(5); await _shot("97_pause"); _check(hud.walk_btn.text.contains("gun and hunt"), "the menu offers the gun back: " + hud.walk_btn.text)
+	hud.walk_btn.pressed.emit(); await _wait(20); _check(not Game.peaceful and ws.items[0].kind == "weapon" and m.playing and p.calm == 1.0, "and he hunts again")
+
+## The lessons in the field: every scene is found, looks like what it teaches, and judges the answer.
+func _lessons() -> void:
+	Game.lesson = "shoot"; await m._on_start(); await _wait(5)
+	var p: Hunter = m.player; var ws: WeaponSystem = m.weapons; var hud: HUD = m.hud; var L: Lessons = m.lesson
+	_check(L != null and m.animals.deer.size() <= 2, "the lesson starts, with only its own animals (%d)" % m.animals.deer.size())
+	var before := JSON.stringify(Game.profile.get("left", {}))
+	for which in ["shoot", "placement"]:
+		if which != "shoot": L.queue_free(); L._panel.queue_free(); L = Lessons.new(); L.m = m; m.lesson = L; m.add_child(L); L.begin(which); await _wait(5)
+		_check(L.scenes.size() == LessonBook.SCENES[which].size(), "%s: a place was found for every scene" % which)
+		var total: int = L.scenes.size(); var want := 0
+		for i in total:
+			var sc: Dictionary = L.scenes[L.at]; _check(L.at == i and L.state == "look", "%s %d: %s" % [which, i + 1, sc.id])
+			await _wait(25); if i == 0: await _shot("98_%s_first" % which)
+			var a = L.a; var heart: Vector3; var lungs: Vector3
+			for z in a.zones():
+				if z.name == "Heart": heart = z.a
+				if z.name == "Lungs": lungs = (z.a + z.b) * 0.5 if z.has("b") else z.a
+			_look(lungs); var ang: float = rad_to_deg(absf(wrapf(a.heading - atan2(-L.here.dir.x, -L.here.dir.z), -PI, PI))) if not sc.has("run") else absf(sc.turn)
+			_check(absf(ang - absf(sc.turn)) < 8.0, "   it stands at %d degrees (wanted %d)" % [ang, absf(sc.turn)])
+			Input.action_press("aim"); await _wait(45); _look(lungs); await _wait(2); await _shot("98_%s_%02d_%s" % [which, i, sc.id])
+			var wrong: bool = which == "shoot" and sc.id in ["person", "quarter_away"]          # get two wrong on purpose
+			var shoot: bool = sc.get("shoot", false) != wrong
+			if shoot:
+				for k in 3: _look(lungs); await _wait(1)
+				ws.sway_t = 0.0; ws.cooldown = 0.0
+				if ws.current.def.kind == "bow":
+					for k in 90:
+						if ws.draw > 0.97: break
+						await _wait(1)
+				# hold where the bullet lands, not where the scope points
+				var drop: float = ws.zero_angle(ws.current, L.here.p.distance_to(L.here.a)) - ws.zero_angle(ws.current, Game.u(ws.current.def.zero))
+				p.pitch += drop - ws.sway.y; p.yaw -= ws.sway.x; Controls.trigger = true; await _wait(4)
+				for k in 200:
+					if L.state == "told": break
+					await _wait(1)
+			else: Input.action_release("aim"); await _wait(3); await _press("interact")
+			Input.action_release("aim"); await _wait(6)
+			_check(L.state == "told", "   answered: %s" % L._panel._head.text)
+			if not wrong: want += 1
+			_check(L.right == want, "   judged right (%d of %d so far)" % [L.right, i + 1]); await _wait(30); await _shot("98_%s_%02d_%s_told" % [which, i, sc.id])
+			await _wait(20); await _press("interact"); await _wait(5)
+		_check(L.state == "end" and int(Game.profile.lessons[which].right) == want and int(Game.profile.lessons[which].of) == total, "%s: %d of %d, remembered" % [which, L.right, total]); await _wait(10); await _shot("98_%s_end" % which)
+	m._save_world(true); _check(JSON.stringify(Game.profile.get("left", {})) == before, "the lesson leaves the saved reserve alone")
+	m._pause(); await _wait(5); await _shot("98_pause"); _check(hud.leave_btn.visible and not hud.menu_rows[0].visible, "the menu offers a way out")
+
+## From a hunt into a lesson in the field, out of it to the menu, and back to the hunt as it was left. The scene starts over
+## each time, and this test with it: how far it got is kept on Game.
+func _flow() -> void:
+	var at := int(Game.get_meta("flow", 0)); fails = int(Game.get_meta("flow_fails", 0)); var home: String = Game.settings.reserve
+	Game.set_meta("flow", at + 1)
+	match at:
+		0:
+			await m._on_start(); await _wait(30)
+			var a = m.animals.deer[0]; m.animals.remove(a); Game.set_meta("flow_n", m.animals.alive()); Game.set_meta("flow_at", m.animals.deer[3].global_position)
+			_check(m.world.obs.count > 0 and Game.lesson == "", "hunting on %s, %d animals" % [Reserve.id, m.animals.alive()])
+			m._pause(); await _wait(5); m.hud._render_lessons(); m.hud.open_page(m.hud.menu_lessons)
+			Game.set_meta("flow_fails", fails); (m.hud.menu_lessons.find_children("*", "Button", true, false)[1] as Button).pressed.emit()
+		1:
+			_check(Game.lesson == "shoot" and Game.auto_start and Reserve.id == Lessons.RESERVE, "the lesson's button starts the scene over on %s" % Reserve.id)
+			Game.auto_start = false; await m._on_start(); await _wait(20)
+			_check(m.lesson != null and m.lesson.state == "look" and m.playing and m.hud.hud.visible, "straight into the first scene")
+			for i in m.lesson.scenes.size():
+				await _wait(6); await _press("interact"); await _wait(45); await _press("interact")
+			await _wait(50); _check(m.lesson.state == "end", "through to the end by letting every one go: %d of %d" % [m.lesson.right, m.lesson.scenes.size()])
+			_check(m.lesson.right == m.lesson.scenes.size() - 2, "all right but the two that were good shots")
+			Game.set_meta("flow_fails", fails); await _press("interact")
+		2:
+			_check(Game.lesson == "" and not Game.auto_start and Reserve.id == home and m.hud.menu.visible, "back at the menu, on %s" % Reserve.id)
+			_check(int(Game.profile.lessons.shoot.of) == 12, "with the score kept"); await _wait(10); await _shot("99_after")
+			await m._on_start(); await _wait(5)
+			_check(m.lesson == null and m.animals.alive() == int(Game.get_meta("flow_n")) and m.animals.deer.any(func(d): return d.global_position.distance_to(Game.get_meta("flow_at")) < 30.0), "the hunt is as it was left: %d animals" % m.animals.alive())
+			_check(m.weapons.items[0].id == Game.profile.loadout[0] and not m.weapons.at_bench, "with his own gun")
+			m.hud.travel.emit("cascade")
+		3:
+			_check(Game.auto_start and Reserve.id == "cascade", "travelling still works"); print("FAILS=%d" % fails); get_tree().quit()

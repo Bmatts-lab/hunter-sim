@@ -64,6 +64,11 @@ func _ready() -> void:
 	hud.rest_until.connect(_rest)
 	hud.fast_travel.connect(_fast_travel)
 	hud.reset_game.connect(_reset)
+	hud.walk_pressed.connect(_set_peaceful)
+	hud.lesson_pressed.connect(_start_lesson)
+	hud.lesson_left.connect(func(): _leave_lesson())
+	hud.device_closed.connect(_toggle_device)
+	Controls.pads_changed.connect(func(): hud.show_toast("Controller connected: %s" % Input.get_joy_name(Controls.pad) if Controls.pad >= 0 else "No controller connected.", 3.0) if started else null)
 	_on_settings()
 	autotest = Game.testing
 	if autotest: _run_autotest()
@@ -91,14 +96,16 @@ func _on_start() -> void:
 		hud.loading.text = ""
 		if _host_after_build: _host_after_build = false; net.host()
 		if net.is_client(): _arrive_as_guest()
+		if Game.lesson != "": lesson = Lessons.new(); lesson.m = self; add_child(lesson); lesson.begin(Game.lesson)
 	_resume()
 
 ## Start (or switch to) another reserve: the scene reloads and goes straight in.
 func _travel(id: String) -> void:
 	if id == Reserve.id and not started:
 		_on_start(); return
+	if lesson != null: _leave_lesson(id); return
 	if net.active:
-		hud.show_toast("You are in a multiplayer hunt. Leave it first (Esc > Multiplayer > Leave) to travel to another reserve.", 6.0); return
+		hud.show_toast("You are in a multiplayer hunt. Leave it first ({pause} > Multiplayer > Leave) to travel to another reserve.", 6.0); return
 	_save_world(true)
 	Game.settings.reserve = id; Game.save_settings(); Game.save_profile()
 	Reserve.select(id)
@@ -132,9 +139,10 @@ func _build() -> void:
 	animals.net = net
 	animals.puppets = net.is_client()
 	if net.active or _host_after_build: RemoteHunter.warm_up()
-	if not animals.puppets and not animals.load_world(Game.load_world(Reserve.id)): animals.populate(player.global_position)
+	if Game.lesson != "": pass                          # a lesson puts out its own animals, and nothing of it is saved
+	elif not animals.puppets and not animals.load_world(Game.load_world(Reserve.id)): animals.populate(player.global_position)
 	var tr := TrackScript.new(); add_child(tr); tr.setup(world); animals.tracks = tr
-	animals.load_trails()
+	if Game.lesson == "": animals.load_trails()
 	for d in animals.deer:
 		if not d.dead and d.hit_pos == null and d.global_position.distance_to(player.global_position) < 450.0: tr.seed_trail(d)
 	animals.snort.connect(func(d): if d.global_position.distance_to(player.global_position) < 260.0: sfx.alarm(d.sp.base, d.global_position))
@@ -167,11 +175,13 @@ func _apply_gear() -> void:
 	if player == null: return
 	player.vis_mul = 0.6 if Game.owns("ghillie") else (0.8 if Game.owns("camo_forest") else 1.0)
 	player.noise_mul = 0.72 if Game.owns("boots_soft") else 1.0
+	player.calm = 0.55 if Game.peaceful else 1.0
 	weapons.steady = 0.6 if Game.owns("sticks") else 1.0
 	weapons.bipod = Game.owns("bipod")
 	weapons.suppressor = Game.owns("suppressor")
-	_park_atvs()
-	if stands.sets.is_empty(): _restore_hides()
+	if Game.lesson == "":
+		_park_atvs()
+		if stands.sets.is_empty(): _restore_hides()
 	weapons.rebuild()
 	hud.set_hotbar(weapons.items, weapons.index)
 
@@ -182,13 +192,18 @@ func _resume() -> void:
 	if not autotest: Input.mouse_mode = Input.MOUSE_MODE_CAPTURED
 
 func _pause() -> void:
-	playing = false
+	playing = false; Controls.stop()
 	_save_world()
 	Input.mouse_mode = Input.MOUSE_MODE_VISIBLE
 	hud.show_menu(true, true)
 
 # ------------------------------------------------------------------ input
 func _unhandled_input(e: InputEvent) -> void:
+	if e is InputEventJoypadMotion and not Controls.edge: return            # a trigger sends a stream of events: act on the first
+	if e is InputEventJoypadButton or e is InputEventJoypadMotion:
+		if e.is_action_pressed("ui_cancel") and _back(): get_viewport().set_input_as_handled(); return
+		if hud.pad_tab(e): return
+	if lesson != null and lesson.takes(e): return
 	if not started: return
 	if hud.viewer.visible:
 		if e.is_action_pressed("pause"): hud.viewer.visible = false
@@ -196,19 +211,8 @@ func _unhandled_input(e: InputEvent) -> void:
 	if hud.lodge.visible:
 		if e.is_action_pressed("pause"): hud.close_lodge()
 		return
-	if e is InputEventMouseMotion and playing and Input.mouse_mode == Input.MOUSE_MODE_CAPTURED:
-		player.look(e.relative, weapons.zoom_factor)
-	elif e is InputEventMouseButton and e.pressed and playing and weapons.current.kind == "device":
-		if e.button_index == MOUSE_BUTTON_LEFT: weapons.device.next_page()
-		elif e.button_index == MOUSE_BUTTON_WHEEL_UP: weapons.device.zoom(1.0)
-		elif e.button_index == MOUSE_BUTTON_WHEEL_DOWN: weapons.device.zoom(-1.0)
-	elif e is InputEventMouseButton and e.pressed and playing:
-		var dz := 0.5 if e.button_index == MOUSE_BUTTON_WHEEL_UP else (-0.5 if e.button_index == MOUSE_BUTTON_WHEEL_DOWN else 0.0)
-		if dz != 0.0 and weapons.aiming:
-			if weapons.current.kind == "binoculars":
-				var br: Array = weapons.bino_range(); weapons.current.zoom = clampf(weapons.current.zoom + dz, br[0], br[1])
-			else:
-				var sr: Array = weapons.scope_range(); weapons.scope_zoom = clampf(weapons.scope_zoom + dz, sr[0], sr[1])
+	if e is InputEventMouseMotion:
+		if playing and Input.mouse_mode == Input.MOUSE_MODE_CAPTURED: player.look(e.relative, weapons.zoom_factor)
 	elif e.is_action_pressed("chat") and net.active and not hud.chat_open:
 		hud.open_chat(); get_viewport().set_input_as_handled()
 	elif e.is_action_pressed("pause"):
@@ -216,19 +220,91 @@ func _unhandled_input(e: InputEvent) -> void:
 		elif harvesting == null:
 			if playing: _pause()
 			else: _resume()
-	elif e.is_action_pressed("device") or e.is_action_pressed("device_alt"):
+	elif e.is_action_pressed("device"):
 		if harvesting == null and (playing or hud.device.visible): _toggle_device()
 	elif playing:
-		if e.is_action_pressed("crouch"): player.set_stance("stand" if player.stance == "crouch" else "crouch")
-		elif e.is_action_pressed("prone"):
-			if player.perch == null: player.set_stance("stand" if player.stance == "prone" else "prone")
+		var wheel := 0
+		if e is InputEventMouseButton and e.pressed: wheel = int(e.button_index == MOUSE_BUTTON_WHEEL_UP) - int(e.button_index == MOUSE_BUTTON_WHEEL_DOWN)
+		var scout: bool = weapons.current.kind == "device"
+		var looking: bool = weapons.aiming or (scout and Controls.aim())             # some buttons do another job while he aims
+		if wheel != 0:
+			if not looking: _belt(-wheel)
+			elif scout: weapons.device.zoom(float(wheel))
+			else: weapons.zoom_by(0.5 * wheel)
+		elif e.is_action_released("do"):
+			if Controls.mode() == "mouse" and Controls.do_up(): _do()
+		elif e.is_action_pressed("do"): _do_press()
+		elif scout and e.is_action_pressed("fire"): weapons.device.next_page()
+		elif looking and (e.is_action_pressed("zoom_in") or e.is_action_pressed("zoom_out")):
+			if scout: weapons.device.zoom(1.0 if e.is_action_pressed("zoom_in") else -1.0)
+		elif not looking and e.is_action_pressed("next_item"): _belt(1)
+		elif not looking and e.is_action_pressed("prev_item"): _belt(-1)
+		elif not looking and e.is_action_pressed("quick"): _open_quick()
+		elif looking and e is InputEventJoypadButton and _shares_with_aim(e): pass
+		elif e.is_action_pressed("crouch"):
+			player.set_stance("stand" if player.stance == "crouch" else "crouch"); _crouch_t = 0.0
+		elif e.is_action_pressed("prone"): _lie_down()
 		elif e.is_action_pressed("flashlight"): player.flashlight.visible = not player.flashlight.visible
 		elif e.is_action_pressed("interact"): _interact()
 		elif e.is_action_pressed("set_up"): _set_up()
+		elif e.is_action_pressed("binos"): weapons.swap_binos(); hud.set_hotbar(weapons.items, weapons.index)
 		else:
 			for i in 10:
 				if e.is_action_pressed("slot_%d" % (i + 1)):
 					weapons.select(i); hud.set_hotbar(weapons.items, weapons.index)
+
+## While he aims, a button that zooms or holds the breath does only that.
+func _shares_with_aim(e: InputEvent) -> bool:
+	return e.is_action_pressed("zoom_in") or e.is_action_pressed("zoom_out") or e.is_action_pressed("breath")
+
+func _belt(by: int) -> void: weapons.cycle(by); hud.set_hotbar(weapons.items, weapons.index)
+
+func _lie_down() -> void:
+	if player.perch == null: player.set_stance("stand" if player.stance == "prone" else "prone")
+
+## The one button of one-handed play.
+func _do_press() -> void:
+	if weapons.aiming: Controls.trigger = true
+	elif Controls.mode() == "mouse" and not Controls.by_pad: Controls.do_down()          # a click or a hold? it shows when he lets go
+	else: _do()
+
+func _do() -> void:
+	var it: Dictionary = weapons.current
+	if Controls.walk and player.riding != null: Controls.walk = false
+	elif _prompt_for == "interact" and not _prompt_weak: Controls.walk = false; _interact()
+	elif it.kind == "device": weapons.device.next_page()
+	elif it.kind in ["call", "spray"]: Controls.trigger = true
+	elif Controls.mode() == "mouse": Controls.walk = not Controls.walk
+	elif _prompt_for == "interact": _interact()
+
+## The ring of everything a hand can't reach, and what the screen offers right now.
+func _open_quick() -> void:
+	var l := []
+	if _prompt_for == "interact": l.append([_prompt_text, _interact])
+	if _prompt_for == "set_up" or player.perch == null and player.riding == null and (near_hide != null or Game.owns("blind") or Game.owns("treestand")): l.append(["Pack it up" if near_hide != null and near_hide.owner == 0 else "Set up a hide", _set_up])
+	if Controls.mode() == "mouse": l.append(["Stop" if Controls.walk else ("Drive on" if player.riding != null else "Walk on"), func(): Controls.walk = not Controls.walk])
+	l.append(["Swap to gun" if weapons.current.kind == "binoculars" and not Game.peaceful else "Binoculars", func(): weapons.swap_binos(); hud.set_hotbar(weapons.items, weapons.index)])
+	if player.riding == null:
+		l.append(["Stand up" if player.stance != "stand" else "Crouch", func(): player.set_stance("crouch" if player.stance == "stand" else "stand")])
+		if player.perch == null and player.stance != "prone": l.append(["Lie down", _lie_down])
+	if weapons.current.kind == "weapon" and weapons.current.def.kind != "bow" and weapons.current.mag < weapons.current.def.magazine: l.append(["Reload", weapons.reload])
+	if weapons.has_thermal(weapons.current): l.append(["Thermal off" if weapons.thermal else "Thermal on", func(): weapons.thermal = not weapons.thermal])
+	l.append(["Flashlight", func(): player.flashlight.visible = not player.flashlight.visible])
+	l.append(["Map", _toggle_device]); l.append(["Menu", _pause])
+	hud.quick.open(l)
+
+## The controller's back button: closes whatever is open. False if nothing was.
+func _back() -> bool:
+	if hud.viewer.visible: hud.viewer.visible = false
+	elif hud.harvest_panel.visible: hud.harvest_panel.visible = false; hud.harvest_closed.emit()
+	elif hud.device.visible: _toggle_device()
+	elif hud.lodge.visible: hud.close_lodge()
+	elif hud.menu.visible:
+		if not hud.menu_back():
+			if not started: return false
+			_resume()
+	else: return false
+	return true
 
 # ------------------------------------------------------------------ the world between hunts
 const SAVE_EVERY := 90.0
@@ -237,7 +313,7 @@ var _told_empty := false
 
 ## Keeps this reserve's animals as they are now. A joined player's animals are the host's: the host keeps them.
 func _save_world(now := false) -> void:
-	if not started or animals == null or animals.puppets or net.is_client(): return
+	if not started or animals == null or animals.puppets or net.is_client() or Game.lesson != "": return
 	_save_t = SAVE_EVERY
 	if not Game.profile.has("left"): Game.profile.left = {}
 	Game.profile.left[Reserve.id] = [animals.alive(), animals.first_count]
@@ -256,6 +332,7 @@ func _reset(what: String) -> void:
 	get_tree().reload_current_scene()
 
 func _toggle_device() -> void:
+	Controls.stop()
 	var open := hud.toggle_device()
 	playing = not open
 	if not autotest: Input.mouse_mode = Input.MOUSE_MODE_VISIBLE if open else Input.MOUSE_MODE_CAPTURED
@@ -270,6 +347,7 @@ func _process(dt: float) -> void:
 		if hud.ht_status and hud.menu_settings.visible: _ht_status(dt)
 		return
 	dt = minf(dt, 0.05)
+	Controls.active = playing and not hud.chat_open and not hud.quick.visible
 	var sim := playing or hud.device.visible or harvesting != null or net.active
 	if Game.settings.head_tracking:
 		ht.poll(dt, bool(Game.settings.ht_inv_yaw), bool(Game.settings.ht_inv_pitch))
@@ -292,15 +370,29 @@ func _process(dt: float) -> void:
 		world.structures.update(dt, world.daylight, wind)
 		_t = _p("structures", _t)
 		world.grass.set_wind(Vector2(wind.dir.x, wind.dir.z), clampf(wind.speed / 5.0, 0.15, 1.4))
-		player.enabled = playing and not hud.chat_open
+		var on: bool = playing and not hud.chat_open
+		if Controls.active:
+			player.turn(Controls.look(dt, weapons.zoom_factor, _aim_near()))
+			var dz := Input.get_action_strength("zoom_in") - Input.get_action_strength("zoom_out")
+			if dz != 0.0: weapons.zoom_by(dz * dt * 7.0)
+			if _crouch_t >= 0.0:                                   # crouch held down: all the way to the ground
+				_crouch_t += dt
+				if not Input.is_action_pressed("crouch"): _crouch_t = -1.0
+				elif _crouch_t > 0.45: _crouch_t = -1.0; if player.perch == null and player.riding == null: player.set_stance("prone")
+		player.enabled = on
 		player.tick(dt)
 		weapons.at_bench = player.riding == null and player.perch == null and world.structures.range_.at_bench(player.global_position)
 		_t = _p("player", _t)
-		weapons.update(dt, playing and not hud.chat_open and player.riding == null)
+		if lesson != null: weapons.at_bench = true
+		weapons.update(dt, on and not hud.quick.visible and player.riding == null and (lesson == null or lesson.armed()))
 		if weapons.visible == (player.riding != null): weapons.visible = player.riding == null
 		_update_thermal()
+		# the camera sees better in the dark than he does: a longer exposure while he looks through it
+		var lens: float = lerpf(2.6, 1.0, clampf(world.daylight * 1.6, 0.0, 1.0)) if weapons.current.kind == "camera" and weapons.aim_blend > 0.9 else 1.0
+		if world.env.tonemap_exposure != lens: world.env.tonemap_exposure = lens
 		_t = _p("weapons", _t)
 		animals.update(dt, player, wind, net.remote_hunters() if net.is_host else [])
+		if lesson != null: lesson.tick(dt)
 		_t = _p("animals", _t)
 		water_t -= dt
 		if water_t < 0.0: water_t = 0.5; water_near = _water_near()
@@ -318,32 +410,37 @@ func _process(dt: float) -> void:
 		if _save_t <= 0.0: _save_world()
 	net.tick(dt)
 	_update_effects(dt)
-	var prompt := ""
+	_prompt_for = ""; _prompt_text = ""; _prompt_weak = false; var also := ""
 	_perch_t = _perch_t + dt if player.perch != null else 0.0          # "climb down" shows at first, then only when you look down
-	if playing:
+	if playing and lesson == null:
 		var c = animals.nearest_carcass(player.global_position, 3.2)
 		point_t -= dt
 		if point_t < 0.0:
 			point_t = 0.2; near_point = _point_near(); near_hide = stands.near(player.global_position)
+			if near_hide == null and player.perch == null: clipped = false          # walked off: unclipped from the lifeline
 			_still_t = 0.0 if player.moving else _still_t + 0.2
 			_tree_hint = _still_t > 1.0 and Game.owns("treestand") and not stands.sets.has(Stands.key(0, "stand")) and stands.tree_spot(player.global_position) is Array
 		near_atv = _atv_near()
-		if player.riding != null: prompt = "[E]  Get off the quad"
-		elif near_atv != null: prompt = "[E]  Ride the quad"
-		elif player.perch != null: prompt = "" if weapons.aiming or (_perch_t > 6.0 and player.pitch > -0.7) else ("[E]  Get out of the blind" if player.perch.get("kind", "") == "blind" else "[E]  Climb down")
-		elif c: prompt = "[E]  Harvest " + c.sp.name
+		if player.riding != null: _offer("Get off the quad")
+		elif near_atv != null: _offer("Ride the quad")
+		elif player.perch != null:
+			if not weapons.aiming and (_perch_t <= 6.0 or player.pitch <= -0.7): _offer("Get out of the blind" if player.perch.get("kind", "") == "blind" else "Climb down")
+		elif c: _offer("Harvest " + c.sp.name)
 		elif near_hide != null:
-			prompt = ("[E]  Get in the blind" if near_hide.kind == "blind" else "[E]  Climb the tree stand") + ("      [B]  Pack it up" if near_hide.owner == 0 else "")
+			_offer("Get in the blind" if near_hide.kind == "blind" else ("Climb the tree stand" if clipped else "Clip your harness to the lifeline"))
+			if near_hide.owner == 0: also = "      [{set_up}]  Pack it up"
 		elif near_point != null:
-			prompt = {"tower": "[E]  Climb the tower", "lodge": "[E]  Enter the lodge",
-				"range": "[E]  Put up fresh targets" if world.structures.range_.card != null and not weapons.aiming else ""}.get(near_point.kind, "[E]  Use the camp")
+			if near_point.kind != "range": _offer({"tower": "Climb the tower", "lodge": "Enter the lodge"}.get(near_point.kind, "Use the camp"))
+			elif world.structures.range_.card != null and not weapons.aiming: _offer("Put up fresh targets")
 		else:
 			track_t -= dt
 			if track_t < 0.0: track_t = 0.25; track_near = animals.tracks.nearest(player.global_position, 3.0); blood_near = animals.tracks.nearest_blood(player.global_position, 4.0)
-			if blood_near >= 0: prompt = "[E]  Read the blood"
-			elif track_near >= 0: prompt = "[E]  Read tracks"
-			elif _tree_hint: prompt = "[B]  Hang the tree stand here"
-	if weapons.current.kind == "binoculars" and weapons.aim_blend > 0.9:
+			if blood_near >= 0: _offer("Read the blood", "interact", true)
+			elif track_near >= 0: _offer("Read tracks", "interact", true)
+			elif _tree_hint: _offer("Hang the tree stand here", "set_up", true)
+	var via := "quick" if _prompt_weak and Controls.mode() == "mouse" and not Controls.by_pad else _prompt_for
+	var prompt: String = Controls.t("[{%s}]  %s%s" % [via, _prompt_text, also]) if _prompt_for != "" else ""
+	if weapons.current.kind in ["binoculars", "camera"] and weapons.aim_blend > 0.9:
 		bino_t -= dt
 		if bino_t < 0.0: bino_t = 0.2; bino_range = _range_to_target()
 	var cam := player.camera
@@ -353,9 +450,10 @@ func _process(dt: float) -> void:
 		aim_px = cam.unproject_position(ahead) if not cam.is_position_behind(ahead) else Vector2(-100, -100)
 	var status := []
 	if player.scent_t > 0.0: status.append("Scent masked  %d:%02d" % [int(player.scent_t) / 60, int(player.scent_t) % 60])
-	if player.perch != null: status.append({"blind": "In the blind: hard to see, and quieter", "stand": "In the tree stand: your scent goes over their heads"}.get(player.perch.get("kind", ""), "In the tower: harder to see and smell"))
+	if player.perch != null: status.append({"lesson": "", "blind": "In the blind: hard to see, and quieter", "stand": "In the tree stand, clipped to the lifeline: your scent goes over their heads"}.get(player.perch.get("kind", ""), "In the tower: harder to see and smell"))
 	if player.riding != null: status.append("On the quad: %d mph%s  ·  the engine carries far  ·  no shooting from the saddle" % [roundi(absf(player.riding.speed) * 2.237), "  ·  on the trail" if player.riding.on_trail else ""])
-	if weapons.at_bench: status.append("At the range: steadied on the bench, free ammunition, and the animals are used to the noise")
+	if clipped and player.perch == null: status.append("Harness clipped to the lifeline")
+	if weapons.at_bench and lesson == null: status.append("At the range: steadied on the bench, free ammunition, and the animals are used to the noise")
 	if Game.settings.head_tracking and not ht.receiving(): status.append("Head tracking: waiting for OpenTrack (Output must be \"UDP over network\", port %d)" % int(Game.settings.ht_port))
 	hud.state = {"heading": player.heading_deg(), "wind": wind, "time": world.time_of_day, "player": player, "weapons": weapons,
 		"cash": Game.profile.cash, "prompt": prompt, "waypoint": waypoint, "bino_range": bino_range, "bino_id": bino_id, "lodge": start_pos,
@@ -372,7 +470,24 @@ func _process(dt: float) -> void:
 	if dev.visible != hold: dev.set_held(hold)
 	if hold:
 		dev.state = hud.state
-		dev.update(dt, playing and Input.is_action_pressed("aim"), sin(player.head_bob) * 0.008 if player.moving else 0.0)
+		dev.update(dt, playing and Controls.aim(), sin(player.head_bob) * 0.008 if player.moving else 0.0)
+
+var _prompt_for := ""         # what the screen offers now: the action that does it, its words, and whether it can wait (tracks underfoot)
+var _prompt_text := ""
+var _prompt_weak := false
+var _crouch_t := -1.0
+var clipped := false          # the harness is on the tree stand's lifeline
+func _offer(text: String, act := "interact", weak := false) -> void: _prompt_text = text; _prompt_for = act; _prompt_weak = weak
+
+## Is the sight on or right beside an animal? A stick turns slower there (Controls: "Aiming help").
+func _aim_near() -> bool:
+	if not weapons.aiming or Controls.by_pad == false: return false
+	var o := player.camera.global_position; var d := -player.camera.global_transform.basis.z
+	for a in animals.deer:
+		if a.dead or not a.visible: continue
+		var to: Vector3 = a.global_position + Vector3(0, a.sp.eye_h * a.scale_f * 0.62, 0) - o; var dist := to.length()
+		if dist < 600.0 and d.angle_to(to) < (0.9 * a.scale_f + 0.25) / maxf(dist, 3.0) * 1.6: return true
+	return false
 
 var _ht_t := 0.0
 func _ht_status(dt: float) -> void:
@@ -495,7 +610,36 @@ func _update_thermal() -> void:
 	else:
 		for a in animals.deer: if a.has_meta("thermal_marked"): a.remove_meta("thermal_marked")
 
+## Walk and watch: a camera instead of a gun, and animals that let you come closer. Can be switched in the middle of a hunt.
+func _set_peaceful(on: bool) -> void:
+	if Game.peaceful != on:
+		Game.peaceful = on
+		if player != null: _apply_gear(); weapons.index = 0; hud.set_hotbar(weapons.items, weapons.index)
+	if not on: return
+	hud.show_toast("No gun today: just walk, watch and take pictures. Hold {aim} to look through the camera, {fire} takes the picture. Animals let you come closer than they would a hunter." if Controls.opt("aim_mode") == "hold" and Controls.mode() == "off" else "No gun today: just walk, watch and take pictures. {aim} looks through the camera, {fire} takes the picture.", 9.0)
+
+## Takes the picture in the viewfinder and notes the animal in it in the wildlife journal.
+func _snap() -> void:
+	sfx.play("bolt", -12.0, 1.9); sfx.play("bolt2", -14.0, 2.2)
+	var a = _animal_at(player.camera.fov * 0.006)
+	hud.visible = false
+	await RenderingServer.frame_post_draw
+	var img := get_viewport().get_texture().get_image()
+	hud.visible = true; hud.blink()
+	var h := img.get_height(); var w := mini(img.get_width(), int(h * 1.5))                 # the viewfinder's frame
+	img = img.get_region(Rect2i((img.get_width() - w) / 2, 0, w, h))
+	if a == null or not is_instance_valid(a) or a.dead:
+		hud.show_toast("A picture of the view. (Put an animal in the middle of the frame for the wildlife journal.)", 3.5)
+		Game.save_photo(img, "View", true); return
+	var before := {}
+	for s in Game.sightings(): before[s.species] = true
+	var dist: float = a.global_position.distance_to(player.global_position)
+	var s := {"species": a.sp.name, "sex": a.sex_name, "doing": a.doing(), "dist": dist, "reserve": Reserve.id, "date": Time.get_unix_time_from_system(), "photo": Game.save_photo(img, a.sp.name, true)}
+	Game.add_sighting(s)
+	hud.show_toast("%s, %s  ·  %s  ·  %s%s" % [s.species, s.sex.to_lower(), s.doing.to_lower(), Game.dist(dist), "" if before.has(s.species) else "\nFirst one in your wildlife journal! See the journal at any lodge or camp."], 4.5)
+
 func _on_used(id: String) -> void:
+	if id == "camera": _snap(); return
 	if id == "scent_spray":
 		Game.profile.uses[id] = Game.uses(id) - 1
 		Game.save_profile()
@@ -529,11 +673,10 @@ func _on_used(id: String) -> void:
 	var n: int = animals.on_call(id, at)
 	hud.show_toast("You call. Stay still, watch downwind, and give it a few minutes." if n > 0 else "You call. Nothing nearby seems to answer.", 4.0)
 
-func _range_to_target() -> int:
+## The animal nearest the centre of view, within `best_score` radians, that is not behind a hill.
+func _animal_at(best_score := 0.012):
 	var o := player.camera.global_position; var d := -player.camera.global_transform.basis.z
-	bino_id = ""
-	# identify the animal nearest the centre of view (slightly forgiving so deer at range are easy to tag)
-	var best = null; var best_score := 0.012
+	var best = null
 	for a in animals.deer:
 		var to: Vector3 = a.global_position + Vector3(0, 0.8, 0) - o
 		var dist := to.length()
@@ -541,6 +684,12 @@ func _range_to_target() -> int:
 		var score := d.angle_to(to) - 1.2 / dist
 		if score < best_score and not world.terrain_blocks_sight(o, a.global_position + Vector3(0, 0.8, 0)):
 			best = a; best_score = score
+	return best
+
+func _range_to_target() -> int:
+	var o := player.camera.global_position; var d := -player.camera.global_transform.basis.z
+	bino_id = ""
+	var best = _animal_at()          # slightly forgiving, so deer at range are easy to tag
 	if best:
 		var act: String = best.doing()
 		if best.dead: best.set_meta("found", true)         # seen lying there: the map may show it now
@@ -642,12 +791,12 @@ func _set_up() -> void:
 	var tree = stands.tree_spot(p) if has_stand else null
 	if tree is Array:
 		if stands.put(0, "stand", tree): _save_hide("stand", tree)
-		sfx.play("bolt2", -10.0, 0.7); hud.show_toast("Tree stand hung. Press E to climb up, B to take it down.", 5.0); return
+		sfx.play("bolt2", -10.0, 0.7); hud.show_toast("Tree stand hung, with its lifeline. Press {interact} to clip in, then to climb. {set_up} takes it down.", 5.0); return
 	if has_blind:
 		var spot = stands.blind_spot(p, player.yaw)
 		if spot is Array:
 			stands.put(0, "blind", spot); _save_hide("blind", spot); sfx.footstep(0.6, false)
-			hud.show_toast("Blind set up. Press E to get in, B to pack it away.", 5.0); return
+			hud.show_toast("Blind set up. Press {interact} to get in, {set_up} to pack it away.", 5.0); return
 		hud.show_toast(spot, 4.0); return
 	if tree is String: hud.show_toast(tree, 4.0); return
 	if has_stand: hud.show_toast("Stand right up against a tall bare trunk to hang the tree stand.", 4.0); return
@@ -669,13 +818,17 @@ func _interact() -> void:
 	var quad = _atv_near()
 	if quad != null:
 		player.mount(quad); sfx.ui_click()
-		hud.show_toast("W and S drive, A and D steer, Shift brakes, E gets off. Animals hear the engine a long way off.", 6.0)
+		hud.show_toast("Look where you want to go. {interact} gets off." if Controls.mode() != "off" else ("Triggers drive, {steer} steers, {interact} gets off. Animals hear the engine a long way off." if Controls.by_pad else "{steer} drive and steer, {brake} brakes, {interact} gets off. Animals hear the engine a long way off."), 6.0)
 		return
 	if player.perch != null:
 		player.climb_down(); sfx.ui_click(); hud.show_toast("", 0.0); return
 	if animals.nearest_carcass(player.global_position, 3.2): _try_harvest(); return
 	var hide = stands.near(player.global_position)
 	if hide != null:
+		if hide.kind == "stand" and not clipped:
+			clipped = true; sfx.play("bolt", -6.0, 1.25); sfx.play("bolt2", -10.0, 1.5)
+			hud.show_toast("Harness on, clipped to the lifeline. Stay clipped from the ground up and back down again: most falls happen getting on and off the stand. Your gun comes up after you on a line, unloaded." if not Game.profile.get("clip_told", false) else "Clipped to the lifeline.", 9.0 if not Game.profile.get("clip_told", false) else 2.5)
+			Game.profile.clip_told = true; return
 		player.climb(Stands.perch_of(hide)); sfx.ui_click()
 		if hide.kind == "stand": player.yaw = hide.at[2]
 		return
@@ -683,7 +836,7 @@ func _interact() -> void:
 	if pt != null:
 		if pt.kind == "tower":
 			player.climb({"pos": pt.top, "base": pt.base}); sfx.ui_click()
-			hud.show_toast("%s: animals see and smell you less up here. Press E to climb down." % pt.name, 5.0)
+			hud.show_toast("%s: animals see and smell you less up here. Press {interact} to climb down." % pt.name, 5.0)
 		elif pt.kind == "range": world.structures.range_.reset(); sfx.ui_click()
 		else: _open_lodge(pt)
 		return
@@ -692,7 +845,7 @@ func _interact() -> void:
 	if i >= 0: _read_tracks(i)
 
 func _open_lodge(pt: Dictionary) -> void:
-	playing = false
+	playing = false; Controls.stop()
 	if not autotest: Input.mouse_mode = Input.MOUSE_MODE_VISIBLE
 	hud.open_lodge(true, pt.name, world.structures.points)
 
@@ -735,7 +888,7 @@ func _try_harvest() -> void:
 	if net.active and a.shooter != 0 and a.shooter != net.my_id:
 		hud.show_toast("%s shot this %s: it is theirs to harvest." % [net.peer_name(a.shooter), a.sp.name], 4.0); return
 	harvesting = a
-	playing = false
+	playing = false; Controls.stop()
 	if not autotest: Input.mouse_mode = Input.MOUSE_MODE_VISIBLE
 	var organs := []
 	for w in a.wounds: if not organs.has(w): organs.append(w)
@@ -835,7 +988,7 @@ func on_joined() -> void:
 	joined = true
 	hud.loading.text = ""
 	net.swap_hides()
-	hud.show_toast("You joined %s's hunt. Press T to chat." % net.peer_name(1), 6.0)
+	hud.show_toast("You joined %s's hunt. Press {chat} to chat." % net.peer_name(1), 6.0)
 
 func on_host_left() -> void:
 	hud.show_toast("The host ended the hunt. Returning to the menu…", 5.0)
@@ -890,3 +1043,24 @@ func _bodies_near(p: Vector3, reach: float) -> Array:
 			var hp: Vector3 = h.global_position
 			if absf(hp.x - p.x) < reach and absf(hp.z - p.z) < reach: out.append([hp.x, hp.z, 0.3])
 	return out
+
+# ------------------------------------------------------------------ safety lessons
+var lesson: Lessons = null
+
+## From the menu. Lessons made of questions run right there; the ones with animals need the country, so the scene starts over.
+func _start_lesson(id: String) -> void:
+	if net.active: hud.show_toast("Leave the multiplayer hunt first (Multiplayer > Leave).", 5.0); return
+	if not Lessons.in_field(id): hud.ask_questions(id); return
+	if started: _save_world(true); Game.save_profile()
+	Game.lesson = id
+	if started or Reserve.id != Lessons.RESERVE:
+		Reserve.select(Lessons.RESERVE); Game.auto_start = true
+		get_tree().reload_current_scene()
+	else: _on_start()
+
+func _leave_lesson(id := "") -> void:
+	Game.lesson = ""; Controls.stop()
+	Reserve.select(id if id != "" else str(Game.settings.reserve))
+	if id != "": Game.settings.reserve = id; Game.save_settings(); Game.auto_start = true
+	Input.mouse_mode = Input.MOUSE_MODE_VISIBLE
+	get_tree().reload_current_scene()

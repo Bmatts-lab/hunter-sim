@@ -10,6 +10,7 @@ signal time_pick(hour)
 signal travel(reserve_id)        # start or switch to another reserve
 signal lodge_changed             # bought something or changed the loadout
 signal lodge_closed
+signal device_closed             # the map's Close button
 signal rest_until(hour)
 signal reset_game(what)          # "animals" or "all"
 signal fast_travel(point)
@@ -17,6 +18,8 @@ signal mp_host
 signal mp_join(address)
 signal mp_leave
 signal chat_sent(text)
+signal walk_pressed(on)          # walk and watch (true) or an ordinary hunt
+signal lesson_pressed(id)
 
 const ACCENT := Color(0.91, 0.64, 0.24)
 const PANEL := Color(0.06, 0.08, 0.07, 0.72)
@@ -106,6 +109,11 @@ func _ready() -> void:
 	_build_menu()
 	_build_lodge()
 	_build_chat()
+	quiz = Lessons.Quiz.new(); root.add_child(quiz)
+	quick = QuickMenu.new(); root.add_child(quick)
+	pad_tip = _label("", 15, MUTED); pad_tip.set_anchors_and_offsets_preset(Control.PRESET_BOTTOM_WIDE); pad_tip.offset_top = -30; pad_tip.offset_bottom = -8
+	pad_tip.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER; pad_tip.mouse_filter = Control.MOUSE_FILTER_IGNORE; root.add_child(pad_tip)
+	Controls.hints_changed.connect(_hints); _hints()
 
 # ------------------------------------------------------------------ theme
 func _theme() -> Theme:
@@ -116,7 +124,11 @@ func _theme() -> Theme:
 	t.set_stylebox("panel", "PanelContainer", sb)
 	var bn := StyleBoxFlat.new(); bn.bg_color = Color(1, 1, 1, 0.06); bn.border_color = Color(1, 1, 1, 0.15); bn.set_border_width_all(1); bn.set_content_margin_all(12)
 	var bh := bn.duplicate(); bh.border_color = ACCENT
-	t.set_stylebox("normal", "Button", bn); t.set_stylebox("hover", "Button", bh); t.set_stylebox("pressed", "Button", bh); t.set_stylebox("focus", "Button", StyleBoxEmpty.new())
+	t.set_stylebox("normal", "Button", bn); t.set_stylebox("hover", "Button", bh); t.set_stylebox("pressed", "Button", bh)
+	# what the controller or the arrow keys are on: an orange frame (never shown for a mouse click)
+	var fo := StyleBoxFlat.new(); fo.draw_center = false; fo.border_color = ACCENT; fo.set_border_width_all(3); fo.set_expand_margin_all(2)
+	for c in ["Button", "OptionButton", "CheckBox", "HSlider", "LineEdit", "TabBar"]: t.set_stylebox("focus", c, fo)
+	for st in ["pressed", "hover_pressed"]: t.set_stylebox(st, "CheckBox", bn)          # ticked is not the same as picked
 	t.set_font_size("font_size", "Button", 18)
 	var pb := StyleBoxFlat.new(); pb.bg_color = Color(1, 1, 1, 0.12)
 	var pf := StyleBoxFlat.new(); pf.bg_color = ACCENT
@@ -150,6 +162,8 @@ func _build_hud() -> void:
 	scope = ScopeOverlay.new(); scope.mode = 0; scope.hud = self; hud.add_child(scope)
 	bow_sight = BowSight.new(); bow_sight.hud = self; hud.add_child(bow_sight)
 	binos = ScopeOverlay.new(); binos.mode = 1; hud.add_child(binos)
+	finder = Viewfinder.new(); hud.add_child(finder)
+	flash = ColorRect.new(); flash.color = Color(1, 1, 1, 0); flash.set_anchors_preset(Control.PRESET_FULL_RECT); flash.mouse_filter = Control.MOUSE_FILTER_IGNORE; flash.visible = false; hud.add_child(flash)
 	zoom_lbl = _label("", 15, MUTED); zoom_lbl.set_anchors_and_offsets_preset(Control.PRESET_BOTTOM_RIGHT, Control.PRESET_MODE_MINSIZE, 110); _grow(zoom_lbl, Control.PRESET_BOTTOM_RIGHT); hud.add_child(zoom_lbl)
 	range_lbl = _label("", 19, Color(0.85, 0.93, 1)); range_lbl.set_anchors_and_offsets_preset(Control.PRESET_CENTER_BOTTOM); range_lbl.position.y -= 150
 	range_lbl.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER; range_lbl.grow_horizontal = Control.GROW_DIRECTION_BOTH; hud.add_child(range_lbl)
@@ -199,7 +213,8 @@ func _build_hud() -> void:
 	status_lbl = _label("", 14, Color(0.7, 0.9, 1.0)); status_lbl.set_anchors_and_offsets_preset(Control.PRESET_BOTTOM_LEFT, Control.PRESET_MODE_MINSIZE, 16)
 	status_lbl.position.y -= 96; status_lbl.grow_vertical = Control.GROW_DIRECTION_BEGIN; hud.add_child(status_lbl)
 	toast = _label("", 19); toast.set_anchors_and_offsets_preset(Control.PRESET_CENTER_TOP); toast.position.y = 180
-	toast.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER; toast.grow_horizontal = Control.GROW_DIRECTION_BOTH; hud.add_child(toast)
+	toast.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER; toast.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART; toast.mouse_filter = Control.MOUSE_FILTER_IGNORE; hud.add_child(toast)
+	toast.offset_left = -520; toast.offset_right = 520                  # long ones wrap instead of running off a small screen
 
 func set_hotbar(items: Array, index: int) -> void:
 	for c in hotbar.get_children(): c.queue_free()
@@ -216,7 +231,7 @@ func set_hotbar(items: Array, index: int) -> void:
 		hotbar.add_child(p)
 
 func show_toast(msg: String, secs := 2.5) -> void:
-	toast.text = msg; toast.modulate.a = 1.0; toast_t = secs
+	toast.text = Controls.t(msg); toast.modulate.a = 1.0; toast_t = secs
 
 func hit_marker() -> void:
 	hitmark.visible = true; hit_t = 0.25
@@ -227,6 +242,7 @@ func show_hud(on: bool) -> void:
 var prof_us := 0
 func _process(dt: float) -> void:
 	var _t0 := Time.get_ticks_usec()
+	_nav(dt)
 	_process_inner(dt)
 	prof_us += Time.get_ticks_usec() - _t0
 
@@ -235,6 +251,8 @@ func _process_inner(dt: float) -> void:
 	var h := int(state.time) % 24; var m := int(fmod(state.time, 1.0) * 60.0)
 	clock.text = "%02d:%02d" % [h, m]
 	cash_lbl.text = "$%s" % _money(state.cash)
+	cash_lbl.visible = not Game.peaceful and Game.lesson == ""
+	if flash_t > 0.0: flash_t -= dt; flash.color.a = clampf(flash_t / 0.16, 0.0, 1.0) * 0.8; flash.visible = flash_t > 0.0
 	noise_bar.value = state.player.noise; vis_bar.value = state.player.visibility
 	var ws = state.weapons; var it: Dictionary = ws.current
 	var is_bow: bool = it.kind == "weapon" and it.def.kind == "bow"
@@ -245,12 +263,15 @@ func _process_inner(dt: float) -> void:
 	elif it.kind == "spray":
 		weapon_name.text = "Scent Eliminator"; ammo.text = "%d left" % Game.uses("scent_spray")
 	elif it.kind == "call":
-		weapon_name.text = Catalog.GEAR[it.id].name; ammo.text = "Left click"
+		weapon_name.text = Catalog.GEAR[it.id].name; ammo.text = Controls.label("fire")
+	elif it.kind == "camera":
+		weapon_name.text = "Camera"; ammo.text = "%d in the journal" % Game.sightings().size()
 	else:
 		weapon_name.text = it.name; ammo.text = " "
-	var scoped: bool = ws.aim_blend > 0.92 and (it.kind == "binoculars" or (it.kind == "weapon" and it.def.has("zoom")))
+	var scoped: bool = ws.aim_blend > 0.92 and (it.kind in ["binoculars", "camera"] or (it.kind == "weapon" and it.def.has("zoom")))
 	scope.visible = scoped and it.kind == "weapon"
 	binos.visible = scoped and it.kind == "binoculars"
+	finder.visible = scoped and it.kind == "camera"
 	crosshair.visible = not scoped and it.kind == "weapon" and not is_bow
 	crosshair.position = state.get("aim_px", root.size / 2.0) - Vector2(2, 2)
 	bow_sight.visible = is_bow and ws.draw > 0.2
@@ -258,15 +279,17 @@ func _process_inner(dt: float) -> void:
 	range_card.visible = state.get("card") != null
 	if range_card.visible: range_card.queue_redraw()
 	zoom_lbl.visible = scope.visible
-	zoom_lbl.text = "%.1fx%s%s" % [ws.scope_zoom, "  ·  holding breath" if ws.holding else ("  ·  out of breath" if ws.winded else ""), "  ·  THERMAL" if ws.thermal_view() else ("  ·  V: thermal" if ws.has_thermal(it) else "")]
+	zoom_lbl.text = "%.1fx%s%s" % [ws.scope_zoom, "  ·  holding breath" if ws.holding else ("  ·  out of breath" if ws.winded else ""), "  ·  THERMAL" if ws.thermal_view() else ("  ·  %s: thermal" % Controls.label("thermal") if ws.has_thermal(it) else "")]
 	thermal_rect.visible = ws.thermal_view()
 	if thermal_rect.visible: thermal_rect.material.set_shader_parameter("t", float(Time.get_ticks_msec() % 100000) * 0.001)
-	range_lbl.visible = binos.visible
+	range_lbl.visible = binos.visible or finder.visible
 	var rmax: int = 1500 if Game.owns("binos_rf") else 300
 	var rtxt: String = "---" if state.bino_range <= 0 else (Game.dist(state.bino_range) if state.bino_range <= rmax else "beyond " + Game.dist(rmax))
-	range_lbl.text = rtxt + (("\n" + state.bino_id) if state.get("bino_id", "") != "" else "")
+	range_lbl.text = (rtxt if binos.visible else "") + (("\n" + state.bino_id) if state.get("bino_id", "") != "" else "")
 	if binos.visible:
 		zoom_lbl.visible = true; zoom_lbl.text = "%.0fx" % ws.current.zoom
+	elif finder.visible:
+		zoom_lbl.visible = true; zoom_lbl.text = "%.1fx  ·  %s takes the picture" % [ws.current.zoom, Controls.label("fire")]
 	elif bow_sight.visible:
 		zoom_lbl.visible = true; zoom_lbl.text = "Full draw" if ws.draw > 0.98 else "Drawing"
 		bow_sight.queue_redraw()
@@ -296,18 +319,19 @@ func _build_device() -> void:
 	device.visible = false
 	root.add_child(device)
 	var v := VBoxContainer.new(); device.add_child(v)
-	var tabs := TabContainer.new(); tabs.custom_minimum_size = Vector2(760, 800); v.add_child(tabs)
+	var tabs := TabContainer.new(); tabs.custom_minimum_size = Vector2(760, 800); v.add_child(tabs); device_tabs = tabs; tabs.get_tab_bar().focus_mode = Control.FOCUS_NONE
 	var fit := func():          # smaller on a small screen
-		tabs.custom_minimum_size.y = clampf(root.size.y - 80.0, 400.0, 800.0)
+		tabs.custom_minimum_size.y = clampf(root.size.y - 130.0, 400.0, 800.0)
 		device.reset_size(); device.position = (root.size - device.size) / 2.0
 	root.resized.connect(fit, CONNECT_DEFERRED); fit.call_deferred()
 	map_view = MapView.new(); map_view.hud = self; map_view.name = "Map"; tabs.add_child(map_view)
 	tracks_box = RichTextLabel.new(); tracks_box.name = "Tracks"; tracks_box.bbcode_enabled = true; tabs.add_child(tracks_box)
 	log_box = RichTextLabel.new(); log_box.name = "Harvest Log"; log_box.bbcode_enabled = true; tabs.add_child(log_box)
 	var help := RichTextLabel.new(); help.name = "Controls"; help.bbcode_enabled = true; tabs.add_child(help)
-	help.text = _controls_text()
-	var foot := _label("Click the map to set a waypoint · right-click to clear · E on hoof prints reads them · M / Tab to close", 13, MUTED)
-	foot.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER; v.add_child(foot)
+	help_box = help
+	var bar := HBoxContainer.new(); bar.add_theme_constant_override("separation", 14); v.add_child(bar)
+	map_foot = _label("", 13, MUTED); map_foot.size_flags_horizontal = Control.SIZE_EXPAND_FILL; map_foot.size_flags_vertical = Control.SIZE_SHRINK_CENTER; map_foot.clip_text = true; bar.add_child(map_foot)
+	var shut := Button.new(); shut.text = "Close"; shut.add_theme_font_size_override("font_size", 14); shut.pressed.connect(func(): device_closed.emit()); bar.add_child(shut)
 
 func toggle_device() -> bool:
 	device.visible = not device.visible
@@ -322,8 +346,8 @@ var tracks_box: RichTextLabel
 func render_tracks() -> void:
 	var tr = state.get("tracks")
 	if tr == null or tr.read_log.is_empty():
-		tracks_box.text = "[color=#a9b2aa]No tracks read yet.\n\nDeer, elk and bear leave prints wherever they walk. Look for them in meadows, along timber edges and near water. When the prompt appears, press E to read a print: you will see its size, gait, age and direction, and the trail ahead is highlighted in orange so you can follow it. Fresh prints keep lighting up as that deer moves on.[/color]"
-		return
+		tracks_box.text = "[color=#a9b2aa]No tracks read yet.\n\nDeer, elk and bear leave prints wherever they walk. Look for them in meadows, along timber edges and near water. When the prompt appears, press {interact} to read a print: you will see its size, gait, age and direction, and the trail ahead is highlighted in orange so you can follow it. Fresh prints keep lighting up as that deer moves on.[/color]"
+		tracks_box.text = Controls.t(tracks_box.text); return
 	var t := "[b]Tracks you have read[/b] (newest first)\n\n"
 	for i in range(tr.read_log.size() - 1, maxi(-1, tr.read_log.size() - 31), -1): t += tr.read_log[i].line + "\n"
 	tracks_box.text = t
@@ -339,13 +363,16 @@ func render_log() -> void:
 	log_box.text = t + "[/table]"
 
 func _controls_text() -> String:
-	var rows := [["W A S D", "Move"], ["Shift", "Run / hold breath while aiming"], ["C", "Crouch"], ["Z", "Prone"], ["Mouse", "Look"],
-		["Right mouse", "Aim scope / sights / binoculars · draw the bow"], ["Left mouse", "Fire · release arrow · blow call · use item"], ["Mouse wheel", "Scope and binocular zoom"], ["R", "Reload"],
-		["X", "Shotgun: switch buckshot / slugs"], ["1 - 0", "Pick an item from the belt"], ["Scout device", "L-click page · R-click raise · wheel zoom"],
-		["E", "Harvest · read tracks and blood · enter lodge or camp · climb tower"], ["B", "Set up or pack up your ground blind or tree stand"], ["F", "Flashlight"], ["M or Tab", "Handheld map"], ["F11", "Full screen"], ["Esc", "Pause"]]
-	var t := "[table=2]"
-	for r in rows: t += "[cell][color=#e8a33d]%s[/color]     [/cell][cell]%s[/cell]" % r
-	return t + "[/table]\n\n[color=#a9b2aa]Watch the wind arrow — it points where your scent drifts. Deer catch movement far more easily than a still hunter. Aim just behind the front leg, a third of the way up the body, for heart and lungs.[/color]"
+	var ps: String = Controls.bind_set()
+	var t := "[table=3][cell][/cell][cell][color=#a9b2aa]Keys and mouse[/color]      [/cell][cell][color=#a9b2aa]Controller[/color][/cell]"
+	var row := func(what: String, key: String, pad: String): return "[cell]%s      [/cell][cell][color=#e8a33d]%s[/color]      [/cell][cell][color=#e8a33d]%s[/color][/cell]" % [what, key, pad]
+	t += row.call("Walk", "W A S D", "Left stick" if ps == "pad" else "The stick: up, down")
+	t += row.call("Look around", "Mouse, arrow keys", "Right stick" if ps == "pad" else "The stick: sideways")
+	for a in Controls.ACTIONS:
+		if a.id.begins_with("move_") or a.id.begins_with("look_") or a.id.begins_with("slot_") or (a.has("one_hand") and ps == "pad"): continue
+		t += row.call(a.name, "Mouse wheel" if a.id in ["next_item", "prev_item"] else Controls.names(a.id, "key"), Controls.names(a.id, ps))
+	t += row.call("Belt item 1 to 10", "1 - 0", "-") + row.call("Full screen", "F11", "-")
+	return t + "[/table]\n\n[color=#a9b2aa]All of this can be changed under Controls on the main menu, with settings for playing with one hand. Watch the wind arrow: it points where your scent drifts. Deer catch movement far more easily than a still hunter. Aim just behind the front leg, a third of the way up the body, for heart and lungs.[/color]"
 
 # ------------------------------------------------------------------ harvest screen
 func _build_harvest() -> void:
@@ -380,7 +407,7 @@ func _build_viewer() -> void:
 	root.add_child.call_deferred(viewer)
 
 func view_photo(tex: Texture2D, caption: String) -> void:
-	viewer_pic.texture = tex; viewer_cap.text = caption + "      (click to close)"; viewer.visible = true; viewer.move_to_front()
+	viewer_pic.texture = tex; viewer_cap.text = caption + "      (%s to close)" % ("click" if not Controls.by_pad else Controls.code_name("b:1")); viewer.visible = true; viewer.move_to_front()
 
 ## The photo is ready (null: it couldn't be taken).
 func set_photo(tex) -> void:
@@ -436,7 +463,8 @@ func _build_menu() -> void:
 	start_btn = Button.new(); start_btn.text = "Start Hunt"
 	var pri := StyleBoxFlat.new(); pri.bg_color = ACCENT; pri.set_content_margin_all(12)
 	start_btn.add_theme_stylebox_override("normal", pri); start_btn.add_theme_stylebox_override("hover", pri); start_btn.add_theme_color_override("font_color", Color(0.08, 0.08, 0.08))
-	start_btn.add_theme_color_override("font_hover_color", Color.BLACK)
+	for st in ["font_hover_color", "font_focus_color", "font_pressed_color", "font_hover_pressed_color"]: start_btn.add_theme_color_override(st, Color.BLACK)
+	var pf := StyleBoxFlat.new(); pf.draw_center = false; pf.border_color = Color.WHITE; pf.set_border_width_all(3); pf.set_expand_margin_all(2); start_btn.add_theme_stylebox_override("focus", pf)
 	var cards := HBoxContainer.new(); cards.add_theme_constant_override("separation", 8); menu_main.add_child(cards)
 	for rid in Reserve.ORDER:
 		var d: Dictionary = Reserve.DEFS[rid]
@@ -449,19 +477,32 @@ func _build_menu() -> void:
 		cb.pressed.connect(func(): picked_reserve = rid; _refresh_reserves())
 	menu_main.add_child(start_btn)
 	start_btn.pressed.connect(func():
+		if not _running or Game.peaceful and not _walking_now: walk_pressed.emit(false)
 		if picked_reserve != Reserve.id or not _running: travel.emit(picked_reserve)
 		else: start_pressed.emit())
-	var obtn := Button.new(); obtn.text = "Outfitter & Lodge"; menu_main.add_child(obtn)
+	leave_btn = Button.new(); leave_btn.text = "Leave the lesson"; leave_btn.visible = false; menu_main.add_child(leave_btn)
+	leave_btn.pressed.connect(func(): lesson_left.emit())
+	var rows := []                                                   # side by side, so the menu fits a 720p window
+	for i in 4:
+		var hb := HBoxContainer.new(); hb.add_theme_constant_override("separation", 10); menu_main.add_child(hb); rows.append(hb)
+	menu_rows = rows
+	var mk := func(i: int, text: String) -> Button:
+		var b := Button.new(); b.text = text; b.size_flags_horizontal = Control.SIZE_EXPAND_FILL; rows[i].add_child(b); return b
+	walk_btn = mk.call(0, "Walk and watch (no gun)")
+	walk_btn.pressed.connect(func():
+		walk_pressed.emit(not Game.peaceful or not _running)
+		if picked_reserve != Reserve.id or not _running: travel.emit(picked_reserve)
+		else: start_pressed.emit())
+	var lbtn: Button = mk.call(0, "Safety lessons")
+	lbtn.pressed.connect(func(): _render_lessons(); open_page(menu_lessons))
+	var obtn: Button = mk.call(1, "Outfitter & Lodge")
 	obtn.pressed.connect(func(): open_lodge(false, "Outfitter", []))
-	var mp := Button.new(); mp.text = "Multiplayer"; menu_main.add_child(mp)
-	var pairs := [HBoxContainer.new(), HBoxContainer.new()]          # two to a row, so the menu fits a 720p window
-	for h in pairs: h.add_theme_constant_override("separation", 10); menu_main.add_child(h)
-	var sbtn := Button.new(); sbtn.text = "Settings"; pairs[0].add_child(sbtn)
-	var rbtn := Button.new(); rbtn.text = "Reset game"; pairs[0].add_child(rbtn)
-	var cbtn := Button.new(); cbtn.text = "Credits"; pairs[1].add_child(cbtn)
-	rbtn.pressed.connect(func(): menu_main.visible = false; menu_reset.visible = true; _reset_ask.call())
-	var qbtn := Button.new(); qbtn.text = "Quit"; pairs[1].add_child(qbtn)
-	for b in [sbtn, rbtn, cbtn, qbtn]: b.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	var mp: Button = mk.call(1, "Multiplayer")
+	var kbtn: Button = mk.call(2, "Controls")
+	kbtn.pressed.connect(func(): open_page(menu_controls))
+	var sbtn: Button = mk.call(2, "Settings"); var rbtn: Button = mk.call(2, "Reset game")
+	var cbtn: Button = mk.call(3, "Credits"); var qbtn: Button = mk.call(3, "Quit")
+	rbtn.pressed.connect(func(): open_page(menu_reset); _reset_ask.call())
 	qbtn.pressed.connect(func(): get_tree().root.propagate_notification(NOTIFICATION_WM_CLOSE_REQUEST); get_tree().quit())
 	loading = _label("", 18, ACCENT); loading.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER; v.add_child(loading)
 	bank_lbl = _label("", 15, Color(0.5, 0.85, 0.42)); bank_lbl.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER; v.add_child(bank_lbl)
@@ -516,7 +557,7 @@ func _build_menu() -> void:
 	un.selected = 0 if Game.yards() else 1
 	un.item_selected.connect(func(i): Game.settings.yards = i == 0; Game.save_settings(); settings_changed.emit())
 	opts.add_child(_row("Distances (rangefinder, sight pins, scope marks)", un))
-	opts.add_child(_row("Mouse sensitivity", _slider(0.2, 3.0, Game.settings.sensitivity, func(x): Game.settings.sensitivity = x; Game.save_settings())))
+	opts.add_child(_row("Mouse sensitivity (more under Controls)", _slider(0.2, 3.0, Game.settings.sensitivity, func(x): Game.settings.sensitivity = x; Game.save_settings())))
 	opts.add_child(_row("Volume", _slider(0.0, 1.0, Game.settings.volume, func(x): Game.settings.volume = x; Game.save_settings())))
 	opts.add_child(_row("Field of view", _slider(55.0, 90.0, Game.settings.fov, func(x): Game.settings.fov = x; Game.save_settings(); settings_changed.emit())))
 	var dl := OptionButton.new()
@@ -545,15 +586,276 @@ func _build_menu() -> void:
 	opts.add_child(_row("Head tracking: reverse direction", hh))
 	ht_status = _label("", 13, MUTED); opts.add_child(ht_status)
 	var back := Button.new(); back.text = "Back"; menu_settings.add_child(back)
-	sbtn.pressed.connect(func(): menu_main.visible = false; menu_settings.visible = true)
-	back.pressed.connect(func(): menu_settings.visible = false; menu_main.visible = true)
+	sbtn.pressed.connect(func(): open_page(menu_settings))
+	back.pressed.connect(func(): open_page(menu_main))
 	_build_reset_menu(v)
 	_build_mp_menu(v)
-	mp.pressed.connect(func(): menu_main.visible = false; menu_mp.visible = true; _refresh_mp())
+	_build_lessons_menu(v)
+	_build_controls_menu(v)
+	mp.pressed.connect(func(): open_page(menu_mp); _refresh_mp())
 	var credits := RichTextLabel.new(); credits.visible = false; credits.custom_minimum_size = Vector2(460, 320); credits.bbcode_enabled = true
 	credits.text = FileAccess.get_file_as_string("res://CREDITS.md").replace("# ", "").replace("## ", "")
 	v.add_child(credits)
 	cbtn.pressed.connect(func(): credits.visible = not credits.visible)
+	menu_credits = credits
+
+## Shows one page of the menu and hides the others.
+func open_page(p: Control) -> void:
+	for q in [menu_main, menu_settings, menu_reset, menu_mp, menu_lessons, menu_controls]: q.visible = q == p
+	menu_credits.visible = false; Controls.capture = Callable(); bank_lbl.visible = p == menu_main; sub_lbl.visible = p == menu_main
+
+## The controller's back button in the menu. False on the front page.
+func menu_back() -> bool:
+	if quiz.visible: quiz.close(); return true
+	if menu_credits.visible: menu_credits.visible = false; return true
+	if menu_main.visible: return false
+	open_page(menu_main); return true
+
+# ------------------------------------------------------------------ safety lessons
+func _build_lessons_menu(v: VBoxContainer) -> void:
+	menu_lessons = VBoxContainer.new(); menu_lessons.visible = false; menu_lessons.add_theme_constant_override("separation", 10); v.add_child(menu_lessons)
+
+func _render_lessons() -> void:
+	for c in menu_lessons.get_children(): menu_lessons.remove_child(c); c.queue_free()
+	menu_lessons.add_child(_label("Hunter safety lessons", 24, ACCENT))
+	var say := _label("For new hunters, and for anybody who hasn't been out since last season. Every answer is explained, and in the field you see where your shot went.", 14, MUTED)
+	say.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART; say.custom_minimum_size = Vector2(640, 0); menu_lessons.add_child(say)
+	for l in LessonBook.LIST:
+		var best: Dictionary = Game.profile.get("lessons", {}).get(l.id, {})
+		var b := Button.new(); b.alignment = HORIZONTAL_ALIGNMENT_LEFT; b.text = "%s   ·   %s%s" % [l.name, l.what, "   ·   best %d of %d" % [int(best.right), int(best.of)] if not best.is_empty() else ""]
+		if not best.is_empty() and int(best.right) == int(best.of): b.add_theme_color_override("font_color", Color(0.6, 0.88, 0.5))
+		menu_lessons.add_child(b); b.pressed.connect(func(): lesson_pressed.emit(l.id))
+	var note := _label(LessonBook.NOT_A_COURSE + " Season dates, tags and distances are up to your state.", 14, MUTED)
+	note.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART; note.custom_minimum_size = Vector2(640, 0); menu_lessons.add_child(note)
+	var back := Button.new(); back.text = "Back"; menu_lessons.add_child(back); back.pressed.connect(func(): open_page(menu_main))
+
+func ask_questions(id: String) -> void:
+	menu_lessons.visible = false; quiz.start(id); quiz.move_to_front(); pad_tip.move_to_front()
+	if not quiz.closed.is_connected(_after_quiz): quiz.closed.connect(_after_quiz)
+func _after_quiz() -> void: _render_lessons(); open_page(menu_lessons)
+
+# ------------------------------------------------------------------ controls page
+func _build_controls_menu(v: VBoxContainer) -> void:
+	menu_controls = VBoxContainer.new(); menu_controls.visible = false; menu_controls.add_theme_constant_override("separation", 10); v.add_child(menu_controls)
+	var sc := ScrollContainer.new(); sc.horizontal_scroll_mode = ScrollContainer.SCROLL_MODE_DISABLED; sc.follow_focus = true; menu_controls.add_child(sc)
+	var pad := MarginContainer.new(); pad.size_flags_horizontal = Control.SIZE_EXPAND_FILL; pad.add_theme_constant_override("margin_right", 14); sc.add_child(pad)
+	var o := VBoxContainer.new(); o.add_theme_constant_override("separation", 10); pad.add_child(o)
+	var fit := func():
+		var others := v.get_combined_minimum_size().y - sc.custom_minimum_size.y
+		sc.custom_minimum_size.y = clampf(root.size.y - others - 50.0, 160.0, pad.get_combined_minimum_size().y)
+	menu_controls.visibility_changed.connect(fit, CONNECT_DEFERRED); root.resized.connect(fit, CONNECT_DEFERRED); updater.changed.connect(fit, CONNECT_DEFERRED)
+	var pick := func(label: String, key: String, choices: Array) -> OptionButton:
+		var b := OptionButton.new()
+		for c in choices: b.add_item(c[1])
+		b.selected = maxi(0, choices.map(func(c): return c[0]).find(Controls.opt(key)))
+		b.item_selected.connect(func(i): Controls.set_option(key, choices[i][0]))
+		o.add_child(_row(label, b)); return b
+	var tick := func(label: String, key: String) -> void:
+		var b := CheckBox.new(); b.button_pressed = bool(Controls.opt(key)); b.toggled.connect(func(on): Controls.set_option(key, on)); o.add_child(_row(label, b))
+	o.add_child(_label("How you play", 20, ACCENT))
+	pick.call("Hands", "one_hand", Controls.ONE_HAND)
+	hands_lbl = _label("", 14, MUTED); hands_lbl.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART; hands_lbl.custom_minimum_size = Vector2(620, 0); o.add_child(hands_lbl)
+	var hold := [["hold", "Hold the button"], ["toggle", "Press once"]]
+	pick.call("Aiming", "aim_mode", hold)
+	pick.call("Running", "run_mode", hold)
+	pick.call("Holding your breath", "breath_mode", hold + [["auto", "By itself while you aim"]])
+	pick.call("How steady your hands are", "steady", [["normal", "Normal"], ["steady", "Steadier"], ["rock", "Rock steady"]])
+	tick.call("Reload by itself when the gun is empty", "auto_reload")
+	o.add_child(_label("Game controller", 20, ACCENT))
+	pad_pick = OptionButton.new(); o.add_child(_row("Controller", pad_pick))
+	pad_pick.item_selected.connect(func(i): Controls.set_option("pad_pick", pad_pick.get_item_metadata(i)))
+	_list_pads(); Controls.pads_changed.connect(_list_pads)
+	o.add_child(_row("Turning speed", _slider(0.3, 2.5, float(Controls.opt("pad_sens")), func(x): Controls.set_option("pad_sens", x))))
+	tick.call("Aiming help: turn slower on an animal", "aim_help")
+	tick.call("Look up and down reversed", "invert_y")
+	tick.call("Swap sticks: walk with the right, look with the left", "swap_sticks")
+	tick.call("Vibration", "vibrate")
+	o.add_child(_label("Buttons", 20, ACCENT))
+	bind_box = GridContainer.new(); bind_box.columns = 3; bind_box.add_theme_constant_override("h_separation", 10); bind_box.add_theme_constant_override("v_separation", 6); o.add_child(bind_box)
+	var again := Button.new(); again.text = "Put all the buttons back the way they were"; o.add_child(again); again.pressed.connect(func(): Controls.reset_binds())
+	var back := Button.new(); back.text = "Back"; menu_controls.add_child(back); back.pressed.connect(func(): open_page(menu_main))
+	_render_binds()
+
+func _list_pads() -> void:
+	pad_pick.clear()
+	var rows := [["auto", "Automatic" + (": " + Input.get_joy_name(Controls.pad) if Controls.pad >= 0 else ": none found")], ["none", "Off"]]
+	for d in Controls.pads(): rows.append([Input.get_joy_name(d), Input.get_joy_name(d)])
+	for r in rows: pad_pick.add_item(r[1]); pad_pick.set_item_metadata(pad_pick.item_count - 1, r[0])
+	pad_pick.selected = maxi(0, rows.map(func(r): return r[0]).find(Controls.opt("pad_pick")))
+
+const HANDS := {
+	"off": "Keys and mouse, or a game controller held in both hands. Switch between them whenever you like.",
+	"mouse": "Everything with the mouse. {aim} raises and lowers the gun, and click then fires. With the gun down, click does what the screen offers, or starts and stops walking; hold it down to walk. The wheel changes what you hold, or zooms while you aim. {quick} opens a ring with everything else, the menu included.",
+	"pad_left": "Left half of a controller. The stick walks and turns, and aims when the gun is up. {aim} raises and lowers the gun. {do} fires, or does what the screen offers. {quick} opens a ring with everything else.",
+	"pad_right": "Right half of a controller. The stick walks and turns, and aims when the gun is up. {aim} raises and lowers the gun. {do} fires, or does what the screen offers. {quick} opens a ring with everything else."}
+var _asking := ""
+func _render_binds() -> void:
+	var ps: String = Controls.bind_set(); var was := get_viewport().gui_get_focus_owner(); var keep: String = was.get_meta("bind", "") if was != null else ""
+	for c in bind_box.get_children(): bind_box.remove_child(c); c.queue_free()
+	for t in ["", "Key or mouse", "Controller"]: bind_box.add_child(_label(t, 13, MUTED))
+	for a in Controls.ACTIONS:
+		if a.has("one_hand") and ps == "pad": continue
+		var l := _label(a.name, 14); l.size_flags_horizontal = Control.SIZE_EXPAND_FILL; l.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART; bind_box.add_child(l)
+		for set_name in ["key", ps]:
+			var tag: String = "%s/%s" % [set_name, a.id]
+			var b := Button.new(); b.custom_minimum_size.x = 150; b.add_theme_font_size_override("font_size", 14); b.set_meta("bind", tag)
+			b.text = "Press a button…" if _asking == tag else Controls.names(a.id, set_name)
+			var fixed: bool = set_name != "key" and (a.id.begins_with("move_") or a.id.begins_with("look_"))
+			if fixed: b.text = "Stick"; b.disabled = true
+			elif set_name != "key" and Controls.pad < 0: b.disabled = true
+			if b.disabled: b.focus_mode = Control.FOCUS_NONE
+			bind_box.add_child(b)
+			if tag == keep: b.grab_focus.call_deferred()
+			b.pressed.connect(func(): _asking = tag; b.text = "Press a button…"; _listen(a.id, set_name))
+
+func _listen(id: String, set_name: String) -> void:
+	Controls.capture = func(code: String, from_pad: bool):
+		if from_pad != (set_name != "key"):
+			if code == "k:%d" % KEY_ESCAPE: _asking = ""; _render_binds()
+			else: _listen.call_deferred(id, set_name)                  # the wrong device: keep waiting
+			return
+		_asking = ""
+		if code == "k:%d" % KEY_ESCAPE and id != "pause": _render_binds()
+		else: Controls.rebind(id, set_name, code)
+
+# ------------------------------------------------------------------ working the screens without a mouse
+var quiz: Lessons.Quiz
+var quick: QuickMenu
+var pad_tip: Label
+var finder: Viewfinder
+var flash: ColorRect
+var flash_t := 0.0
+var device_tabs: TabContainer
+var help_box: RichTextLabel
+var map_foot: Label
+var menu_lessons: VBoxContainer
+var menu_controls: VBoxContainer
+var menu_credits: RichTextLabel
+var menu_rows := []
+var hands_lbl: Label
+var pad_pick: OptionButton
+var bind_box: GridContainer
+var walk_btn: Button
+var leave_btn: Button
+var _walking_now := false
+var _focus_at := Vector2.ZERO
+signal lesson_left
+
+func blink() -> void: flash_t = 0.16
+
+## The names of the buttons changed: say everything again.
+func _hints() -> void:
+	if map_foot == null: return
+	var stick := "Stick" if Controls.one_stick() else "Left stick"
+	map_foot.text = ("%s: move the map  ·  %s: waypoint in the middle, again to clear it" % [stick, Controls.code_name("b:9" if Controls.bind_set() == "pad_left" else "b:0")]) if Controls.by_pad else Controls.t("Click the map to set a waypoint  ·  right-click to clear  ·  {interact} on hoof prints reads them  ·  {device} closes")
+	help_box.text = _controls_text(); hands_lbl.text = Controls.t(HANDS[Controls.mode()])
+	lodge_tabs.get_tab_bar().focus_mode = Control.FOCUS_ALL if Controls.one_stick() else Control.FOCUS_NONE
+	_render_binds()
+	if lodge.visible: _render_shop()
+
+## The screen on top that wants buttons pressed, or null while hunting.
+func _top_panel() -> Control:
+	if viewer.visible or quick.visible: return null
+	for p in [harvest_panel, device, lodge, quiz, menu]: if p.visible: return p
+	return null
+
+func _can_focus(c: Control) -> bool:
+	return c.focus_mode == Control.FOCUS_ALL and c.is_visible_in_tree() and not (c is BaseButton and c.disabled)
+
+func _focusables(n: Node, out: Array) -> Array:
+	for c in n.get_children():
+		if c is Control:
+			if not c.visible: continue
+			if _can_focus(c): out.append(c)
+		_focusables(c, out)
+	return out
+
+## Moving from button to button is done here, not by the engine: its own choice jumps past whole columns.
+const WAYS := {"ui_left": Vector2.LEFT, "ui_right": Vector2.RIGHT, "ui_up": Vector2.UP, "ui_down": Vector2.DOWN}
+var _way := ""
+var _way_t := 0.0
+func _own_keys(c: Control, act: String) -> bool:           # what uses left and right (or all four) itself
+	return c is LineEdit or ((c is Slider or c is TabBar) and act in ["ui_left", "ui_right"])
+
+func _input(e: InputEvent) -> void:
+	if not (e is InputEventKey or e is InputEventJoypadButton or e is InputEventJoypadMotion): return
+	var own := get_viewport().gui_get_focus_owner()
+	if own == null or _top_panel() == null: return
+	for act in WAYS: if e.is_action_pressed(act, true) and not _own_keys(own, act): get_viewport().set_input_as_handled(); return
+
+## The next button in that direction: near, and as little as possible to the side.
+func _step(top: Control, own: Control, act: String) -> void:
+	if _own_keys(own, act): return
+	var d: Vector2 = WAYS[act]; var side := Vector2(absf(d.y), absf(d.x)); var a := own.get_global_rect(); var best: Control = null; var bs := INF
+	for c in _focusables(top, []):
+		if c == own: continue
+		var b: Rect2 = c.get_global_rect(); var ahead := (b.get_center() - a.get_center()).dot(d)
+		var gap := maxf(0.0, (b.position - a.end).dot(d) if d.x + d.y > 0.0 else (b.end - a.position).dot(d))
+		if ahead < 6.0 or (b.get_center() - a.get_center()).abs().dot(d.abs()) < (a.size.dot(d.abs()) + b.size.dot(d.abs())) * 0.3: continue
+		var off := maxf(0.0, maxf(b.position.dot(side) - a.end.dot(side), a.position.dot(side) - b.end.dot(side)))
+		var s := gap + off * 3.0 + absf((b.get_center() - a.get_center()).dot(side)) * 0.05
+		if d.x != 0.0 and off > 120.0: continue                   # sideways stays in the row
+		if s < bs: bs = s; best = c
+	if best == null and d.x != 0.0:                                 # nothing in the row: the nearest on that side, a little up or down
+		for c in _focusables(top, []):
+			var b: Rect2 = c.get_global_rect(); var gap: float = (b.position.x - a.end.x) * d.x if d.x > 0.0 else a.position.x - b.end.x
+			if c != own and gap > -2.0 and absf(b.get_center().y - a.get_center().y) + gap < bs: bs = absf(b.get_center().y - a.get_center().y) + gap; best = c
+	if best != null: best.grab_focus()
+
+## With a controller or the arrow keys something is always picked: the first button of a screen that opens, or the one
+## nearest to where the last one was if that is gone (a shop item just bought). The right stick scrolls.
+func _nav(dt: float) -> void:
+	var top := _top_panel(); var own := get_viewport().gui_get_focus_owner()
+	var map_up: bool = device.visible and device_tabs.current_tab == 0
+	if pad_tip.visible != (Controls.by_pad and top != null): pad_tip.visible = Controls.by_pad and top != null
+	if pad_tip.visible:
+		var tabs := "" if not (device.visible or lodge.visible) else "        %s / %s  other pages" % [Controls.names("prev_item", Controls.bind_set()), Controls.names("next_item", Controls.bind_set())]
+		if Controls.bind_set() == "pad_right" and tabs != "": tabs = "        %s  other pages" % Controls.names("next_item", "pad_right")
+		pad_tip.text = "%s  choose        %s  back%s" % [Controls.code_name("b:9" if Controls.bind_set() == "pad_left" else "b:0"), Controls.code_name("a:4+" if Controls.bind_set() == "pad_left" else "b:1"), tabs]
+	if top == null or not Controls.nav: return
+	if Controls.by_pad and map_up:
+		if own != null: own.release_focus()
+		return
+	if own != null and top.is_ancestor_of(own) and _can_focus(own):
+		_focus_at = own.get_global_rect().get_center()
+		var now := ""
+		for act in WAYS: if Input.is_action_pressed(act): now = act
+		if now != _way: _way = now; _way_t = 0.42; if now != "": _step(top, own, now)
+		elif now != "":                                               # held down: keeps going
+			_way_t -= dt
+			if _way_t <= 0.0: _way_t = 0.11; _step(top, own, now)
+	elif own == null or not own is LineEdit:
+		var all := _focusables(top, [])
+		if all.is_empty(): return
+		var best: Control = all[0]
+		if own != null or _focus_at != Vector2.ZERO:
+			var bd := INF
+			for c in all:
+				var d: float = c.get_global_rect().get_center().distance_to(_focus_at)
+				if d < bd and d < 160.0: bd = d; best = c
+		if start_btn.is_visible_in_tree() and _focus_at == Vector2.ZERO: best = start_btn
+		_focus_at = Vector2.ZERO
+		best.grab_focus()
+	if Controls.by_pad and not Controls.one_stick():
+		var y := Input.get_joy_axis(Controls.pad, JOY_AXIS_RIGHT_Y)
+		if absf(y) > 0.2: _scroll(top, y * absf(y) * dt * 1500.0)
+
+func _scroll(n: Node, by: float) -> bool:
+	for c in n.get_children():
+		if c is Control and not c.visible: continue
+		if c is ScrollContainer and c.get_v_scroll_bar().max_value > c.size.y + 1.0: c.scroll_vertical += int(by); return true
+		if c is RichTextLabel and c.get_v_scroll_bar().max_value > c.size.y + 1.0: c.get_v_scroll_bar().value += by; return true
+		if _scroll(c, by): return true
+	return false
+
+## Turns the page of the map or the lodge, and marks the map. True if the button did something.
+func pad_tab(e: InputEvent) -> bool:
+	var tabs: TabContainer = device_tabs if device.visible else (lodge_tabs if lodge.visible else null)
+	if tabs == null or viewer.visible: return false
+	var by := int(e.is_action_pressed("next_item")) - int(e.is_action_pressed("prev_item"))
+	if by != 0: tabs.current_tab = posmod(tabs.current_tab + by, tabs.get_tab_count()); return true
+	if device.visible and tabs.current_tab == 0 and e.is_action_pressed("ui_accept"): map_view.mark_middle(); return true
+	return false
 
 # ------------------------------------------------------------------ reset game
 var menu_reset: VBoxContainer
@@ -589,7 +891,7 @@ func _build_reset_menu(v: VBoxContainer) -> void:
 			if not p[0].get_meta("armed", false): _reset_ask.call(p[1]); return
 			Game.settings.wildlife = keys[wl.selected]; Game.save_settings(); reset_game.emit(p[1]); _reset_ask.call())
 	_reset_ask.call()
-	back.pressed.connect(func(): menu_reset.visible = false; menu_main.visible = true)
+	back.pressed.connect(func(): open_page(menu_main))
 
 # ------------------------------------------------------------------ multiplayer menu
 func _build_mp_menu(v: VBoxContainer) -> void:
@@ -632,7 +934,7 @@ func _build_mp_menu(v: VBoxContainer) -> void:
 	var help := _label("Same house: join with the host's 192.168… address. Different houses: the game asks the host's router to open UDP port 24565 and shows the address to send. If the router can't (or the internet provider shares addresses), install Tailscale on both PCs - free, takes 5 minutes, steps in the README - and join with the host's 100.x address. Both players need the same game version (the game updates itself from the main menu).", 12, MUTED)
 	help.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART; help.custom_minimum_size = Vector2(640, 0); menu_mp.add_child(help)
 	var back := Button.new(); back.text = "Back"; menu_mp.add_child(back)
-	back.pressed.connect(func(): menu_mp.visible = false; menu_main.visible = true)
+	back.pressed.connect(func(): open_page(menu_main))
 
 func attach_net(n) -> void:
 	net = n
@@ -754,14 +1056,20 @@ func update_bank() -> void:
 
 var _running := false
 func show_menu(on: bool, resume := false) -> void:
-	menu.visible = on
+	menu.visible = on; toast.visible = not on
 	_running = resume
 	picked_reserve = Reserve.id
+	_walking_now = on and Game.peaceful
+	open_page(menu_main); _focus_at = Vector2.ZERO
+	var learning: bool = Game.lesson != ""
+	leave_btn.visible = learning
+	for i in 3: menu_rows[i].visible = not learning
 	_refresh_reserves()
 	update_bank()
 
 func _refresh_reserves() -> void:
 	for rid in reserve_cards:
+		reserve_cards[rid].get_parent().visible = Game.lesson == ""
 		var sb := StyleBoxFlat.new(); sb.bg_color = Color(1, 1, 1, 0.1 if rid == picked_reserve else 0.04)
 		sb.border_color = ACCENT if rid == picked_reserve else Color(1, 1, 1, 0.14); sb.set_border_width_all(2 if rid == picked_reserve else 1)
 		for st in ["normal", "hover", "pressed"]: reserve_cards[rid].add_theme_stylebox_override(st, sb)
@@ -770,7 +1078,8 @@ func _refresh_reserves() -> void:
 	var left: Array = Game.profile.get("left", {}).get(picked_reserve, [])
 	if left.size() == 2: sub_lbl.text += "  ·  %d of %d animals left" % [int(left[0]), int(left[1])]
 	if not _running: start_btn.text = "Start Hunt"
-	else: start_btn.text = "Resume Hunt" if picked_reserve == Reserve.id else "Travel to %s" % d.name
+	else: start_btn.text = ("Go on with the lesson" if Game.lesson != "" else ("Walk on" if Game.peaceful else "Resume Hunt")) if picked_reserve == Reserve.id else "Travel to %s" % d.name
+	walk_btn.text = "Walk and watch (no gun)" if not (_running and Game.peaceful) else "Pick up your gun and hunt"
 
 # ------------------------------------------------------------------ lodge: outfitter, loadout, trophies, rest & travel
 func _build_lodge() -> void:
@@ -783,14 +1092,17 @@ func _build_lodge() -> void:
 	var top := HBoxContainer.new(); v.add_child(top)
 	lodge_title = _label("Lodge", 26); lodge_title.size_flags_horizontal = Control.SIZE_EXPAND_FILL; top.add_child(lodge_title)
 	lodge_cash = _label("$0", 22, Color(0.5, 0.85, 0.42)); top.add_child(lodge_cash)
-	lodge_tabs = TabContainer.new(); lodge_tabs.custom_minimum_size = Vector2(980, 620); v.add_child(lodge_tabs)
+	lodge_tabs = TabContainer.new(); lodge_tabs.custom_minimum_size = Vector2(980, 600); v.add_child(lodge_tabs)
+	var fit := func():          # smaller in a small window, with room for the line of hints below it
+		lodge_tabs.custom_minimum_size.y = clampf(root.size.y - 235.0, 380.0, 600.0); lodge.reset_size(); lodge.position = ((root.size - lodge.size) / 2.0).max(Vector2.ZERO)
+	root.resized.connect(fit, CONNECT_DEFERRED); fit.call_deferred()
 	# outfitter
 	var shop := HBoxContainer.new(); shop.name = "Outfitter"; shop.add_theme_constant_override("separation", 14); lodge_tabs.add_child(shop)
 	var cats := VBoxContainer.new(); cats.custom_minimum_size = Vector2(210, 0); cats.add_theme_constant_override("separation", 6); shop.add_child(cats)
 	for i in Catalog.SHOP.size():
 		var b := Button.new(); b.text = Catalog.SHOP[i].cat; b.alignment = HORIZONTAL_ALIGNMENT_LEFT; cats.add_child(b)
 		b.pressed.connect(func(): shop_cat = i; _render_shop())
-	var sc := ScrollContainer.new(); sc.size_flags_horizontal = Control.SIZE_EXPAND_FILL; sc.horizontal_scroll_mode = ScrollContainer.SCROLL_MODE_DISABLED; shop.add_child(sc)
+	var sc := ScrollContainer.new(); sc.size_flags_horizontal = Control.SIZE_EXPAND_FILL; sc.horizontal_scroll_mode = ScrollContainer.SCROLL_MODE_DISABLED; sc.follow_focus = true; shop.add_child(sc)
 	shop_list = VBoxContainer.new(); shop_list.size_flags_horizontal = Control.SIZE_EXPAND_FILL; shop_list.add_theme_constant_override("separation", 8); sc.add_child(shop_list)
 	# loadout
 	var lsc := ScrollContainer.new(); lsc.name = "Loadout"; lodge_tabs.add_child(lsc)
@@ -801,7 +1113,10 @@ func _build_lodge() -> void:
 	var pf := Button.new(); pf.text = "Open the photo folder"; pf.add_theme_font_size_override("font_size", 13); pf.pressed.connect(func(): OS.shell_open(Game.photo_dir())); photo_head.add_child(pf); trv.add_child(photo_head)
 	photo_grid = HFlowContainer.new(); photo_grid.add_theme_constant_override("h_separation", 10); photo_grid.add_theme_constant_override("v_separation", 10); trv.add_child(photo_grid)
 	trophy_box = RichTextLabel.new(); trophy_box.bbcode_enabled = true; trophy_box.fit_content = true; trophy_box.size_flags_horizontal = Control.SIZE_EXPAND_FILL; trv.add_child(trophy_box)
-	var tsc := ScrollContainer.new(); tsc.name = "Rest & Travel"; lodge_tabs.add_child(tsc)
+	var jsc := ScrollContainer.new(); jsc.name = "Wildlife Journal"; jsc.horizontal_scroll_mode = ScrollContainer.SCROLL_MODE_DISABLED; jsc.follow_focus = true; lodge_tabs.add_child(jsc)
+	journal_box = VBoxContainer.new(); journal_box.size_flags_horizontal = Control.SIZE_EXPAND_FILL; journal_box.add_theme_constant_override("separation", 12); jsc.add_child(journal_box)
+	trs.follow_focus = true
+	var tsc := ScrollContainer.new(); tsc.follow_focus = true; tsc.name = "Rest & Travel"; lodge_tabs.add_child(tsc)
 	travel_box = VBoxContainer.new(); travel_box.size_flags_horizontal = Control.SIZE_EXPAND_FILL; travel_box.add_theme_constant_override("separation", 8); tsc.add_child(travel_box)
 	lodge_tabs.tab_changed.connect(func(_i): _render_lodge())
 	var close := Button.new(); close.text = "Leave"; v.add_child(close)
@@ -823,6 +1138,7 @@ func close_lodge() -> void:
 func _render_lodge() -> void:
 	lodge_cash.text = "$%s" % _money(Game.profile.cash)
 	_render_shop(); _render_loadout(); _render_trophies(); _render_travel()
+	if lodge_tabs.current_tab == 3: _render_journal()
 	update_bank()
 
 func _stat_bar(name: String, v: float) -> Control:
@@ -841,7 +1157,7 @@ func _render_shop() -> void:
 		var h := HBoxContainer.new(); h.add_theme_constant_override("separation", 16); card.add_child(h)
 		var info := VBoxContainer.new(); info.size_flags_horizontal = Control.SIZE_EXPAND_FILL; h.add_child(info)
 		info.add_child(_label(it.name, 18))
-		var d := _label(Game.text(it.desc), 13, MUTED); d.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART; d.custom_minimum_size = Vector2(380, 0); info.add_child(d)
+		var d := _label(Controls.t(Game.text(it.desc)), 13, MUTED); d.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART; d.custom_minimum_size = Vector2(380, 0); info.add_child(d)
 		if kind == "ammo": info.add_child(_label("Box of %d  ·  you have %d" % [it.box, Game.ammo(id)], 13, Color(0.75, 0.85, 1.0)))
 		elif kind == "uses": info.add_child(_label("You have %d uses" % Game.uses(id), 13, Color(0.75, 0.85, 1.0)))
 		elif kind == "weapon":
@@ -857,7 +1173,7 @@ func _render_shop() -> void:
 			var b := Button.new(); b.text = "Buy"; b.disabled = int(Game.profile.cash) < int(it.price); buy.add_child(b)
 			b.pressed.connect(func():
 				var err := Game.buy(id)
-				show_toast(("Bought: " + it.name + (". Press B in the field to set it up." if id in ["blind", "treestand"] else "")) if err == "" else err, 3.0)
+				show_toast(("Bought: " + it.name + (". Press {set_up} in the field to set it up." if id in ["blind", "treestand"] else "")) if err == "" else err, 3.0)
 				lodge_changed.emit(); _render_lodge())
 
 func _render_loadout() -> void:
@@ -878,7 +1194,7 @@ func _render_loadout() -> void:
 			Game.profile.loadout[slot] = ids[i]
 			if str(Game.profile.loadout[0]) == "": Game.profile.loadout[0] = "rifle243"
 			Game.save_profile(); lodge_changed.emit(); _render_loadout())
-		loadout_box.add_child(_row("Primary (key 1)" if slot == 0 else "Secondary (key 2)", ob))
+		loadout_box.add_child(_row("Primary (first on the belt)" if slot == 0 else "Secondary (second on the belt)", ob))
 	loadout_box.add_child(_label("Ammunition", 20, ACCENT))
 	var at := ""
 	for id in Catalog.AMMO: at += "%s:  %d      " % [Catalog.AMMO[id].short, Game.ammo(id)]
@@ -898,21 +1214,49 @@ func _render_photos() -> void:
 	var hs: Array = Game.profile.harvests
 	for i in range(hs.size() - 1, -1, -1):
 		if photo_grid.get_child_count() >= PHOTOS_SHOWN: break
-		var h: Dictionary = hs[i]; var file := str(h.get("photo", ""))
-		if file == "": continue
-		if not _thumbs.has(file):
-			var img := Game.load_photo(file)
-			if img != null: img.resize(304, 190, Image.INTERPOLATE_LANCZOS)
-			_thumbs[file] = ImageTexture.create_from_image(img) if img != null else null
-		if _thumbs[file] == null: continue            # deleted by hand
-		var b := TextureButton.new(); b.texture_normal = _thumbs[file]; b.ignore_texture_size = true; b.stretch_mode = TextureButton.STRETCH_SCALE; b.custom_minimum_size = Vector2(228, 142)
-		var cap := "%s, %s  ·  %s  ·  score %s  ·  %s" % [h.species, h.sex, Game.weight(h.weight), str(h.score), Game.dist(h.distance)]
-		b.tooltip_text = cap
-		b.pressed.connect(func():
-			var full := Game.load_photo(file)
-			if full != null: view_photo(ImageTexture.create_from_image(full), cap))
-		var v := VBoxContainer.new(); v.add_theme_constant_override("separation", 2); v.add_child(b); v.add_child(_label("%s  ·  %s" % [h.species, str(h.score)], 12, MUTED)); photo_grid.add_child(v)
+		var h: Dictionary = hs[i]
+		_thumb(photo_grid, str(h.get("photo", "")), "%s, %s  ·  %s  ·  score %s  ·  %s" % [h.species, h.sex, Game.weight(h.weight), str(h.score), Game.dist(h.distance)], "%s  ·  %s" % [h.species, str(h.score)])
 	photo_head.visible = photo_grid.get_child_count() > 0; photo_grid.visible = photo_head.visible
+
+## A small picture that opens full size. Nothing if the file is gone.
+func _thumb(grid: Control, file: String, cap: String, under: String) -> void:
+	if file == "": return
+	if not _thumbs.has(file):
+		var img := Game.load_photo(file)
+		if img != null: img.resize(int(190.0 * img.get_width() / img.get_height()), 190, Image.INTERPOLATE_LANCZOS)
+		_thumbs[file] = ImageTexture.create_from_image(img) if img != null else null
+	if _thumbs[file] == null: _thumbs.erase(file); return            # deleted by hand, or still being written
+	var b := TextureButton.new(); b.texture_normal = _thumbs[file]; b.ignore_texture_size = true; b.stretch_mode = TextureButton.STRETCH_KEEP_ASPECT_COVERED; b.custom_minimum_size = Vector2(228, 142)
+	b.tooltip_text = cap; b.focus_mode = Control.FOCUS_ALL
+	b.focus_entered.connect(func(): b.self_modulate = Color(1.35, 1.2, 0.95)); b.focus_exited.connect(func(): b.self_modulate = Color.WHITE)
+	b.pressed.connect(func():
+		var full := Game.load_photo(file)
+		if full != null: view_photo(ImageTexture.create_from_image(full), cap))
+	var v := VBoxContainer.new(); v.add_theme_constant_override("separation", 2); v.add_child(b); v.add_child(_label(under, 12, MUTED)); grid.add_child(v)
+
+# ------------------------------------------------------------------ wildlife journal
+var journal_box: VBoxContainer
+func _render_journal() -> void:
+	for c in journal_box.get_children(): journal_box.remove_child(c); c.queue_free()
+	var seen := {}; var ss := Game.sightings()
+	for s in ss: seen[s.species] = seen.get(s.species, 0) + 1
+	var kinds := 0; var lines := []
+	for rid in Reserve.ORDER:
+		var names := []
+		for k in Reserve.DEFS[rid].species:
+			var n: String = AnimalManager.SPECIES[k].name; kinds += 0 if n in lines else 1; lines.append(n)
+			names.append("[color=#8fd07a]%s (%d)[/color]" % [n, seen[n]] if seen.has(n) else "[color=#7d877f]%s[/color]" % n)
+		lines.append("%s"); names.push_front("[color=#e8a33d]%s:[/color]  " % Reserve.DEFS[rid].name)
+		var r := RichTextLabel.new(); r.bbcode_enabled = true; r.fit_content = true; r.text = names[0] + "   ·   ".join(names.slice(1)); r.focus_mode = Control.FOCUS_NONE; journal_box.add_child(r)
+	var all := {}
+	for rid in Reserve.ORDER: for k in Reserve.DEFS[rid].species: all[AnimalManager.SPECIES[k].name] = true
+	var head := _label("%d of %d kinds photographed" % [seen.size(), all.size()], 20, ACCENT); journal_box.add_child(head); journal_box.move_child(head, 0)
+	var say := _label("Choose \"Walk and watch\" on the main menu to go out with a camera instead of a gun. Every animal you photograph goes in here." if ss.is_empty() else "Newest first. The pictures are ordinary files in the photo folder.", 14, MUTED); journal_box.add_child(say)
+	var grid := HFlowContainer.new(); grid.add_theme_constant_override("h_separation", 10); grid.add_theme_constant_override("v_separation", 10); journal_box.add_child(grid)
+	for i in range(ss.size() - 1, -1, -1):
+		if grid.get_child_count() >= PHOTOS_SHOWN: break
+		var s: Dictionary = ss[i]
+		_thumb(grid, str(s.photo), "%s, %s  ·  %s  ·  %s  ·  %s" % [s.species, str(s.sex).to_lower(), str(s.doing).to_lower(), Game.dist(s.dist), Reserve.DEFS.get(s.reserve, {}).get("name", "")], "%s  ·  %s" % [s.species, str(s.doing).to_lower()])
 
 func _render_trophies() -> void:
 	if lodge_tabs.current_tab == 2: _render_photos()
@@ -1206,6 +1550,19 @@ class MapView extends Control:
 			if e.position.distance_to(_drag_from) > 4.0: _dragged = true
 			if _dragged:
 				center -= e.relative * _mpp(); _clamp_center(); queue_redraw()
+	## A stick moves the map under a cross in the middle, the triggers (or up and down on the D-pad) zoom.
+	func _process(dt: float) -> void:
+		if not Controls.by_pad or Controls.pad < 0 or not is_visible_in_tree(): return
+		var ax := 2 if Controls.mode() == "pad_right" else 0; var j: int = Controls.pad
+		var v := Vector2(Input.get_joy_axis(j, ax as JoyAxis), Input.get_joy_axis(j, (ax + 1) as JoyAxis))
+		if v.length() > 0.2: center += v * v.length() * dt * world_size / zoom * 0.7; _clamp_center()
+		var z := float(Input.is_joy_button_pressed(j, JOY_BUTTON_DPAD_UP)) - float(Input.is_joy_button_pressed(j, JOY_BUTTON_DPAD_DOWN)) + Controls.throttle()
+		if ax == 2: z += float(Input.is_joy_button_pressed(j, JOY_BUTTON_Y)) - float(Input.is_joy_button_pressed(j, JOY_BUTTON_X))
+		if absf(z) > 0.1: zoom = clampf(zoom * exp(z * dt * 1.4), 1.0, 8.0); _clamp_center()
+	## A waypoint under the cross, or none if it is already there.
+	func mark_middle() -> void:
+		var w = hud.state.get("waypoint")
+		hud.waypoint_set.emit(null if w != null and Vector2(w.x, w.z).distance_to(center) < 14.0 * _mpp() else Vector3(center.x, 0, center.y))
 	func centre_on(p: Vector3) -> void:
 		center = Vector2(p.x, p.z); _clamp_center()
 	func _draw() -> void:
@@ -1301,9 +1658,29 @@ class MapView extends Control:
 		var ly := side - 120.0
 		for item in [["You", Color.WHITE], ["Waypoint", ACCENT], ["Your harvests", Color(0.85, 0.33, 0.31)], ["Shot, not harvested", SHOT], ["Tracks read / trail", Color(1.0, 0.6, 0.15)], ["Water", Color(0.2, 0.36, 0.44)]]:
 			draw_circle(Vector2(side - 156, ly - 4), 5, item[1]); draw_string(font, Vector2(side - 144, ly), item[0], HORIZONTAL_ALIGNMENT_LEFT, -1, 12); ly += 20
-		draw_string(font, Vector2(14, 22), "Wheel: zoom %.1fx  ·  drag: pan  ·  dark green = timber, pale = meadow, brown = trails, ▲ camp, □ tower" % zoom, HORIZONTAL_ALIGNMENT_LEFT, -1, 12, Color(1, 1, 1, 0.85))
+		draw_string(font, Vector2(14, 22), ("Triggers" if Controls.by_pad else "Wheel") + ": zoom %.1fx  ·  dark green = timber, pale = meadow, brown = trails, ▲ camp, □ tower" % zoom, HORIZONTAL_ALIGNMENT_LEFT, -1, 12, Color(1, 1, 1, 0.85))
+		if Controls.by_pad:
+			var mid := Vector2.ONE * side * 0.5
+			for q in [Vector2(1, 0), Vector2(-1, 0), Vector2(0, 1), Vector2(0, -1)]: draw_line(mid + q * 5.0, mid + q * 16.0, Color.BLACK, 4.0); draw_line(mid + q * 5.0, mid + q * 16.0, ACCENT, 2.0)
 		draw_string(font, Vector2(side - 46, 26), "N ↑", HORIZONTAL_ALIGNMENT_LEFT, -1, 17)
 
+
+## Looking through the camera: the frame of the picture, thirds, and a mark in the middle that turns green on an animal.
+class Viewfinder extends Control:
+	func _ready() -> void:
+		set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT); mouse_filter = Control.MOUSE_FILTER_IGNORE; visible = false
+	func _process(_dt: float) -> void:
+		if visible: queue_redraw()
+	func _draw() -> void:
+		var w := minf(size.x, size.y * 1.5); var r := Rect2((size.x - w) * 0.5, 0, w, size.y); var c := size * 0.5
+		for x in [Rect2(0, 0, r.position.x, size.y), Rect2(r.end.x, 0, size.x - r.end.x, size.y)]: draw_rect(x, Color(0, 0, 0, 0.88))
+		for k in [1.0 / 3.0, 2.0 / 3.0]:
+			draw_line(Vector2(r.position.x + w * k, 0), Vector2(r.position.x + w * k, size.y), Color(1, 1, 1, 0.13)); draw_line(Vector2(r.position.x, size.y * k), Vector2(r.end.x, size.y * k), Color(1, 1, 1, 0.13))
+		var got: bool = get_parent().get_parent().get_parent().state.get("bino_id", "") != ""
+		var col := Color(0.5, 0.95, 0.45) if got else Color(1, 1, 1, 0.7); var b := size.y * 0.07; var e := b * 0.45
+		for sx in [-1.0, 1.0]:
+			for sy in [-1.0, 1.0]:
+				var p := c + Vector2(b * 1.35 * sx, b * sy); draw_polyline(PackedVector2Array([p - Vector2(e * sx, 0), p, p - Vector2(0, e * sy)]), col, 2.0)
 
 class BowSight extends Control:
 	var hud

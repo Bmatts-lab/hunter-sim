@@ -292,6 +292,30 @@ static func build_binoculars() -> Node3D:
 	return finish(root)
 
 
+## A small camera with a telephoto lens: body, grip, prism hump, zoom and focus rings, hood.
+static func build_camera() -> Node3D:
+	var root := Node3D.new()
+	var skin := mat(Color(0.045, 0.045, 0.05), 0.8); var trim := mat(Color(0.02, 0.02, 0.02), 0.45, 0.3); var glass := mat(Color(0.12, 0.14, 0.32), 0.03, 0.9)
+	box(root, Vector3(0.118, 0.074, 0.038), Vector3(0, -0.006, 0.026), skin)                    # body
+	box(root, Vector3(0.026, 0.07, 0.022), Vector3(0.046, -0.008, 0.0), skin)                  # grip
+	box(root, Vector3(0.044, 0.024, 0.046), Vector3(-0.004, 0.04, 0.024), skin)                # viewfinder hump
+	box(root, Vector3(0.03, 0.02, 0.012), Vector3(-0.004, 0.038, 0.05), trim)                  # eyecup
+	box(root, Vector3(0.068, 0.046, 0.002), Vector3(-0.02, -0.01, 0.046), trim)                # screen on the back
+	box(root, Vector3(0.061, 0.039, 0.0012), Vector3(-0.02, -0.01, 0.0472), mat(Color(0.1, 0.14, 0.17), 0.08, 0.5))
+	cyl(root, 0.0105, 0.0105, 0.004, Vector3(0.036, -0.014, 0.046), trim, "z", 24); cyl(root, 0.004, 0.004, 0.005, Vector3(0.036, -0.014, 0.0465), skin, "z", 16)         # the wheel, and buttons round it
+	for p in [Vector2(0.03, 0.012), Vector2(0.043, 0.012), Vector2(0.03, -0.034), Vector2(0.043, -0.034)]: cyl(root, 0.0032, 0.0032, 0.004, Vector3(p.x, p.y, 0.046), trim, "z", 12)
+	box(root, Vector3(0.0025, 0.0025, 0.002), Vector3(0.05, 0.021, 0.046), mat(Color(0.9, 0.25, 0.1), 0.4))
+	cyl(root, 0.0065, 0.0065, 0.008, Vector3(0.046, 0.034, 0.008), mat(Color(0.5, 0.5, 0.52), 0.3, 0.8), "y", 16)       # shutter button
+	cyl(root, 0.0125, 0.0125, 0.01, Vector3(0.034, 0.035, 0.03), trim, "y", 20)                # mode dial
+	cyl(root, 0.031, 0.031, 0.012, Vector3(-0.008, -0.004, 0.0), trim, "z", 32)                # mount
+	cyl(root, 0.029, 0.03, 0.06, Vector3(-0.008, -0.004, -0.034), skin, "z", 32)               # lens barrel
+	for k in 6: cyl(root, 0.0312, 0.0312, 0.0035, Vector3(-0.008, -0.004, -0.024 - k * 0.0065), trim, "z", 32)       # zoom ring
+	cyl(root, 0.034, 0.03, 0.03, Vector3(-0.008, -0.004, -0.078), skin, "z", 32)               # front barrel
+	cyl(root, 0.0352, 0.0352, 0.004, Vector3(-0.008, -0.004, -0.092), mat(Color(0.75, 0.38, 0.06), 0.5), "z", 32)      # ring
+	cyl(root, 0.0385, 0.0355, 0.03, Vector3(-0.008, -0.004, -0.108), trim, "z", 32)            # hood
+	cyl(root, 0.031, 0.031, 0.002, Vector3(-0.008, -0.004, -0.1235), glass, "z", 32)           # front glass
+	return finish(root)
+
 # ------------------------------------------------------------ scanned / modelled weapons (Sketchfab, see CREDITS.md)
 const SK := "res://assets/sketchfab/"
 ## v0.10 guns (tools/build_guns_glb.py): muzzle toward -Z, origin on the grip. Lifted so the sight line (scope centre,

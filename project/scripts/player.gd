@@ -32,6 +32,7 @@ var _cam_y := -1.0
 var vis_mul := 1.0
 var noise_mul := 1.0
 var scent_t := 0.0              # seconds of scent eliminator left
+var calm := 1.0                 # below 1 while walking without a gun: animals let him come closer
 var call_noise := 0.0           # brief noise spike from blowing a call
 # head tracking
 var head_rot := Vector3.ZERO    # extra (pitch, yaw, roll) of the head relative to the body
@@ -69,6 +70,10 @@ func look(rel: Vector2, zoom_factor: float) -> void:
 	yaw -= rel.x * s
 	pitch = clampf(pitch - rel.y * s, -1.45, 1.45)
 
+## Turning with a stick or the arrow keys: radians to the right and up.
+func turn(by: Vector2) -> void:
+	yaw -= by.x; pitch = clampf(pitch + by.y, -1.45, 1.45)
+
 func set_stance(st: String) -> void:
 	if STANCES.has(st): stance = st
 
@@ -84,7 +89,7 @@ func forward() -> Vector3:
 
 ## How far scent carries, as a factor (scent eliminator, height above ground).
 func scent_factor() -> float:
-	return (0.34 if scent_t > 0.0 else 1.0) * (float(perch.get("scent", 0.5)) if perch != null else 1.0)
+	return calm * (0.34 if scent_t > 0.0 else 1.0) * (float(perch.get("scent", 0.5)) if perch != null else 1.0)
 
 ## Get on and off a quad. Riding, the hunter sits on the seat and the quad does the moving.
 func mount(atv) -> void:
@@ -119,15 +124,14 @@ func tick(dt: float) -> void:
 	if riding != null:
 		_ride(dt)
 		return
-	var f := 0.0; var r := 0.0; var want_run := false
-	if enabled:
-		f = Input.get_action_strength("move_forward") - Input.get_action_strength("move_back")
-		r = Input.get_action_strength("move_right") - Input.get_action_strength("move_left")
-		want_run = Input.is_action_pressed("run") and not aiming and f > 0.0
+	var mv: Vector2 = Controls.move() if enabled else Vector2.ZERO
+	var f := mv.y; var r := mv.x; var push := mv.length()          # a stick pushed part of the way is a slower, quieter step
+	var want_run: bool = enabled and Controls.running() and not aiming and f > 0.0
 	var p := global_position
 	var in_water: bool = perch == null and world.height_at(p.x, p.z) < world.WATER_LEVEL - 0.3
 	var speed: float = st.run if want_run else st.speed
 	if aiming: speed *= 0.5
+	if not want_run: speed *= clampf(push, 0.0, 1.0)
 	if in_water: speed *= 0.45
 	var fwd := Vector3(-sin(yaw), 0, -cos(yaw))
 	var right := Vector3(-fwd.z, 0, fwd.x)
@@ -170,11 +174,11 @@ func tick(dt: float) -> void:
 	running = want_run and moving
 	var target_noise := 0.0
 	if moving:
-		target_noise = (st.run_noise if running else st.noise) * (1.6 if in_water else 1.0) * (0.8 + 0.4 * world.density_at(p.x, p.z)) * noise_mul * (1.0 - 0.25 * world.weather.wet)          # damp leaves and grass are quiet
+		target_noise = (st.run_noise if running else st.noise) * (1.6 if in_water else 1.0) * (0.8 + 0.4 * world.density_at(p.x, p.z)) * noise_mul * calm * (0.35 + 0.65 * clampf(push, 0.0, 1.0)) * (1.0 - 0.25 * world.weather.wet)          # damp leaves and grass are quiet
 		if perch != null: target_noise *= float(perch.get("noise", 0.5))
 	target_noise = maxf(target_noise, call_noise)
 	noise = lerpf(noise, target_noise, 1.0 - exp(-dt * 6.0))
-	visibility = clampf(st.vis * ((1.8 if running else 1.3) if moving else 1.0) * (0.25 + 0.75 * world.daylight) * vis_mul * (float(perch.get("vis", 0.6)) if perch != null else 1.0), 0.0, 1.0)
+	visibility = clampf(st.vis * ((1.8 if running else 1.3) if moving else 1.0) * (0.25 + 0.75 * world.daylight) * vis_mul * calm * (float(perch.get("vis", 0.6)) if perch != null else 1.0), 0.0, 1.0)
 
 	step_dist += moved
 	var stride := 1.6 if running else 0.85
@@ -193,12 +197,14 @@ func tick(dt: float) -> void:
 func _ride(dt: float) -> void:
 	var throttle := 0.0; var turn := 0.0; var brake := false
 	if enabled:
-		throttle = Input.get_action_strength("move_forward") - Input.get_action_strength("move_back")
-		turn = Input.get_action_strength("move_left") - Input.get_action_strength("move_right")
+		var mv: Vector2 = Controls.move()
+		throttle = clampf(mv.y + Controls.throttle(), -1.0, 1.0); turn = -mv.x
 		brake = Input.is_action_pressed("run")
 	var was: float = riding.heading
+	var by_look: bool = Controls.mode() != "off"                   # one hand: the quad goes where he looks
+	if by_look: turn = clampf(wrapf(yaw - was, -PI, PI) * 1.8, -1.0, 1.0)
 	riding.drive(dt, throttle, turn, brake)
-	yaw += riding.heading - was                 # the view goes round with the machine
+	if not by_look: yaw += riding.heading - was                 # the view goes round with the machine
 	global_position = riding.seat_point()
 	var spd: float = absf(riding.speed)
 	moving = spd > 0.3

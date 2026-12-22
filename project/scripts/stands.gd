@@ -1,7 +1,7 @@
 extends Node3D
 class_name Stands
 ## The hunter's own hides: a pop-up ground blind and a hang-on tree stand. You carry one of each; press B to set one up
-## and B beside it to pack it away. Where they stand is saved per reserve, friends in a multiplayer hunt see them and
+## and B beside it to pack it away. The tree stand comes with a lifeline: the hunter clips his harness on before he climbs. Where they stand is saved per reserve, friends in a multiplayer hunt see them and
 ## can use them. While you are in one, Hunter.perch describes it (see perch_of()).
 
 const BLIND_W := 0.92                  # half the width of the blind
@@ -211,6 +211,9 @@ func _build_stand(r: Node3D, def: Dictionary, xf: Transform3D, rad: float, groun
 	_slab(r, Vector3(0.46, 0.06, 0.24), Vector3(0, 0.5, z0 - 0.15), pad)                                    # the seat, folded back a little
 	for sx in [-0.29, 0.29]: _rod(r, Vector3(sx, -0.02, z1 + 0.03), Vector3(sx * 0.3, 0.72, z0 - 0.01), 0.006, steel)      # cables
 	for y in [0.66, 0.12]: _strap(r, y, rad, web)
+	# the lifeline: strapped on above his head, down the other side of the steps to the ground, with the knot he clips to
+	var rope := ViewModels.mat(Color(0.75, 0.36, 0.08), 0.9)
+	_strap(r, 1.95, rad, web)
 	# climbing sticks: a pole with steps to either side, strapped on every metre or so
 	var inv := r.global_transform.affine_inverse()
 	var low := _trunk(def, xf, ground + 0.4); var f := Vector3(-sin(r.rotation.y), 0, -cos(r.rotation.y))
@@ -221,6 +224,13 @@ func _build_stand(r: Node3D, def: Dictionary, xf: Transform3D, rad: float, groun
 	_rod(r, foot, head, 0.017, steel)
 	var steps := int((top - ground) / 0.38)
 	var across := Vector3(0.69, 0, 0.72).normalized()                                    # along the bark
+	var tie := func(y: float, off: float) -> Vector3:
+		var t := _trunk(def, xf, y); return inv * (Vector3(t[0].x, y, t[0].z) + (f * 0.72 - side * 0.69).normalized() * (float(t[1]) + off))
+	var knot: Vector3 = tie.call(ground + 1.25, 0.05)
+	_rod(r, tie.call(top + 1.95, 0.03), tie.call(top * 0.5 + ground * 0.5, 0.06), 0.007, rope); _rod(r, tie.call(top * 0.5 + ground * 0.5, 0.06), tie.call(ground + 0.05, 0.05), 0.007, rope)
+	for k in 3: _rod(r, knot + Vector3(0, k * 0.022, 0) - Vector3(0.018, 0, 0), knot + Vector3(0, k * 0.022, 0) + Vector3(0.018, 0, 0), 0.009, rope)
+	_rod(r, knot, knot + Vector3(0, -0.2, -0.05), 0.005, rope)
+	_slab(r, Vector3(0.028, 0.055, 0.008), knot + Vector3(0, -0.22, -0.05), ViewModels.mat(Color(0.7, 0.72, 0.75), 0.3, 0.9))                 # the carabiner
 	for i in steps:
 		var c := foot.lerp(head, (i + 0.4) / steps)
 		_rod(r, c - across * 0.15, c + across * 0.15, 0.011, steel)
