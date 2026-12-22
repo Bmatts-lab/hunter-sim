@@ -29,7 +29,7 @@ void vertex() {
 }
 
 void fragment() {
-	float h = 1.0 - UV.y;
+	float h = clamp(1.0 - UV.y, 0.0, 1.0);          // (edge smoothing can read a hair past the sheet)
 	vec2 q = vec2(UV.x * 0.55 + seed * 3.1, h * 0.22 + seed * 1.7);
 	float n = texture(noise, q + vec2(TIME * 0.0045, -TIME * 0.002)).r * 0.65 + texture(noise, q * 2.3 - vec2(TIME * 0.006, 0.0)).r * 0.35;
 	float shape = smoothstep(0.0, 0.3, UV.x) * smoothstep(1.0, 0.7, UV.x) * pow(1.0 - h, 1.4) * smoothstep(0.0, 0.06, h);

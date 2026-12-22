@@ -2163,6 +2163,7 @@ func _trophy() -> void:
 		_check(cards.size() == 1 and cards[0].tex != null, "%s: shot card  (%s)" % [key, Trophy.card_text(cards[0]) if cards.size() else "none"])
 		var file := str(a.get_meta("photo", ""))
 		_check(file != "" and Game.load_photo(file) != null, "%s: photo saved as %s" % [key, file])
+		_check(file == "" or _burnt(Game.load_photo(file)) < 0.05, "%s: the photo isn't burnt out" % key)
 		var fits: bool = get_viewport().get_visible_rect().encloses(m.hud.harvest_panel.get_global_rect())
 		_check(fits, "%s: the harvest screen fits the window %s" % [key, str(m.hud.harvest_panel.size)])
 		m.hud.harvest_panel.visible = false; m._on_harvest_closed(); await _wait(10)
@@ -2317,6 +2318,27 @@ func _mist() -> void:
 			w.time_of_day = hr; w._sky_t = 0.0; w.update_sun(0.02, m.wind); await _wait(45); await _shot("93_mist_%s_%d" % [str(s[0]).replace(" ", ""), int(hr * 100)])
 			_check(w.mist.visible == (hr < 9.0), "%s at %.1f h: mist %s" % [s[0], hr, "lies on the water" if w.mist.visible else "has burnt off"])
 		n += 1
+	# the photographer's camera smooths edges, which the main view does not: look across every lake with it
+	var vp := SubViewport.new(); vp.size = Vector2i(1280, 800); vp.msaa_3d = Viewport.MSAA_4X; vp.render_target_update_mode = SubViewport.UPDATE_ALWAYS
+	var cam := Camera3D.new(); cam.fov = 40.0; cam.near = 0.1; cam.far = 2600.0; vp.add_child(cam); m.add_child(vp)
+	var worst := 0.0; var views := 0
+	for hr in [6.3, 9.0]:
+		w.time_of_day = hr; w.update_sun(0.02, m.wind)
+		for l in Reserve.lakes():
+			var c := Reserve.lake_center(l)
+			for k in 10:
+				var d := Vector2.from_angle(k * TAU / 10.0); var q := Vector2.ZERO
+				for r in range(20, 420, 4):
+					q = c + d * r
+					if w.height_at(q.x, q.y) > 1.2: break
+				if not w.in_bounds(q.x, q.y): continue
+				q += d * (6.0 + k * 5.0); var eye := Vector3(q.x, w.height_at(q.x, q.y) + 0.95, q.y)
+				p.spawn(eye); cam.look_at_from_position(eye, eye + Vector3(-d.x, -0.06, -d.y) * 5.0); await _frames(3); await RenderingServer.frame_post_draw
+				var img := vp.get_texture().get_image(); var bt := _burnt(img); views += 1
+				if bt > 0.02: print("   burnt %.1f%%: %s, side %d, %.1f h" % [bt * 100.0, l.name, k, hr]); if worst <= 0.02: img.save_jpg("%s/93_burnt.jpg" % Game.photo_dir().get_base_dir())
+				worst = maxf(worst, bt)
+	vp.queue_free()
+	_check(worst < 0.02, "%d photos across the water, none burnt out (worst %.1f%%)" % [views, worst * 100.0])
 	w.time_of_day = 6.3; w.update_sun(0.02, m.wind); await _wait(30)
 	var f0 := await _frame_ms(120); w.mist.visible = false; w.mist.process_mode = Node.PROCESS_MODE_DISABLED
 	var keep = w.mist; w.mist = null; var f1 := await _frame_ms(120); w.mist = keep
@@ -2346,3 +2368,9 @@ func _hitch() -> void:
 		print("hitch: shot lands %.0f ms, trophy photo %.0f ms" % [hit, ph])
 		_check(hit < 60.0, "a hit doesn't stall the game (%.0f ms)" % hit)
 		m.hud.harvest_panel.visible = false; m._on_harvest_closed(); await _wait(30)
+
+## How much of a picture is pure white (a shader gone wrong glows).
+func _burnt(img: Image) -> float:
+	var i: Image = img.duplicate(); i.resize(320, 200, Image.INTERPOLATE_NEAREST); var n := 0
+	for y in 200: for x in 320: if i.get_pixel(x, y).get_luminance() > 0.935: n += 1
+	return n / 64000.0
