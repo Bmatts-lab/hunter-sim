@@ -2408,7 +2408,7 @@ func _keep() -> void:
 			var hurt = big[0]; var dead = big.filter(func(d): return d.group != hurt.group)[0]; var taken = big.filter(func(d): return d.group != hurt.group and d.group != dead.group)[0]
 			for q in [[hurt, "Stomach", 0.02], [dead, "Lungs", 0.06], [taken, "Heart", 0.11]]:
 				p.spawn(q[0].global_position + Vector3(50, 0, 0)); await _wait(5)
-				m._on_hit({"kind": "animal", "animal": q[0], "weapon": "rifle243", "dist": 50.0, "energy": 1.0, "cut": 1.0, "point": q[0].global_position + Vector3(0, 0.8, 0), "zones": [{"name": q[1], "type": "organ", "bleed": q[2]}]})
+				m._on_hit({"kind": "animal", "animal": q[0], "weapon": "rifle243", "dist": 50.0, "energy": 1.0, "cut": 1.0, "point": q[0].global_position + Vector3(0, 0.8, 0), "zones": [{"name": q[1], "type": "muscle" if q[0] == hurt else "organ", "bleed": q[2] * (0.3 if q[0] == hurt and hurt.sp.base in AnimalManager.SMALL else 1.0)}]})
 				await _wait(200)
 			if not dead.dead: dead.die()
 			if not taken.dead: taken.die()
