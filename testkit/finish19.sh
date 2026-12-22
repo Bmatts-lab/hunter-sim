@@ -1,9 +1,9 @@
 cd /e/Claude/hunter-godot; K=/e/Claude/hunter-godot/testkit
-git add -A; git commit -qm "Called animals wade shallow water; the save test times the save, not its own printing
+git add -A; git commit -qm "Loading a world never moves an animal more than a few steps
 
 Co-Authored-By: Claude Code <noreply@anthropic.com>"
 W() { cygpath -m $(mktemp -d $K/at/world.XXXX); }
-(for r in 1 2 3; do bash $K/suite.sh "predators reserve=prairie"; done; bash $K/suite.sh "keep reserve=granite world_dir=$(W)" "keep reserve=northwoods world_dir=$(W)" "lake reserve=cascade" "herd reserve=northwoods" "hunt reserve=cascade" "gear reserve=cascade"; echo ALLDONE) > $K/s3.txt 2>&1
+(for r in northwoods granite cascade prairie northwoods northwoods; do bash $K/suite.sh "keep reserve=$r world_dir=$(W)"; done; bash $K/suite.sh "predators reserve=prairie" "bucks reserve=cascade" "hunt reserve=northwoods"; echo ALLDONE) > $K/s3.txt 2>&1
 BAD=$(grep -E "CHECK FAIL|SCRIPT ERROR|Parse Error|TIMEOUT|exit [1-9]" $K/s3.txt | grep -v "'process_frame' on a base object" | cut -c1-300)
 if [ -n "$BAD" ] || ! grep -q ALLDONE $K/s3.txt; then echo "NOT CLEAN, no build:"; echo "$BAD"
 else

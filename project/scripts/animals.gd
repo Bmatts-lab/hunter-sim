@@ -526,9 +526,7 @@ func load_world(s: Dictionary) -> bool:
 			continue
 		# other graphics quality grows other trees: don't leave it standing inside one
 		if d.body_blocked(p, d.heading, p.y, p.y):
-			var q: Vector3 = world.collide_trees(p, d.body_r + 0.2); q.y = world.ground_y(q.x, q.z)          # a step aside is enough if it only leans on something
-			if q.distance_to(p) > 5.0 or d.body_blocked(q, d.heading, q.y, q.y): q = world.find_spawn(p.x, p.z, 3.5, false, 1.0)
-			d.global_position = q
+			d.global_position = _room_near(d, p)
 		if h.is_empty(): continue
 		if d.bleed_rate > 0.0 or not d.wounds.is_empty():
 			d.flee_from = d.hit_pos if d.hit_pos != null else p; d.set_state("wounded"); d.bedded = bool(h.bedded)
@@ -536,6 +534,15 @@ func load_world(s: Dictionary) -> bool:
 	first_count = maxi(int(s.get("first", 0)), alive())
 	_trails = s
 	return true
+
+## The nearest place its body fits, a step or two away; where it is if there is none (it works its own way out).
+func _room_near(d, p: Vector3) -> Vector3:
+	for ring in range(1, 28):
+		for k in 12:
+			var ang := k * TAU / 12.0 + ring * 0.4; var q := p + Vector3(sin(ang), 0, cos(ang)) * ring * 0.4
+			q.y = world.ground_y(q.x, q.z)
+			if world.in_bounds(q.x, q.z, 40.0) and not d.body_blocked(q, d.heading, q.y, q.y): return q
+	return p
 
 ## The rest of a saved world: the clock, the blood and the prints of whatever is still to be followed up.
 func load_trails() -> void:
