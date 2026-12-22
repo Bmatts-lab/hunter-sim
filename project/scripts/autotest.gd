@@ -2456,7 +2456,9 @@ func _keep() -> void:
 			Game.set_meta("keep_phase", 3); Game.set_meta("keep_fails", fails)
 			bs[0].pressed.emit(); return
 		3:
-			_check(an.deer.size() == an.first_count and an.alive() > int(was.alive) and m._open_shots().is_empty(), "after the reset the reserve is full again (%d animals)" % an.deer.size())
+			var full := 0
+			for k in an.targets: full += int(an.targets[k])            # (whole herds are put out, so it is this many or a few more)
+			_check(an.deer.size() == an.first_count and an.alive() >= full and m._open_shots().is_empty(), "after the reset the reserve is full again (%d animals)" % an.deer.size())
 			_check(Game.profile.cash == Game.get_meta("keep_cash") and Game.profile.harvests.size() == Game.get_meta("keep_h"), "money and trophies are kept ($%d, %d harvests)" % [Game.profile.cash, Game.profile.harvests.size()])
 			_check(str(Game.profile.get("notice", "")).contains("animals are back"), "and the menu says so")
 			Game.profile.owned.append("atv"); m._pause(); Game.set_meta("keep_phase", 4); Game.set_meta("keep_fails", fails)
