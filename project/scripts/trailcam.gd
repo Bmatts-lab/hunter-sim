@@ -265,7 +265,7 @@ static func _what(who: Array) -> String:
 	for w in who:
 		var sp: Dictionary = AnimalManager.SPECIES[w.k]
 		if int(w.get("pts", 0)) > 0 and bool(w.m): out.append("%s, %d points" % [sp.male, int(w.pts)]); continue
-		var s: String = AnimalManager.YOUNG[sp.base].name if bool(w.yg) else (str(sp.male if w.m else sp.female) if sp.base in ["deer", "elk", "turkey"] else sp.name)
+		var s: String = AnimalManager.YOUNG[sp.base].name if bool(w.yg) else (str(sp.male if w.m else sp.female) if sp.base in AnimalManager.HOOFED or sp.base == "turkey" else sp.name)
 		n[s] = n.get(s, 0) + 1
 	for s in n: out.append(s if n[s] == 1 else "%d %s" % [n[s], {"Calf": "Calves", "Fox": "Foxes"}.get(s, s + "s").to_lower()])
 	return "  ·  ".join(out)

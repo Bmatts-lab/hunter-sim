@@ -5,7 +5,7 @@ class_name Goals
 
 const PAY := [60, 160, 400]
 const GROUPS := ["First season", "Seasoned", "Old hand"]
-const RANKS := [[0, "New hunter"], [4, "Hunter"], [11, "Seasoned hunter"], [20, "Old hand"], [28, "Master hunter"]]
+const RANKS := [[0, "New hunter"], [4, "Hunter"], [11, "Seasoned hunter"], [20, "Old hand"], [30, "Master hunter"]]
 ## id, group, name, what to do, how many (0: as many as there are kinds of animals)
 const LIST := [
 	["first", 0, "First harvest", "Harvest any animal.", 1],
@@ -19,6 +19,7 @@ const LIST := [
 	["deer3", 1, "Three deer", "Harvest a black-tailed, a mule and a white-tailed deer.", 3],
 	["elk", 1, "Big country", "Harvest an elk.", 1],
 	["bear", 1, "Bear country", "Harvest a bear.", 1],
+	["moose", 1, "North woods giant", "Harvest a moose.", 1],
 	["bow", 1, "Close enough", "Harvest an animal with a bow or crossbow.", 1],
 	["called", 1, "Talked in", "Harvest an animal that came to your call or decoy.", 1],
 	["rut", 1, "November", "Harvest a buck with 8 points or more in the rut.", 1],
@@ -30,8 +31,9 @@ const LIST := [
 	["far", 2, "Long shot", "A clean one-shot harvest from 300 yards or more.", 1],
 	["old", 2, "The old one", "Harvest a buck of 5 years or older.", 1],
 	["points12", 2, "Heavy antlers", "Harvest a buck or bull with 12 points or more.", 1],
+	["ram", 2, "High country", "Harvest a bighorn ram.", 1],
 	["recurve", 2, "Stick and string", "Harvest a deer or elk with the recurve bow.", 1],
-	["smoke", 2, "One shot, make it count", "Harvest an elk or bear with the muzzleloader.", 1],
+	["smoke", 2, "One shot, make it count", "Harvest an elk, moose or bear with the muzzleloader.", 1],
 	["streak", 2, "Ten for ten", "Ten harvests in a row, each with one clean shot.", 10],
 	["all", 2, "Every kind", "Harvest every kind of animal in the game.", 0],
 	["photos", 2, "Full journal", "Photograph every kind of animal alive.", 0],
@@ -78,7 +80,8 @@ static func have(id: String) -> int:
 			return int(not l.is_empty() and int(l.right) == int(l.of))
 		"group": return mini(counted("group"), 1)
 		"photo5", "photos": return _different(Game.sightings(), "species")
-		"turkey", "elk", "bear": return int(hs.any(func(h): return _base(h) == id))
+		"ram": return int(hs.any(func(h): return _base(h) == "bighorn" and str(h.sex) == "Ram"))
+		"turkey", "elk", "bear", "moose": return int(hs.any(func(h): return _base(h) == id))
 		"sit": return int(hs.any(func(h): return str(h.get("from", "")) != ""))
 		"deer3": return _different(hs.filter(func(h): return _base(h) == "deer"), "species")
 		"bow": return int(hs.any(func(h): return str(h.get("weapon", "")) in ["bow_compound", "bow_recurve", "xbow"]))
@@ -92,8 +95,8 @@ static func have(id: String) -> int:
 		"far": return int(hs.any(func(h): return _clean(h) and float(h.distance) >= 274.0))
 		"old": return int(hs.any(func(h): return float(h.get("years", 0.0)) >= 5.0 and str(h.sex) == "Buck"))
 		"points12": return int(hs.any(func(h): return int(h.get("points", 0)) >= 12))
-		"recurve": return int(hs.any(func(h): return str(h.get("weapon", "")) == "bow_recurve" and _base(h) in ["deer", "elk"]))
-		"smoke": return int(hs.any(func(h): return str(h.get("weapon", "")) == "muzzle50" and _base(h) in ["elk", "bear"]))
+		"recurve": return int(hs.any(func(h): return str(h.get("weapon", "")) == "bow_recurve" and _base(h) in AnimalManager.HOOFED))
+		"smoke": return int(hs.any(func(h): return str(h.get("weapon", "")) == "muzzle50" and _base(h) in ["elk", "bear", "moose"]))
 		"streak":
 			var best := 0; var run := 0
 			for h in hs:

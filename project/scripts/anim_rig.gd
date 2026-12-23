@@ -21,7 +21,7 @@ const BODY := {
 			["RigLFLegCollarbone", "RigLFLeg1", "RigLFLeg2", "RigLFLeg3", "RigLFLegAnkle"], ["RigRFLegCollarbone", "RigRFLeg1", "RigRFLeg2", "RigRFLeg3", "RigRFLegAnkle"]]},
 	"turkey": {"root": "Back.001", "spine": [], "neck": ["Nexk", "Nexk.001", "Nexk.002", "Nexk.003", "Head"], "tail": [], "legs": []},
 }
-const ALIAS := {"fox": "coyote", "elk": "deer", "bear": "deer"}
+const ALIAS := {"fox": "coyote", "elk": "deer", "bear": "deer", "moose": "deer", "pronghorn": "deer", "bighorn": "deer"}
 
 ## Gaits baked for a model that only has a walk. from: ground speed at size 1 where it starts; T: seconds a stride;
 ## duty: share of it a foot is down; stroke, lift, bob: in leg lengths; phase: when each foot lands (legs as above);

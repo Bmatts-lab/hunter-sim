@@ -400,7 +400,7 @@ func stomp(pos: Vector3) -> void:
 
 ## An undisturbed animal walking close by: soft steps in grass, leaves or snow.
 func animal_step(base: String, pos: Vector3, forest: float) -> void:
-	var big: bool = base in ["elk", "bear"]
+	var big: bool = base in ["elk", "bear", "moose"]
 	var small: bool = base in ["fox", "raccoon", "bobcat", "turkey", "coyote"]
 	var n := "step_leaf_%d" % (rng.randi() % 5) if rng.randf() < forest * 1.3 else "step_grass_%d" % (rng.randi() % 8)
 	if ground_snow > 0.45: n = "step_snow_%d" % (rng.randi() % 4)
@@ -473,6 +473,9 @@ func alarm(key: String, pos: Vector3) -> void:
 		"deer": play_at("snort", pos, -9.0, 250.0, 0.0, 14.0)
 		"elk": play_at("elk_mew_%d" % (rng.randi() % 2), pos, -6.0, 500.0, 0.0, 30.0, 0.82)
 		"bear": play_at("snort", pos, -8.0, 200.0, 0.0, 14.0, 0.6)
+		"moose": play_at("snort", pos, -7.0, 260.0, 0.0, 16.0, 0.68)
+		"bighorn": play_at("snort", pos, -9.0, 250.0, 0.0, 14.0, 1.12)
+		"pronghorn": play_at("snort", pos, -8.0, 300.0, 0.0, 16.0, 1.4)
 		"turkey": play_at("grouse", pos, -8.0, 200.0, 0.0, 14.0, 1.15)
 		"coyote": play_at("fox_1", pos, -6.0, 400.0, 0.0, 25.0, 0.8)
 		"fox": play_at("fox_1", pos, -8.0, 300.0, 0.0, 18.0)
@@ -481,7 +484,7 @@ func alarm(key: String, pos: Vector3) -> void:
 func flee_steps(key: String, pos: Vector3) -> void:
 	var t := 0.2
 	for i in 6:
-		play_at("step_leaf_%d" % (rng.randi() % 5), pos, -10.0 if key == "deer" else -6.0, 200.0, t, 9.0, rng.randf_range(0.85, 1.0))
+		play_at("step_leaf_%d" % (rng.randi() % 5), pos, -10.0 if key in ["deer", "pronghorn", "bighorn"] else -6.0, 200.0, t, 9.0, rng.randf_range(0.85, 1.0))
 		t += rng.randf_range(0.14, 0.24)
 
 ## Contact calls from undisturbed animals, heard from where the animal really is.
@@ -492,6 +495,7 @@ func animal_call(kind: String, pos: Vector3) -> void:
 		"bleat": play_at("elk_mew_%d" % (rng.randi() % 2), pos, -12.0, 250.0, 0.0, 22.0, 1.45)
 		"gobble": play_at("turkey", pos, -5.0, 600.0, 0.0, 45.0)
 		"grunt": play_at("grunt_%d" % (rng.randi() % 3), pos, -6.0, 200.0, 0.0, 18.0, rng.randf_range(0.9, 1.1))
+		"moose": play_at("grunt_%d" % (rng.randi() % 3), pos, -3.0, 500.0, 0.0, 34.0, rng.randf_range(0.5, 0.58))
 		"yip": play_at("coyote", pos, -3.0, 1800.0, 0.0, 140.0, rng.randf_range(0.95, 1.08))
 		"bark": play_at("fox_%d" % (rng.randi() % 2), pos, -6.0, 700.0, 0.0, 45.0)
 

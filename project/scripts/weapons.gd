@@ -83,7 +83,7 @@ var current: Dictionary:
 	get: return items[index]
 
 ## Rebuilds the carried items from the saved loadout (called at start and after shopping).
-const CALLS := {"call_deer": ["deer"], "call_grunt": ["deer"], "rattle": ["deer"], "call_elk": ["elk"], "call_turkey": ["turkey"], "call_predator": ["coyote", "fox", "bobcat"], "ecaller": ["coyote", "fox", "bobcat"]}
+const CALLS := {"call_deer": ["deer"], "call_grunt": ["deer", "moose"], "rattle": ["deer"], "call_elk": ["elk"], "call_turkey": ["turkey"], "call_predator": ["coyote", "fox", "bobcat"], "ecaller": ["coyote", "fox", "bobcat"]}
 func rebuild() -> void:
 	var keep: String = items[index].get("id", "") if items.size() else ""
 	for m in models:

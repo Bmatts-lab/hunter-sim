@@ -53,7 +53,7 @@ func update(dt: float, cold: float, thermal: bool) -> void:
 		if t < 0.0:
 			t = randf_range(2.4, 3.6)
 			var f := Vector3(sin(a.heading), 0, cos(a.heading)); var k: float = a.scale_f * (0.5 if a.sp.base in AnimalManager.SMALL else 1.0)
-			_puff(a.bone_pos("RigHead_00") + f * 0.26 * k + Vector3.UP * 0.02, f * 0.55 + Vector3.UP * 0.12, 0.34 * k * (1.4 if a.sp.base == "elk" else 1.0), thick)
+			_puff(a.bone_pos("RigHead_00") + f * 0.26 * k + Vector3.UP * 0.02, f * 0.55 + Vector3.UP * 0.12, 0.34 * k * (1.4 if a.sp.base in ["elk", "moose"] else 1.0), thick)
 		_next[a.nid] = t
 	_mine -= dt
 	if _mine < 0.0:

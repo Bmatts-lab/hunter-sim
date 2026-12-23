@@ -3,9 +3,10 @@
 Versions follow MAJOR.MINOR.PATCH: PATCH = bug fixes, MINOR = new features/content, MAJOR = 1.0 public release / breaking changes (saves).
 
 ## 0.21.0 — 2026-12-23
+- **Moose, bighorn sheep and pronghorn.** Moose wade in the bogs and lakes at Loon Lake. They live alone, and a big bull weighs 1,200 lb. On Granite Peaks, bighorn sheep keep to the steep slopes and run uphill when you scare them, and pronghorn stand out in the open, where they see you from far away and run faster than anything else. A bull moose grunts in the morning and evening, and may answer your grunt call. If you have hunted these reserves before, the new animals move in once; what you shot stays gone.
 - **A hunting partner.** When you hunt alone, Sam can come along (main menu > Partner). Sam walks behind you, crouches when you do, rides a second quad, and points out animals you may have missed. Press T to ask Sam to wait, to follow a blood trail with you, or to walk round the far side of the woods and push the game toward you. The screen warns you when Sam is in your line of fire. Sam takes a fifth of what a harvest pays.
 - **Let time pass.** Sitting in a stand or a blind, press P and the hours run by in seconds. It stops by itself when an animal comes into view, at first light, and when it gets too dark to shoot.
-- **Goals.** A page at the lodge with 29 things to work toward, from your first harvest to ten clean shots in a row. Each pays a little, and enough of them earn you a better title. What is already in your log counts.
+- **Goals.** A page at the lodge with 31 things to work toward, from your first harvest to ten clean shots in a row. Each pays a little, and enough of them earn you a better title. What is already in your log counts.
 - **Give the meat to a food pantry** after a harvest. It pays less, and the Goals page keeps count of the meals.
 - **Decoys.** A doe decoy brings in bucks that see it, most of all in the rut, and a hen decoy brings in toms. They watch the decoy instead of you.
 - **Geese and ravens.** In the fall, flights of Canada geese cross overhead on their way south. Ravens circle over an animal that has been lying a while, so you can see from far off where to look for one you lost.

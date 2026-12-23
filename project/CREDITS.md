@@ -3,6 +3,9 @@
 ## 3D models (Sketchfab)
 - "Realistic Animated Doe 3D Model" by WildMesh 3D — CC BY 4.0 — https://sketchfab.com/3d-models/b6172618aa304473a4cf7b9246c0a218
 - "Realistic Animated Elk 3D Model" by WildMesh 3D — CC BY 4.0 — https://sketchfab.com/3d-models/787834f9caa2474d9f1814b807c072d7
+- "Moose Animated Cel Shading 3D Model" by WildMesh 3D — CC BY 4.0 — https://sketchfab.com/3d-models/33ce37106a24493ba4a6a6e2a9433bb6
+- "Pronghorn Animated Cel Shading 3D Model" by WildMesh 3D — CC BY 4.0 — https://sketchfab.com/3d-models/f2f60199a0614a438cd8c0432c1b3b8d
+- "BigHorn Animated Cel Shading 3D Model" by WildMesh 3D — CC BY 4.0 — https://sketchfab.com/3d-models/af8f7d0ad22e4bebbf14772e54a74523
 - "Realistic Animated Bear 3D Model" by WildMesh 3D — CC BY 4.0 — https://sketchfab.com/3d-models/bffc3c87d2d148ff8533e1cc8a11c9f1
 - "Coniferous Forest Assets Pack" by Dari (@dariiiii) — CC BY 4.0 — https://sketchfab.com/3d-models/240ce9cf0ad3474f809a59f9446e63cd
 - "Fir Douglas Pine" by High Quality Work (@Varleyhal) — Sketchfab Free Standard license — https://sketchfab.com/3d-models/d962847495f44c7d9daaab10c2c4878e
@@ -12,7 +15,7 @@
 - "Compound Bow" by Jadon_TheArtist — CC BY 4.0 — https://sketchfab.com/3d-models/962312982e984e97882fb61cdc5c8cc7
 - "Recurve Bow" by Sengchor — CC BY 4.0 — https://sketchfab.com/3d-models/6cfcb941316b4ac5a5ba11952c205950
 - "Turkey (Rigged)" by Dreaming In Alternation 27 — CC BY 4.0 — https://sketchfab.com/3d-models/eb134287d1b548bb86148f6fb0c50352
-Models were resized, re-oriented and re-coloured for the game; mule deer, white-tailed deer, Rocky Mountain elk and grizzly are size and coat variants of the WildMesh doe, elk and bear.
+Models were resized, re-oriented and re-coloured for the game; the moose, pronghorn and bighorn got new coats (smoothed, re-coloured, hair added) and separate horns for males and females (tools/build_big_game.py); mule deer, white-tailed deer, Rocky Mountain elk and grizzly are size and coat variants of the WildMesh doe, elk and bear.
 
 - "AR-15 style rifle" by SpatialNeglect (@jeandiz) — CC BY 4.0 — https://sketchfab.com/3d-models/50d33435445e439c95e3b36e9d4bd798
 - "Remington Model 700 BDL" by 8sianDude (@haoliu95) — CC BY 4.0 — https://sketchfab.com/3d-models/09c6c23bde8547b1880d76d6b95cd481

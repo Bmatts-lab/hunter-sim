@@ -28,8 +28,8 @@ drops to 30 fps whenever the game can't keep 60).
 
 Reserves (pick one on the main menu, or travel from any lodge)
   Cascade Valley       Pacific Northwest coast: black-tailed deer, Roosevelt elk, black bear, wild turkey
-  Granite Peaks        Rocky Mountain high country: mule deer, Rocky Mountain elk, grizzly and black bear
-  Loon Lake Lowlands   Northwoods lake country: white-tailed deer, black bear, elk, wild turkey
+  Granite Peaks        Rocky Mountain high country: mule deer, Rocky Mountain elk, bighorn sheep, pronghorn, grizzly and black bear
+  Loon Lake Lowlands   Northwoods lake country: white-tailed deer, moose, black bear, elk, wild turkey
   Coyote Creek         High plains at night (always night): coyote, red fox, bobcat, raccoon. Bring a light or thermal.
 
 Seasons (beside Start Hunt on the main menu; you can also change it in the middle of a hunt: Esc)
@@ -105,7 +105,7 @@ Letting time pass
     into view, when Sam has something to say, at first light and when it gets too dark to shoot. Not in multiplayer hunts.
 
 Goals
-  - The lodge's Goals page lists 29 things to work toward, from your first harvest to ten clean shots in a row. Each pays a
+  - The lodge's Goals page lists 31 things to work toward, from your first harvest to ten clean shots in a row. Each pays a
     little, and enough of them earn you a better title. What you did before counts too.
   - After a harvest you can give the meat to a food pantry. It pays less, and the page keeps count of the meals.
     (Many states have real programs like this. Ask your state wildlife agency.)
@@ -173,7 +173,7 @@ Trophy photos
   - The picture under the photo shows where your shot went in, what it passed through and how deep it got.
 
 Gear that matters
-  - .243 rifle is right for deer and turkey. Elk and bear want the .300 Magnum, .30-06 or 6.5 Creedmoor.
+  - .243 rifle is right for deer and turkey. Elk, moose and bear want the .300 Magnum, .30-06 or 6.5 Creedmoor.
   - .223 semi-auto and .22-250 are predator guns: fast and flat, too light for deer.
   - Shotgun, revolver, .45-70 lever gun and bows are close-range. Bows are nearly silent and pay a bonus.
   - Crossbow: scoped, quiet, cocks itself after each shot. Muzzleloader: one shot, then a 9-second reload.

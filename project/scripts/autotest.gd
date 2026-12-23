@@ -212,6 +212,8 @@ func run() -> void:
 		await _partner(); print("FAILS=%d" % fails); get_tree().quit(); return
 	if args.has("birds"):
 		await _birds(); print("FAILS=%d" % fails); get_tree().quit(); return
+	if args.has("biggame"):
+		await _biggame(); print("FAILS=%d" % fails); get_tree().quit(); return
 	if args.has("goals"):
 		await _goals(); print("FAILS=%d" % fails); get_tree().quit(); return
 	if args.has("push"):
@@ -2063,7 +2065,7 @@ func _vitals() -> void:
 	var got := []
 	var catch := func(h): got.append(h)
 	m.weapons.hit.disconnect(m._on_hit); m.weapons.hit.connect(catch)
-	for key in ["deer", "mule", "whitetail", "elk", "rm_elk", "coyote"]:
+	for key in ["deer", "mule", "whitetail", "elk", "rm_elk", "coyote", "moose", "pronghorn", "bighorn"]:
 		var a = null
 		for d in m.animals.deer:
 			if d.sp.key == key and not d.dead: a = d; break
@@ -3480,6 +3482,59 @@ func _goals() -> void:
 	if tally.has("turkey male fall"): _check(tally["turkey male fall"][0] * 2 > tally["turkey male fall"][1], "toms come to the hen decoy")
 	p.spawn(e.pos + Vector3(1.2, 0, 0)); await _wait(20); var body = e.body; m._interact(); await _wait(5)
 	_check(not m.stands.sets.has("0:doe") and not is_instance_valid(body) and not Game.profile.hides[Reserve.id].has("doe"), "and it packs away again")
+
+## Moose, pronghorn and bighorn: where they live, how they look and move, and how they come to a world saved before 0.21.
+func _biggame() -> void:
+	var w = m.world; var p: Hunter = m.player; var an: AnimalManager = m.animals
+	w.weather.frozen = true; w.weather.amount = 0.0; w.weather.target = 0.0; w.cover = 0.3; w.cover_target = 0.3; w._weather_t = 1e9
+	var kinds: Array = Reserve.cfg.species.keys().filter(func(k): return k in AnimalManager.SINCE_21)
+	print("herds: ", kinds.map(func(k): return "%s %d" % [k, an.count_alive(k)])); _check(kinds.size() > 0 and kinds.all(func(k): return an.count_alive(k) >= an.targets[k]), "the new animals are here")
+	for k in kinds:
+		var mine := an.deer.filter(func(a): return a.sp.key == k and not a.young); var home := mine.filter(func(a): return an.haunt(a.sp.base, a.home)).size()
+		_check(home * 10 >= mine.size() * 6, "%s live where they should (%d of %d)" % [k, home, mine.size()])
+	# how they look: male, female and young, side by side and close
+	var n := 0
+	for k in kinds:
+		var spot: Vector3 = w.find_spawn(0, 0, 600.0, true, 9.0); var line: Array = []
+		for i in 5:
+			var d := AnimalManager.Deer.new(); d.mgr = an; d.world = w; d.sp = AnimalManager.SPECIES[k]; d.group = {"leader": d, "members": [d], "alarm_at": -100.0, "need": "feed"}; an.add_child(d)
+			var q: Vector3 = spot + Vector3((i - 2) * (3.0 if k == "moose" else 1.9), 0, 0); q.y = w.ground_y(q.x, q.z)
+			d.init(i < 3, q, PI * 0.5 + 0.5, {"yr": [1.5, 4.0, 7.0, 4.0, 0.4][i], "yg": i == 4}); d.posed = "stand"; d.sense_t = 1e9; d.set_state("alert", 1e9); d.threat = q + Vector3(40, 0, 20); an.deer.append(d); d.nid = an.next_id; an.next_id += 1; an.by_id[d.nid] = d; line.append(d)
+			print("  %s %s: %.0f kg, size %.2f, %s, score %.0f, worth $%d" % [k, d.sex_name, d.weight_kg, d.scale_f, d.rack(), d.trophy_score, roundi(Catalog.pay(d.sp, d.trophy_score))])
+		p.spawn(spot + Vector3(0, 0, 9.0 if k == "moose" else 6.0)); _look(spot + Vector3(0, 1.0 if k == "moose" else 0.5, 0)); await _wait(60); await _shot("n%d_%s" % [n, k])
+		p.spawn(line[2].global_position + Vector3(0.5, 0, 4.2 if k == "moose" else 2.8)); _look(line[2].global_position + Vector3(0, 1.3 if k == "moose" else 0.7, 0)); await _wait(30); await _shot("n%d_%s_close" % [n, k])
+		p.spawn(line[3].global_position + Vector3(0.9, 0, 4.2 if k == "moose" else 2.8)); _look(line[3].global_position + Vector3(0.5, 1.2 if k == "moose" else 0.6, 0)); await _wait(30); await _shot("n%d_%s_female" % [n, k])
+		_check(line[2].trophy_score > line[1].trophy_score and line[1].trophy_score > line[0].trophy_score and line[2].rack() != "" and line[3].rack() == "", "%s: older males carry more" % k)
+		# hits land in the body: the heart and lungs sit inside the outline
+		for d in line.slice(1, 4):
+			var top := -INF; var low := INF
+			for z in d.zones(): if z.name in ["Heart", "Lungs"]: low = minf(low, z.a.y - z.r - d.global_position.y); top = maxf(top, z.a.y + z.r - d.global_position.y)
+			print("  %s vitals from %.2f to %.2f m up, chest bone %.2f" % [d.sex_name, low, top, d.bone_pos("RigChest_013").y - d.global_position.y])
+		# scared: they run, at their own pace
+		for d in line: d.posed = ""; d.sense_t = 1e9; d.spook(p.global_position, "sight"); d.look_d = 0.0
+		var from: Vector3 = line[2].global_position; var fast := [0.0]
+		await _ahead(12.0, func(): fast[0] = maxf(fast[0], line[2].speed); return false)
+		var went: float = line[2].global_position.distance_to(from); print("  %s ran %.0f m in 12 s, %.0f mph at most, in the clip %s" % [k, went, fast[0] * 2.237, line[2].cur_anim])
+		_check(went > 40.0, "%s run when they are scared" % k)
+		for d in line: an.deer.erase(d); an.by_id.erase(d.nid); d.queue_free()
+		n += 1
+	# a day in their life: they keep to their ground
+	for k in kinds:
+		var mine := an.deer.filter(func(a): return a.sp.key == k and not a.young and not a.dead); p.spawn(Vector3(0, 0, 0) if w.height_at(0, 0) > 1.0 else w.find_spawn(0, 0, 300.0)); var before := mine.map(func(a): return a.global_position)
+		for a in mine: a.sense_t = 1e9
+		w.time_of_day = 6.0; await _ahead(400.0); var moved := 0.0; for i in mine.size(): moved += before[i].distance_to(mine[i].global_position)
+		var wet := mine.filter(func(a): return a.global_position.y < 0.0).size(); var steep := mine.filter(func(a): return w.slope_at(a.global_position.x, a.global_position.z) > 0.06).size()
+		print("  %s: wandered %.0f m on average; %d of %d in the water, %d on a slope" % [k, moved / maxi(1, mine.size()), wet, mine.size(), steep]); _check(moved / maxi(1, mine.size()) > 5.0, "%s move about" % k)
+		var a = mine[0]; p.spawn(w.find_spawn(a.global_position.x, a.global_position.z + 14.0, 5.0)); _look(a.global_position + Vector3(0, 0.8, 0)); await _wait(20); await _shot("n%d_%s_wild" % [n, k]); n += 1
+	# a world saved before they came: they turn up once, and the dead stay dead
+	var s: Dictionary = JSON.parse_string(JSON.stringify(an.save_world())); _check(s.has("kinds"), "the save knows the kinds"); var others: int = s.animals.filter(func(e): return not e.k in AnimalManager.SINCE_21).size()
+	s.erase("kinds"); s.animals = s.animals.filter(func(e): return not e.k in AnimalManager.SINCE_21); s.first = 200
+	for d in an.deer: d.queue_free()
+	an.deer.clear(); an.by_id.clear(); _check(an.load_world(s, p.global_position), "an older world loads")
+	_check(kinds.all(func(k): return an.count_alive(k) >= an.targets[k]) and an.deer.filter(func(d): return not d.sp.key in AnimalManager.SINCE_21).size() == others, "the new kinds come, and nothing else (%d others, %d now)" % [others, an.deer.size()])
+	s = JSON.parse_string(JSON.stringify(an.save_world())); s.animals = s.animals.filter(func(e): return not e.k in AnimalManager.SINCE_21)
+	for d in an.deer: d.queue_free()
+	an.deer.clear(); an.by_id.clear(); an.load_world(s, p.global_position); _check(kinds.all(func(k): return an.count_alive(k) == 0), "once they are gone they stay gone")
 
 ## Geese crossing, and ravens over a carcass.
 func _birds() -> void:

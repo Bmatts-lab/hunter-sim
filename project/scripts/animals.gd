@@ -14,6 +14,10 @@ signal stepped(animal)          # a footfall of a calm animal close to the hunte
 
 const DOE_SCENE := preload("res://assets/sketchfab/doe.glb")
 const ELK_SCENE := preload("res://assets/sketchfab/elk.glb")
+## Moose, pronghorn and bighorn (0.21): the same skeleton and clips as the elk, prepared by tools/build_big_game.py
+const MOOSE_SCENE := preload("res://assets/sketchfab/moose.glb")
+const PRONGHORN_SCENE := preload("res://assets/sketchfab/pronghorn.glb")
+const BIGHORN_SCENE := preload("res://assets/sketchfab/bighorn.glb")
 const BEAR_SCENE := preload("res://assets/sketchfab/bear.glb")
 const TURKEY_SCENE := preload("res://assets/sketchfab/turkey.glb")
 ## Night predators (v0.10, the predator map). Non-commercial demo models: see CREDITS.md, replace before selling.
@@ -40,6 +44,15 @@ const SPECIES := {
 	"rm_elk": {"key": "rm_elk", "base": "elk", "name": "Rocky Mountain Elk", "male": "Bull", "female": "Cow", "base_pay": 500, "head": "RigHead_00", "tough": 1.6,
 		"weight_m": [280.0, 430.0], "weight_f": [200.0, 275.0], "scale": [0.88, 1.15], "zone": 1.5, "offset_z": 0.0, "eye_h": 1.85, "tint": Color(1.0, 0.94, 0.82),
 		"walk": 1.4, "trot": 5.0, "run": 13.0, "sight": 165.0, "hearing": 1.0, "smell": 150.0, "group": 10.0, "male_ratio": 0.3, "print": 1.55},
+	"moose": {"key": "moose", "base": "moose", "name": "Moose", "male": "Bull", "female": "Cow", "base_pay": 1000, "head": "RigHead_00", "tough": 2.0,
+		"weight_m": [320.0, 560.0], "weight_f": [270.0, 390.0], "scale": [0.96, 1.18], "zone": 1.35, "lift": 0.25, "offset_z": 0.0, "eye_h": 1.6, "tint_f": Color(1.2, 1.17, 1.1), "cover": 0.5,
+		"walk": 1.3, "trot": 4.5, "run": 13.0, "sight": 110.0, "hearing": 1.2, "smell": 170.0, "group": 1.0, "male_ratio": 0.5, "print": 2.0},
+	"pronghorn": {"key": "pronghorn", "base": "pronghorn", "name": "Pronghorn", "male": "Buck", "female": "Doe", "base_pay": 290, "head": "RigHead_00", "tough": 0.9,
+		"weight_m": [42.0, 62.0], "weight_f": [34.0, 50.0], "scale": [0.58, 0.68], "zone": 1.2, "offset_z": 0.0, "eye_h": 1.65, "cover": -1.2, "herd_min": 4,
+		"walk": 1.3, "trot": 5.0, "run": 19.0, "sight": 260.0, "hearing": 0.8, "smell": 110.0, "group": 10.0, "male_ratio": 0.3, "print": 0.92},
+	"bighorn": {"key": "bighorn", "base": "bighorn", "name": "Bighorn Sheep", "male": "Ram", "female": "Ewe", "base_pay": 1150, "head": "RigHead_00", "tough": 1.2,
+		"weight_m": [75.0, 135.0], "weight_f": [50.0, 80.0], "scale": [0.55, 0.72], "zone": 1.15, "offset_z": 0.0, "eye_h": 1.6, "cover": -0.4, "up": 1.6, "steep": 0.26, "herd_min": 4,
+		"walk": 1.1, "trot": 3.8, "run": 11.0, "sight": 230.0, "hearing": 0.9, "smell": 130.0, "group": 8.0, "male_ratio": 0.4, "print": 1.05},
 	"bear": {"key": "bear", "base": "bear", "name": "Black Bear", "male": "Boar", "female": "Sow", "base_pay": 700, "head": "RigHead_021", "tough": 1.4,
 		"weight_m": [110.0, 250.0], "weight_f": [70.0, 140.0], "scale": [0.78, 1.02], "zone": 1.2, "offset_z": 0.0, "eye_h": 0.9, "tint": Color(0.33, 0.29, 0.28),
 		"walk": 1.1, "trot": 3.5, "run": 11.0, "sight": 75.0, "hearing": 1.1, "smell": 200.0, "group": 1.0, "male_ratio": 0.5, "print": 1.5},
@@ -62,7 +75,11 @@ const SPECIES := {
 		"weight_m": [7.5, 11.5], "weight_f": [3.6, 5.4], "scale": [0.82, 1.08], "model_scale": 235.0, "zone": 0.4, "offset_z": 0.0, "eye_h": 0.75,
 		"walk": 0.8, "trot": 2.4, "run": 6.5, "sight": 175.0, "hearing": 1.25, "smell": 12.0, "group": 8.0, "male_ratio": 0.35, "print": 0.55},
 }
-const SCENES := {"deer": DOE_SCENE, "elk": ELK_SCENE, "bear": BEAR_SCENE, "turkey": TURKEY_SCENE, "coyote": COYOTE_SCENE, "fox": FOX_SCENE,
+## Kinds built on the same skeleton that carry antlers or horns: the males' weight goes by age, all of them stamp and look back.
+const HOOFED := ["deer", "elk", "moose", "pronghorn", "bighorn"]
+## Came with 0.21: put out once in a world saved before that.
+const SINCE_21 := ["moose", "pronghorn", "bighorn"]
+const SCENES := {"moose": MOOSE_SCENE, "pronghorn": PRONGHORN_SCENE, "bighorn": BIGHORN_SCENE, "deer": DOE_SCENE, "elk": ELK_SCENE, "bear": BEAR_SCENE, "turkey": TURKEY_SCENE, "coyote": COYOTE_SCENE, "fox": FOX_SCENE,
 	"raccoon": RACCOON_SCENE, "bobcat": BOBCAT_SCENE}
 ## Animals with only a few clips (no death clip: they tip over). walk: paced to the ground speed (pace = m/s at
 ## speed_scale 1 and size 1); idle: standing still (idle_hold: freeze that clip at this time); alert: watching
@@ -83,7 +100,8 @@ const SIMPLE := {
 }
 ## Small, quick animals: simulated in detail and animated at full rate only within a shorter range.
 ## The young of each kind: how heavy against a small female, how big, and what they are called.
-const YOUNG := {"deer": {"weight": 0.42, "size": 0.7, "name": "Fawn"}, "elk": {"weight": 0.4, "size": 0.68, "name": "Calf"}, "bear": {"weight": 0.25, "size": 0.55, "name": "Cub"}}
+const YOUNG := {"deer": {"weight": 0.42, "size": 0.7, "name": "Fawn"}, "elk": {"weight": 0.4, "size": 0.68, "name": "Calf"}, "bear": {"weight": 0.25, "size": 0.55, "name": "Cub"},
+	"moose": {"weight": 0.32, "size": 0.62, "name": "Calf"}, "pronghorn": {"weight": 0.42, "size": 0.68, "name": "Fawn"}, "bighorn": {"weight": 0.38, "size": 0.66, "name": "Lamb"}}
 var skins := {}                  # build -> skin (see Deer._shape_body)
 const SMALL := ["turkey", "coyote", "fox", "raccoon", "bobcat"]
 var targets := {}              # species key -> head count for the current reserve
@@ -125,7 +143,7 @@ func _prepare_assets() -> void:
 	var model_scale := sk.global_transform.basis.get_scale().x
 	native_speed["deer"] = normalize_doe_anims(ap, sk.global_transform.basis.get_scale().x, "deer")
 	_set_loops(ap)
-	for key in ["elk", "bear"]:
+	for key in ["elk", "bear", "moose", "pronghorn", "bighorn"]:
 		var m: Node3D = SCENES[key].instantiate(); add_child(m)
 		var map: AnimationPlayer = m.find_children("*", "AnimationPlayer", true, false)[0]
 		var msk: Skeleton3D = m.find_children("*", "Skeleton3D", true, false)[0]
@@ -179,9 +197,9 @@ static func _orient_model(m: Node3D, offset_z := BODY_OFFSET_Z) -> void:
 
 const BODY_OFFSET_Z := 0.28
 ## Half-width of each species' body for collisions (scaled by the animal's size).
-const BODY_R := {"deer": 0.26, "elk": 0.4, "bear": 0.4, "turkey": 0.16, "coyote": 0.14, "fox": 0.1, "raccoon": 0.12, "bobcat": 0.12}
+const BODY_R := {"moose": 0.42, "pronghorn": 0.36, "bighorn": 0.38, "deer": 0.26, "elk": 0.4, "bear": 0.4, "turkey": 0.16, "coyote": 0.14, "fox": 0.1, "raccoon": 0.12, "bobcat": 0.12}
 ## Room a herd member needs where it is placed (spine half-length + width).
-const SPAWN_CLEAR := {"deer": 1.4, "elk": 2.1, "bear": 1.6, "turkey": 0.6, "coyote": 0.9, "fox": 0.6, "raccoon": 0.6, "bobcat": 0.7}
+const SPAWN_CLEAR := {"moose": 2.3, "pronghorn": 1.3, "bighorn": 1.3, "deer": 1.4, "elk": 2.1, "bear": 1.6, "turkey": 0.6, "coyote": 0.9, "fox": 0.6, "raccoon": 0.6, "bobcat": 0.7}
 static var _normalized_keys := {}
 
 ## The doe's clips disagree on the root bone (Walk is exported flipped 180°) and carry root motion.
@@ -248,6 +266,7 @@ func spawn_group(center: Vector3, key := "deer") -> void:
 	var sp: Dictionary = SPECIES[key]
 	var size := 1 + int(rng.randf() * rng.randf() * sp.group)
 	if sp.base == "elk": size = maxi(size, 3)
+	size = maxi(size, int(sp.get("herd_min", 1)))
 	var group := {"leader": null, "members": [], "alarm_at": -100.0, "need": "feed"}
 	for i in size:
 		var p: Vector3 = world.find_spawn(center.x, center.z, 14.0 + size * 2.0, false, SPAWN_CLEAR[sp.base])
@@ -267,7 +286,7 @@ func spawn_group(center: Vector3, key := "deer") -> void:
 func _add_young(group: Dictionary) -> void:
 	for m in group.members.duplicate():
 		if m.male or m.dead or m.young or not YOUNG.has(m.sp.base) or rng.randf() > (0.35 if m.sp.base == "deer" else (0.5 if m.sp.base == "bear" else 0.3)): continue
-		var n := 1 if m.sp.base == "elk" else (1 + int(rng.randf() < 0.3) if m.sp.base == "deer" else rng.randi_range(1, 3))
+		var n := rng.randi_range(1, 3) if m.sp.base == "bear" else (1 + int(rng.randf() < 0.3) if m.sp.base in ["deer", "pronghorn"] else 1)
 		for i in n:
 			var d := Deer.new(); d.mgr = self; d.world = world; d.group = group; d.sp = m.sp; add_child(d)
 			d.init(rng.randf() < 0.5, world.find_spawn(m.global_position.x, m.global_position.z, 5.0, false, 0.8), m.heading, {"yg": true, "yr": 0.4})
@@ -286,15 +305,30 @@ func put(key: String, male: bool, at: Vector3, h: float, pose: String):
 	return d
 
 func _place(key: String, avoid: Vector3, min_dist: float) -> bool:
-	for i in 60:
+	var base: String = SPECIES[key].base; var picky: bool = base in ["moose", "pronghorn", "bighorn"]
+	for i in (500 if picky else 60):
 		# deer: half the herds on open feeding ground; elk like meadows; bears keep to timber
-		var base: String = SPECIES[key].base
-		var open: bool = base == "elk" or (base == "deer" and rng.randf() < 0.5)
+		var open: bool = base in ["elk", "pronghorn"] or (base == "deer" and rng.randf() < 0.5)
 		var p: Vector3 = world.find_spawn(0, 0, 900.0, open)
-		if p.distance_to(avoid) < min_dist or p.y > float(Reserve.cfg.treeline) + 45.0: continue
+		if p.distance_to(avoid) < min_dist or p.y > float(Reserve.cfg.treeline) + (110.0 if base == "bighorn" else 45.0): continue
+		if picky and i < 440 and not haunt(base, p): continue
 		if base == "bear" and world.density_at(p.x, p.z) < 0.3: continue
 		spawn_group(p, key); return true
 	return false
+
+## Is this the kind of place it lives in? Moose keep by the water, pronghorn out in the wide open, bighorn beside steep ground.
+func haunt(base: String, p: Vector3) -> bool:
+	var wet := 0; var steep := 0; var bare := 0
+	for k in 16:
+		var a := k * TAU / 8.0; var r := 45.0 if k < 8 else 85.0; var x := p.x + sin(a) * r; var z := p.z + cos(a) * r
+		if world.height_at(x, z) < world.WATER_LEVEL: wet += 1
+		elif world.density_at(x, z) < 0.22: bare += 1
+		if world.slope_at(x, z) > 0.17: steep += 1
+	match base:
+		"moose": return wet >= 1
+		"pronghorn": return bare >= 13 and steep <= 2
+		"bighorn": return steep >= 5
+	return true
 
 func count_alive(key: String) -> int:
 	var n := 0
@@ -302,12 +336,13 @@ func count_alive(key: String) -> int:
 		if not d.dead and not d.young and d.sp.key == key: n += 1
 	return n
 
-func populate(avoid: Vector3, _groups := 0) -> void:
+func populate(avoid: Vector3, only := []) -> void:
 	for key in targets:
+		if only.size() and not key in only: continue
 		var tries := 0
 		while count_alive(key) < targets[key] and tries < 400:
 			tries += 1; _place(key, avoid, 200.0)
-	first_count = alive()
+	if only.is_empty(): first_count = alive()
 
 ## One alarm sound per herd, not one per animal.
 func alarm_sound(src) -> void:
@@ -387,7 +422,7 @@ func on_call(id: String, pos: Vector3) -> int:
 	var n := 0
 	for a in deer:
 		if a.dead or a.state != "graze": continue
-		var fight: bool = base in ["grunt", "rattle"] and a.sp.base == "deer"        # a rival: talk between bucks
+		var fight: bool = base in ["grunt", "rattle"] and a.sp.base == "deer" or base == "grunt" and a.sp.base == "moose"        # a rival: talk between bucks (or bulls)
 		if a.sp.base != base and not fight and not (base == "predator" and a.sp.base in ["coyote", "fox", "bobcat"]): continue
 		var d: float = a.global_position.distance_to(pos)
 		if d > reach: continue
@@ -399,7 +434,7 @@ func on_call(id: String, pos: Vector3) -> int:
 			a.awareness = minf(1.0, a.awareness + 0.45); a.threat = pos; continue    # a call from right here is suspicious
 		var chance := 0.55 if base == "deer" else (0.8 if a.male else (0.35 if base == "elk" else 0.0))
 		if base == "deer" and Season.rut() and a.male: chance = 0.8                 # a doe's voice, in November
-		if fight: chance = a.answers(base)
+		if fight: chance = a.answers(base) if a.sp.base == "deer" else (0.7 if Season.rut() else 0.3)
 		if base == "predator": chance = {"coyote": 0.75, "fox": 0.6}.get(a.sp.base, 0.45)   # a free meal: both sexes come; bobcats are warier
 		if a.called_n > 3: chance *= 0.25                                          # call-shy
 		if rng.randf() < chance:
@@ -565,7 +600,7 @@ func save_world() -> Dictionary:
 				prints.append([who[tracks.owner_id[i]]] + _v(tracks.pos[i]) + [snappedf(tracks.head[i], 0.01), snappedf(tracks.stamp[i], 0.001), snappedf(tracks.spd[i], 0.1)])
 	if not who.is_empty():
 		for b in blood_pool: drops.append(_v(b.global_position) + [snappedf(b.size.x, 0.01), snappedf(b.size.z, 0.01), snappedf(b.rotation.y, 0.1)])
-	return {"v": 1, "season": Season.id(), "sign": signs.save() if signs != null else [], "clock": tracks.clock if tracks != null else 0.0, "first": first_count, "herds": herds.map(func(g): return snappedf(wary(g), 0.01)), "animals": list, "prints": prints.slice(-1500), "blood": drops}
+	return {"v": 1, "kinds": targets.keys(), "season": Season.id(), "sign": signs.save() if signs != null else [], "clock": tracks.clock if tracks != null else 0.0, "first": first_count, "herds": herds.map(func(g): return snappedf(wary(g), 0.01)), "animals": list, "prints": prints.slice(-1500), "blood": drops}
 
 static func _v(p) -> Array: return [] if p == null else [snappedf(p.x, 0.01), snappedf(p.y, 0.01), snappedf(p.z, 0.01)]
 static func _from(a) -> Variant: return Vector3(a[0], a[1], a[2]) if a is Array and a.size() == 3 else null
@@ -574,7 +609,7 @@ var first_count := 0             # how many animals this reserve held when it wa
 var _trails := {}                # prints and blood waiting for the track system (it is made after the animals)
 
 ## Puts a saved world back. False when there is none to put back (then the reserve is filled afresh).
-func load_world(s: Dictionary) -> bool:
+func load_world(s: Dictionary, avoid := Vector3.ZERO) -> bool:
 	if int(s.get("v", 0)) != 1 or not s.get("animals") is Array: return false
 	var herds := []; var older := false
 	for w in s.get("herds", []): herds.append({"leader": null, "members": [], "alarm_at": -100.0, "need": "feed", "wary": float(w), "wary_at": Time.get_ticks_msec()})
@@ -608,7 +643,10 @@ func load_world(s: Dictionary) -> bool:
 		if d.bleed_rate > 0.0 or not d.wounds.is_empty():
 			d.flee_from = d.hit_pos if d.hit_pos != null else p; d.set_state("wounded"); d.bedded = bool(h.bedded)
 	if older: for g in herds: _add_young(g)
-	first_count = maxi(int(s.get("first", 0)), alive())
+	# kinds that came to this reserve with a later version of the game are put out once; nothing else comes back
+	var known: Array = s.get("kinds", targets.keys().filter(func(k): return not k in SINCE_21)); var fresh := targets.keys().filter(func(k): return not k in known); var had := alive()
+	if fresh.size(): populate(avoid, fresh)
+	first_count = maxi(int(s.get("first", 0)) + alive() - had, alive())
 	_trails = s
 	return true
 
@@ -869,6 +907,9 @@ class Deer extends Node3D:
 	var bedded := false
 	var antler_big := false
 	var points := 0
+	var horn := 0.0               # horns that are measured, not counted: inches along the curve
+	## What it carries, in the words the binoculars and the harvest screen use.
+	func rack() -> String: return "%d pts" % points if points > 0 else ("horns %d in" % roundi(horn) if horn > 0.0 else "")
 	var antler_size := 0.0
 	var shots_taken := 0
 	var first_hit_dist := -1.0
@@ -913,7 +954,7 @@ class Deer extends Node3D:
 		young = bool(fixed.get("yg", false))
 		years = float(fixed.get("yr", _roll_years()))
 		weight_kg = lerpf(wr[0], wr[1], pow(rnd.randf(), 1.3))
-		if male and sp.base in ["deer", "elk"]: weight_kg = lerpf(wr[0], wr[1], clampf(pow(clampf((years - 1.0) / 5.5, 0.0, 1.0), 0.7) * 0.86 + rnd.randf() * 0.14, 0.0, 1.0))
+		if male and sp.base in HOOFED: weight_kg = lerpf(wr[0], wr[1], clampf(pow(clampf((years - 1.0) / 5.5, 0.0, 1.0), 0.7) * 0.86 + rnd.randf() * 0.14, 0.0, 1.0))
 		if young: weight_kg = sp.weight_f[0] * YOUNG[sp.base].weight * rnd.randf_range(0.85, 1.15)
 		if fixed.has("w"): weight_kg = float(fixed.w)
 		antler_per_side = int(fixed.get("ps", 0)); antler_variant = int(fixed.get("av", -1))
@@ -960,6 +1001,7 @@ class Deer extends Node3D:
 					m.rim_enabled = true; m.rim = 0.3 if sp.base in SMALL else 0.5; m.rim_tint = 0.75           # light catching the edge of the coat
 					if sp.base == "bear": m.roughness = 0.62; m.metallic_specular = 0.4     # a glossy, oily coat
 					if sp.has("tint"): m.albedo_color = sp.tint                     # coat colour of this kind
+					if sp.has("tint_f") and not male: m.albedo_color = sp.tint_f
 					mi.set_surface_override_material(si, m)
 		_shape_body()
 		if sp.base == "deer" and male and not young: _add_antlers()
@@ -967,6 +1009,16 @@ class Deer extends Node3D:
 			var age := clampf(inverse_lerp(sp.weight_m[0], sp.weight_m[1], weight_kg), 0.0, 1.0)
 			for mi in model.find_children("Chifre*", "MeshInstance3D", true, false): mi.visible = male and not young
 			if male and not young: points = 8 + int(age * 3.99) * 2; antler_size = lerpf(0.7, 1.0, age)
+		if sp.base in SINCE_21:
+			var grown := clampf((years - 1.5) / 5.0, 0.0, 1.0); var old := male and not young; climb = sp.has("steep")
+			for mi in model.find_children("Horn*", "MeshInstance3D", true, false):
+				var full := str(mi.name).begins_with("HornM"); mi.visible = old if full else (not old and (sp.base == "pronghorn" or not young))
+				if full and sp.base != "pronghorn": mi.transform = mi.transform.scaled_local(Vector3.ONE * (lerpf(0.5, 1.0, pow(grown, 0.7)) if sp.base == "moose" else lerpf(0.55, 1.0, pow(grown, 0.7))))
+			if old:
+				antler_size = lerpf(0.5, 1.0, pow(grown, 0.7)); var bit := fposmod(weight_kg * 7.31, 1.0)              # the same on every PC
+				if sp.base == "moose": points = 6 + int(grown * 5.5 + bit * 1.4) * 2
+				elif sp.base == "bighorn": horn = lerpf(17.0, 37.0, pow(grown, 0.7)) + bit * 4.0
+				else: horn = lerpf(9.0, 14.0, pow(grown, 0.7)) + bit * 2.5
 		heading = h
 		home = pos
 		global_position = pos
@@ -1009,12 +1061,12 @@ class Deer extends Node3D:
 	## Every deer is the same model, so the build is changed in the skin: a grown buck has a thick neck and a deep chest, a
 	## yearling is slim, a fawn has a big head on a thin neck. Done in the bind poses, so it costs nothing while it moves.
 	func _shape_body() -> void:
-		if not sp.base in ["deer", "elk", "bear"]: return
+		if not sp.base in HOOFED and sp.base != "bear": return
 		var k := {"neck": 1.0, "chest": 1.0, "belly": 1.0, "head": 1.0}; var id := "f"
 		if young: k = {"neck": 0.84, "chest": 0.9, "belly": 0.88, "head": 1.2}; id = "y"
 		elif male and sp.base != "bear":
 			var g := clampf((years - 1.5) / 4.0, 0.0, 1.0); id = "m%d" % roundi(g * 4.0); g = roundi(g * 4.0) / 4.0
-			k = {"neck": lerpf(1.0, 1.42, g) if sp.base == "deer" else lerpf(1.0, 1.15, g), "chest": lerpf(0.98, 1.17, g), "belly": lerpf(0.96, 1.08, g), "head": lerpf(1.0, 1.05, g)}
+			k = {"neck": lerpf(1.0, {"deer": 1.42, "bighorn": 1.2, "pronghorn": 1.08}.get(sp.base, 1.15), g), "chest": lerpf(0.98, 1.17, g), "belly": lerpf(0.96, 1.08, g), "head": lerpf(1.0, 1.05, g)}
 		elif male: k = {"neck": 1.12, "chest": 1.08, "belly": 1.05, "head": 1.06}; id = "m"
 		else: return
 		var part := {}                                    # bone -> how much thicker
@@ -1060,6 +1112,8 @@ class Deer extends Node3D:
 			if sp.base == "bear": return snappedf(weight_kg * 1.1, 0.1)
 			if SIMPLE.has(sp.base): return snappedf(weight_kg * 1.5, 0.1)          # predators: scored on the pelt (body size)
 			if sp.base == "elk": return snappedf(points * 14.0 + antler_size * 90.0 + weight_kg * 0.2, 0.1) if male else snappedf(weight_kg * 0.35, 0.1)
+			if sp.base == "moose": return snappedf(points * 9.0 + antler_size * 110.0 + weight_kg * 0.2, 0.1) if male else snappedf(weight_kg * 0.3, 0.1)
+			if horn > 0.0: return snappedf(horn * (4.4 if sp.base == "bighorn" else 5.2), 0.1)
 			if male: return snappedf(points * 9.0 + antler_size * 60.0 + weight_kg * 0.35, 0.1)
 			return snappedf(weight_kg * 0.6, 0.1)
 
@@ -1119,7 +1173,7 @@ class Deer extends Node3D:
 		var f := Vector3(sin(h), 0.0, cos(h))
 		var a: Vector3 = p + f * (body_front + look)
 		var ha: float = world.height_at(a.x, a.z)
-		if (ha < world.WATER_LEVEL - (1.1 if lure != null else 0.2) and state == "graze") or ha < world.WATER_LEVEL - 1.9: return true
+		if (ha < world.WATER_LEVEL - (1.1 if lure != null or sp.base == "moose" else 0.2) and state == "graze") or ha < world.WATER_LEVEL - 1.9: return true
 		var steep: float = world.slope_at(a.x, a.z)               # 1 - cos(angle): 0.24 is 40 degrees
 		if steep > 0.55 or (state == "graze" and lure == null and not climb and steep > 0.24 and steep > world.slope_at(p.x, p.z)) or not world.in_bounds(a.x, a.z, 60.0): return true
 		# anything solid in the body's path: probe halfway and at the far end, a little wider than the body
@@ -1220,7 +1274,7 @@ class Deer extends Node3D:
 			set_state("alert", 4.0 + rnd.randf() * 6.0)
 			mgr.herd_alert(self, threat)
 			if not snorted and rnd.randf() < 0.3: snorted = true; mgr.snort.emit(self)
-			elif sp.base in ["deer", "elk"] and rnd.randf() < 0.45: mgr.stomped.emit(self)      # stamp to make the danger move
+			elif sp.base in HOOFED and rnd.randf() < 0.45: mgr.stomped.emit(self)      # stamp to make the danger move
 
 	func hear_shot(origin: Vector3, loud := 650.0, muffled := false) -> void:
 		if dead: return
@@ -1244,7 +1298,7 @@ class Deer extends Node3D:
 		if was_calm:
 			# deer and elk that weren't shot at often stop once, 60-170 m out, to look back at what scared them
 			var odds := 0.15 if cause == "shot" else (0.35 if cause == "scent" else 0.55)
-			look_d = rnd.randf_range(60.0, 170.0) if sp.base in ["deer", "elk"] and rnd.randf() < odds else 0.0
+			look_d = rnd.randf_range(60.0, 170.0) if sp.base in HOOFED and rnd.randf() < odds else 0.0
 		if state != "wounded": set_state("flee", 10.0 + rnd.randf() * 10.0)
 		if was_calm:
 			mgr.alarm_sound(self); mgr.spooked.emit(self, cause); mgr.herd_alarm(self, from)
@@ -1366,6 +1420,9 @@ class Deer extends Node3D:
 					if sp.base == "elk":
 						call_t = rnd.randf_range(50.0, 140.0) if male and rut else rnd.randf_range(150.0, 400.0)
 						mgr.called.emit(self, "bugle" if male else "mew")
+					elif sp.base == "moose":
+						call_t = rnd.randf_range(60.0, 160.0) if male and rut else rnd.randf_range(300.0, 800.0)
+						if male and rut: mgr.called.emit(self, "moose")
 					elif sp.base == "deer":
 						call_t = rnd.randf_range(240.0, 700.0)
 						if not male: mgr.called.emit(self, "bleat")
@@ -1411,7 +1468,8 @@ class Deer extends Node3D:
 						var off := (k - 3) * 0.3
 						var dv := away.rotated(Vector3.UP, off)
 						var q := global_position + dv * 45.0
-						var score: float = world.density_at(q.x, q.z) * 0.8 + cos(off) * 1.0
+						var score: float = world.density_at(q.x, q.z) * float(sp.get("cover", 0.8)) + cos(off) * 1.0          # pronghorn trust their legs, and keep to the open
+						if sp.has("up"): score += clampf((world.height_at(q.x, q.z) - global_position.y) / 30.0, -0.6, 0.6) * float(sp.up)          # sheep go up
 						if not world.in_bounds(q.x, q.z, 60.0): score -= 2.0
 						if score > best: best = score; flee_dir = dv
 				turn_to = global_position + flee_dir * 30.0
@@ -1649,7 +1707,7 @@ class Deer extends Node3D:
 					for i in 16:
 						var ang := rnd.randf() * TAU; var r := rnd.randf_range(45.0, 230.0)
 						var c := home + Vector3(sin(ang) * r, 0, cos(ang) * r)
-						if world.in_bounds(c.x, c.z, 90.0) and world.slope_at(c.x, c.z) < 0.13 and _suits(c, group.need):
+						if world.in_bounds(c.x, c.z, 90.0) and world.slope_at(c.x, c.z) < float(sp.get("steep", 0.13)) and _suits(c, group.need):
 							home = c; goal = c; break
 			resting = group.need == "rest" and goal == null and _suits(global_position, "rest")
 		else:
@@ -1657,6 +1715,9 @@ class Deer extends Node3D:
 
 	func _suits(p: Vector3, need: String) -> bool:
 		var h: float = world.height_at(p.x, p.z); var d: float = world.density_at(p.x, p.z)
+		if sp.base == "moose" and need == "feed": return h > -0.7 and h < 1.6                              # water plants and willows, belly deep if need be
+		if sp.base == "pronghorn" and need == "rest": return h > 1.5 and d < 0.15                          # in the open, where they see anything coming
+		if sp.base == "bighorn" and need == "rest": return h > 1.5 and d < 0.4 and world.slope_at(p.x, p.z) > 0.06          # on the slope
 		match need:
 			"feed": return h > 1.2 and d < 0.2
 			"drink": return h > 0.15 and h < 1.7
@@ -1668,7 +1729,7 @@ class Deer extends Node3D:
 		var r := 12.0 if leader != null and leader != self else 60.0
 		for i in 6:
 			var g := Vector3(base.x + rnd.randf_range(-r, r), 0, base.z + rnd.randf_range(-r, r))
-			if world.height_at(g.x, g.z) > 1.0 and world.slope_at(g.x, g.z) < 0.13 and world.in_bounds(g.x, g.z, 80.0):
+			if world.height_at(g.x, g.z) > (-0.7 if sp.base == "moose" else 1.0) and world.slope_at(g.x, g.z) < float(sp.get("steep", 0.13)) and world.in_bounds(g.x, g.z, 80.0):
 				goal = g; return
 		if self == leader and rnd.randf() < 0.15:
 			home += Vector3(rnd.randf_range(-100, 100), 0, rnd.randf_range(-100, 100))
@@ -1688,6 +1749,7 @@ class Deer extends Node3D:
 		var up := global_transform.basis.y.normalized()
 		var head := bone_pos("RigHead_00"); var neck := bone_pos("RigNeck1_019")
 		var chest := bone_pos("RigChest_013"); var spine := bone_pos("RigSpine1_011"); var pelvis := bone_pos("RigPelvis_02")
+		if sp.has("lift"): var lift: Vector3 = up * scale_f * float(sp.lift); neck += lift; chest += lift; spine += lift; pelvis += lift          # a moose stands taller than its bones: its chest is carried above them
 		var fwd := (chest - pelvis).normalized()
 		var s: float = scale_f * sp.zone
 		return [

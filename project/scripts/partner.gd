@@ -281,6 +281,7 @@ func _watch(dt: float, h) -> void:
 static func describe(a) -> String:
 	if a.protected(): return "%s with young, so leave her be" % a.sp.name
 	if a.points > 0: return "%s, %s %d points" % [a.sp.name, "maybe" if a.points < 8 else "a good one,", a.points]
+	if a.horn > 0.0: return "%s, %s, horns about %d inches" % [a.sp.name, a.sex_name.to_lower(), roundi(a.horn / 2.0) * 2]
 	return "%s, %s" % [a.sp.name, a.sex_name.to_lower()]
 
 # ------------------------------------------------------------ the line of fire

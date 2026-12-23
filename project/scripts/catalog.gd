@@ -101,7 +101,7 @@ const GEAR := {
 	"scope_lr": {"name": "4-16x50 Long-Range Scope", "price": 1300, "desc": "Fits every bolt rifle. Zoom from 4x to 16x for cross-canyon shots."},
 	"binos_rf": {"name": "10x42 Rangefinder Binoculars", "price": 960, "desc": "Zoom 6-12x and laser ranging to 1,500 m. The basic pair is fixed 8x and ranges to 300 m."},
 	"call_deer": {"name": "Deer Bleat Call", "price": 225, "desc": "Doe bleat can. Deer within about 200 m may walk in to look. Works on all deer."},
-	"call_grunt": {"name": "Grunt Call", "price": 110, "desc": "Talks like a buck. In the rut, bucks within about 230 m come to see who it is; at other times only now and then."},
+	"call_grunt": {"name": "Grunt Call", "price": 110, "desc": "Talks like a buck. In the rut, bucks within about 230 m come to see who it is; at other times only now and then. Bull moose answer it too."},
 	"rattle": {"name": "Rattling Antlers", "price": 160, "desc": "A pair of shed antlers to knock together, like two bucks fighting. In the rut it can bring a mature buck from 450 m away, in a hurry. Does and young bucks keep clear."},
 	"call_elk": {"name": "Elk Bugle Tube", "price": 360, "desc": "Challenge bugle. Bulls within 450 m may answer and come in; cows drift toward it."},
 	"call_turkey": {"name": "Turkey Gobble Call", "price": 175, "desc": "Shaker tube that throws a gobble. Toms within 350 m may gobble back and walk in; hens ignore it."},

@@ -168,7 +168,7 @@ func _build() -> void:
 	if Game.lesson != "": pass                          # a lesson puts out its own animals, and nothing of it is saved
 	elif not animals.puppets:
 		saved = Game.load_world(Reserve.id)
-		if not animals.load_world(saved): saved = {}; animals.populate(player.global_position)
+		if not animals.load_world(saved, player.global_position): saved = {}; animals.populate(player.global_position)
 	var tr := TrackScript.new(); add_child(tr); tr.setup(world); animals.tracks = tr
 	if Game.lesson == "": animals.load_trails()
 	for d in animals.deer:
@@ -647,10 +647,10 @@ func _on_called(a, kind: String) -> void:
 	if passing and Time.get_ticks_msec() < _call_at: return
 	_call_at = Time.get_ticks_msec() + 1500
 	var dist: float = a.global_position.distance_to(player.global_position)
-	var reach: float = {"bugle": 900.0, "mew": 300.0, "bleat": 170.0, "gobble": 450.0, "grunt": 130.0, "yip": 1500.0, "bark": 600.0}[kind]
+	var reach: float = {"bugle": 900.0, "mew": 300.0, "bleat": 170.0, "gobble": 450.0, "grunt": 130.0, "moose": 380.0, "yip": 1500.0, "bark": 600.0}[kind]
 	if dist > reach: return
 	sfx.animal_call(kind, a.global_position)
-	var what: String = {"bugle": "Elk bugle", "mew": "Elk cow call", "bleat": "Deer bleat", "gobble": "Turkey gobble", "grunt": "Buck grunting", "yip": "Coyotes yipping", "bark": "Fox barking"}[kind]
+	var what: String = {"bugle": "Elk bugle", "mew": "Elk cow call", "bleat": "Deer bleat", "gobble": "Turkey gobble", "grunt": "Buck grunting", "moose": "Bull moose grunting", "yip": "Coyotes yipping", "bark": "Fox barking"}[kind]
 	heard = {"text": what, "x": a.global_position.x, "z": a.global_position.z, "at": animals.tracks.clock}
 	if msg_cool <= 0.0:
 		msg_cool = 20.0
@@ -766,7 +766,7 @@ func _range_to_target() -> int:
 	if best:
 		var act: String = best.doing()
 		if best.dead: best.set_meta("found", true)         # seen lying there: the map may show it now
-		bino_id = "%s · %s%s · %s%s" % [best.sp.name, best.sex_name, (" · %d pts" % best.points) if best.points > 0 else "", act, "" if not best.protected() else (" · Protected" if best.young else " · With cubs: protected")]
+		bino_id = "%s · %s%s · %s%s" % [best.sp.name, best.sex_name, (" · " + best.rack()) if best.rack() != "" else "", act, "" if not best.protected() else (" · Protected" if best.young else " · With cubs: protected")]
 		return int(o.distance_to(best.global_position))
 	var s := 2.0
 	while s < 1600.0:
@@ -1133,7 +1133,7 @@ func _try_harvest() -> void:
 	if a.shots_taken > 2: pay *= 0.9; notes.append("Multiple shots −10%")
 	if a.protected() or a.has_meta("fine"):                     # the warden: nothing for it, and a fine (never more than he has)
 		if not a.has_meta("fine"): a.set_meta("fine", mini(int(Game.profile.cash), 250 if a.sp.base == "deer" else 500))
-		pay = -float(a.get_meta("fine")); notes = ["%s protected. The warden takes it and fines you" % ("Fawns, calves and cubs are" if a.young else "A sow with cubs is")]
+		pay = -float(a.get_meta("fine")); notes = ["%s protected. The warden takes it and fines you" % ("Fawns, calves, lambs and cubs are" if a.young else "A sow with cubs is")]
 	a.set_meta("pay", int(round(pay))); a.set_meta("clean", clean)
 	var best := 0.0; var had := false
 	for h in Game.profile.harvests: if h.species == a.sp.name: had = true; best = maxf(best, float(h.score))
@@ -1142,14 +1142,14 @@ func _try_harvest() -> void:
 	if a.hit_pos != null and a.death_pos != null: tracked = a.hit_pos.distance_to(a.death_pos)
 	hud.show_harvest({
 		"species": a.sp.name, "sex": a.sex_name, "weight": a.weight_kg,
-		"score_text": ("%s · %d pts" % [str(a.trophy_score), a.points]) if a.points > 0 else str(a.trophy_score),
+		"score_text": ("%s · %s" % [str(a.trophy_score), a.rack()]) if a.rack() != "" else str(a.trophy_score),
 		"distance": maxf(a.first_hit_dist, 0.0), "shots": maxi(a.shots_taken, 1), "tracked": tracked,
 		"organs": ", ".join(organs) if organs.size() else "Unknown", "pay": int(round(pay)), "weapon": wdef.name,
 		"notes": " · ".join(notes) if notes.size() else "Standard payout", "cards": a.get_meta("cards", []), "meat": meat_of(a) if pay > 0.0 else 0.0})
 	_photograph(a)
 
 ## Boneless meat an animal gives, in kilograms (nothing from predators).
-const MEAT := {"deer": 0.36, "elk": 0.38, "moose": 0.38, "bear": 0.3, "turkey": 0.45}
+const MEAT := {"deer": 0.36, "elk": 0.38, "moose": 0.38, "pronghorn": 0.36, "bighorn": 0.36, "bear": 0.3, "turkey": 0.45}
 const GIVE_PAY := 0.4                 # what a harvest still pays when the meat is given away: the hide and antlers
 static func meat_of(a) -> float: return a.weight_kg * float(MEAT.get(a.sp.base, 0.0))
 static func meals(kg: float) -> int: return roundi(kg * 2.2046 * 4.0)          # a quarter pound each
