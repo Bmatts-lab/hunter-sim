@@ -9,7 +9,7 @@ const AMMO := {
 		"desc": "100 gr soft-point. Flat and mild: right for deer, light for elk and bear."},
 	"a300": {"name": ".300 Magnum Soft-point", "short": ".300", "box": 20, "price": 75, "vel": 900.0, "drag": 0.00042, "power": 1.75, "pen": 1.3,
 		"desc": "180 gr bonded soft-point. Carries the energy for elk and bear at any sensible range."},
-	"a12buck": {"name": "12 GA 00 Buckshot", "short": "00 Buck", "box": 10, "price": 31, "vel": 400.0, "drag": 0.0032, "power": 0.27, "pen": 0.22, "pellets": 9, "spread": 0.02,
+	"a12buck": {"name": "12 GA 00 Buckshot", "short": "00 Buck", "box": 10, "price": 31, "vel": 400.0, "drag": 0.0032, "power": 0.27, "pen": 0.29, "pellets": 9, "spread": 0.02,
 		"desc": "Nine pellets. Devastating inside 35 m, useless much beyond 50."},
 	"a12slug": {"name": "12 GA Rifled Slug", "short": "Slug", "box": 10, "price": 39, "vel": 480.0, "drag": 0.0017, "power": 1.6, "pen": 0.8,
 		"desc": "One heavy slug. Hits like a truck out to about 90 m, then drops fast."},

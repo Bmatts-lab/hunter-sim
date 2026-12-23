@@ -11,6 +11,7 @@ Versions follow MAJOR.MINOR.PATCH: PATCH = bug fixes, MINOR = new features/conte
 - **You can see them breathe** on cold mornings, and yourself too.
 - **Fixed for "Older PCs (OpenGL)" mode: blood was never drawn there.** Now you can follow a blood trail in that mode too.
 - Fixed: with the color setting that makes blood blue, it could turn red again a few steps away.
+- Fixed: a close, perfect heart shot with buckshot on an elk only counted now and then, depending on how it stood.
 - Fixed: the guide for new hunters could send you in from the wrong side of the wind when there was water or a steep slope in the way.
 
 ## 0.19.0 — 2026-12-22

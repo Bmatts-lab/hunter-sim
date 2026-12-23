@@ -239,7 +239,8 @@ func set_hotbar(items: Array, index: int) -> void:
 func show_toast(msg: String, secs := 2.5) -> void:
 	toast.text = Controls.t(msg); toast.modulate.a = 1.0 if msg != "" else 0.0; toast_t = secs
 	# as wide as it needs to be; long ones wrap instead of running off a small screen
-	var w := minf(1040.0, minf(root.size.x - 40.0, toast.get_theme_font("font").get_multiline_string_size(toast.text, HORIZONTAL_ALIGNMENT_LEFT, -1, 19).x + 34.0))
+	var need: float = toast.get_theme_font("font").get_multiline_string_size(toast.text, HORIZONTAL_ALIGNMENT_LEFT, -1, 19).x + 34.0; var w := minf(1040.0, minf(root.size.x - 40.0, need))
+	toast.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART if need > w else TextServer.AUTOWRAP_OFF          # (a wrapping label stays as tall as the last one was)
 	toast.offset_left = -w * 0.5; toast.offset_right = w * 0.5; toast.offset_bottom = toast.offset_top
 
 func hit_marker() -> void:

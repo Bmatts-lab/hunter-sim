@@ -2069,6 +2069,7 @@ func _vitals() -> void:
 		var side := Vector3(cos(a.heading), 0, -sin(a.heading))
 		if w.height_at(at.x + side.x * 4.0, at.z + side.z * 4.0) > w.height_at(at.x - side.x * 4.0, at.z - side.z * 4.0): side = -side      # from downhill, over clear air
 		var other := {}
+		print("%s: %.0f kg, size %.2f" % [key, a.weight_kg, a.scale_f])
 		for aid in Catalog.AMMO:
 			var am: Dictionary = Catalog.AMMO[aid]
 			var n := {"Heart": 0, "Lungs": 0}; var tries := 60
@@ -2190,6 +2191,10 @@ func _trophy() -> void:
 		a.global_position = at; a.home = at; a.goal = null; a.lure = null; a.resting = false; a.set_state("graze", 60.0); a.speed = 0.0
 		var quarter := n % 2 == 1
 		var side := Vector3(cos(a.heading), 0, -sin(a.heading)); var fwd := Vector3(sin(a.heading), 0, cos(a.heading))
+		for i in 60:                                              # nothing between him and the animal
+			var stand: Vector3 = at + (side * 12.0 - (fwd * 9.0 if quarter else Vector3.ZERO)); stand.y = w.height_at(stand.x, stand.z)
+			if _lane_clear(w, stand + Vector3(0, 1.6, 0), at + Vector3(0, 0.8 * a.scale_f, 0)): break
+			at = w.find_spawn(at.x, at.z, 60.0, true, 4.0); a.global_position = at; a.home = at
 		p.spawn(at + (side * 12.0 - (fwd * 9.0 if quarter else Vector3.ZERO))); _look(at + Vector3(0, 0.7, 0)); await _wait(40)
 		a.goal = null; a.speed = 0.0; await _wait(3)
 		var heart: Vector3 = a.zones()[2 if a.sp.base == "turkey" else 4].a
@@ -3036,7 +3041,7 @@ func _rut_test() -> void:
 	for id in ["call_grunt", "rattle"]:
 		_select(id); await _wait(40); await _shot("a1_%s" % id)
 		await _wait(2)
-		Input.action_press("fire"); await _wait(2); Input.action_release("fire"); await _wait(14); await _shot("a1_%s_use" % id); await _wait(8); await _shot("a1_%s_use2" % id); await _wait(250)
+		Input.action_press("fire"); await _wait(2); Input.action_release("fire"); await _wait(14); await _shot("a1_%s_use" % id); _check(m.hud.toast.size.y <= m.hud.toast.get_line_count() * 30.0 + 16.0, "the message box is as tall as its text (%d lines, %.0f px)" % [m.hud.toast.get_line_count(), m.hud.toast.size.y]); await _wait(8); await _shot("a1_%s_use2" % id); await _wait(250)
 	_select("rifle243")
 	# --- the sign itself
 	for kind in ["rub", "scrape"]:
@@ -3165,6 +3170,8 @@ func _trailcam() -> void:
 	for night in 30: c.log = []; c2.log = []; tc.skip(18.0, 12.0, an.tracks.clock); counts.append([c.log.size(), c2.log.size()])
 	var a1 := 0.0; var a2 := 0.0
 	for k in counts: a1 += k[0] / 30.0; a2 += k[1] / 30.0
+	print("the ground they see: %.0f%% and %.0f%%" % [tc.clear_view(c) * 100.0, tc.clear_view(c2) * 100.0])
+	_check(a1 > 0.3 and a2 > 0.3, "both of them get pictures (%.1f, %.1f)" % [a1, a2])
 	print("pictures a night (18:00 to 06:00): %.1f at the tree, %.1f at the stake  %s" % [a1, a2, str(counts.slice(0, 8))])
 	_check(a1 + a2 > 2.0 and a1 + a2 < 26.0, "a night brings a few pictures, not a flood")
 	c.log = []; c2.log = keep2
@@ -3197,7 +3204,12 @@ func _trailcam() -> void:
 	# --- the lodge's page, the map, the choice of what to put up
 	m.hud.lodge_tabs.current_tab = 5; m.hud.open_lodge(true, "Lodge", w.structures.points); await _wait(10); await _shot("c5_lodge"); m.hud.close_lodge(); await _wait(5)
 	m._toggle_device(); m.hud.map_view.zoom = 4.0; m.hud.map_view.centre_on(c.pos); await _wait(10); await _shot("c6_map"); m._toggle_device(); await _wait(5)
-	Game.profile.owned.append_array(["blind", "treestand"]); p.spawn(open + Vector3(12, 0, 0)); await _wait(20); await _press("set_up"); await _wait(5)
+	Game.profile.owned.append_array(["blind", "treestand"]); 
+	var flat_at: Vector3 = open + Vector3(12, 0, 0)
+	for i in 200:
+		if m.stands.blind_spot(flat_at, p.yaw) is Array and tc.near(flat_at) == null and not (m.stands.tree_spot(flat_at) is Array): break
+		flat_at = w.find_spawn(open.x, open.z, 120.0, true, 5.0)
+	var yaw0: float = p.yaw; p.spawn(flat_at, yaw0); await _wait(20); await _press("set_up"); await _wait(5)
 	_check(m.hud.quick.visible and m.hud.quick.items.any(func(e): return e[0].contains("trail camera (2 left)")) and m.hud.quick.items.any(func(e): return e[0] == "Pitch the blind"), "with more than one thing to put up it asks"); await _shot("c7_choose")
 	m.hud.quick.at = 0; m.hud.quick.choose(); await _wait(10); _check(m.stands.sets.has("0:blind"), "and does what was picked: " + m.hud.toast.text)
 	# --- taken down again

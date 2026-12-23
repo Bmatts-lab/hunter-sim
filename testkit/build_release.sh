@@ -8,7 +8,7 @@ cp project/CREDITS.md CHANGELOG.md THIRD_PARTY_LICENSES.txt "README - How to pla
 ls -la build/HunterSim | awk '{print $5, $9, $10, $11}' | head -20
 export EXE=/e/Claude/hunter-godot/build/HunterSim/HunterSim.exe
 
-for t in "guide reserve=cascade" "bucks reserve=northwoods" "pad reserve=cascade" "lessons reserve=cascade" "peace reserve=granite" "hunt reserve=cascade" "savefile reserve=cascade" "keep reserve=northwoods world_dir=$(cygpath -m $(mktemp -d /e/Claude/hunter-godot/testkit/at/world.XXXX))"; do bash $S/suite.sh "$t" 2>&1 | cut -c1-260 | sed "s/^/EXE /"; done
+for t in "rut reserve=northwoods" "winter reserve=granite" "trailcam reserve=cascade" "vitals reserve=cascade" "trophy reserve=northwoods" "guide reserve=cascade" "bucks reserve=northwoods" "pad reserve=cascade" "lessons reserve=cascade" "peace reserve=granite" "hunt reserve=cascade" "savefile reserve=cascade" "keep reserve=northwoods world_dir=$(cygpath -m $(mktemp -d /e/Claude/hunter-godot/testkit/at/world.XXXX))"; do bash $S/suite.sh "$t" 2>&1 | cut -c1-260 | sed "s/^/EXE /"; done
 PRE="--rendering-method gl_compatibility" T=300 bash $S/at.sh exe_gl hunt reserve=granite | grep -E "exit|FAIL"
 bash $S/mp.sh | grep -E "exit|FAIL"
 # an ordinary start with a new hunter, and one with a COPY of the real hunter's save, both away from the build folder

@@ -50,7 +50,18 @@ func spot(p: Vector3, yaw: float):
 	var lens := _lens(at, stake); var f := Vector3(-sin(at[2]), 0, -cos(at[2]))
 	if world.obs.ray(lens + f * 0.15, lens + f * 3.0, Obstacles.SIGHT | Obstacles.SHOT) >= 0.0: return "Something is right in front of the lens here. Try another side."
 	if world.terrain_blocks_sight(lens, lens + f * 5.0 + Vector3.UP * 0.3): return "The camera would look into the hillside. Turn round."
+	var aim := lens + f * 9.0; aim.y = clampf(world.height_at(aim.x, aim.z) + 0.65, lens.y - 3.0, lens.y + 3.0)
+	if clear_view({"pos": lens, "dir": (aim - lens).normalized()}) < 0.35: return "From here the camera would see hardly any ground: a bank, a trunk or water is in the way. Try another side."
 	return [at, stake]
+
+## How much of the ground in front of the lens an animal could be seen on: 0 to 1.
+func clear_view(c: Dictionary) -> float:
+	var flat := Vector3(c.dir.x, 0, c.dir.z).normalized(); var n := 0
+	for i in 8:
+		for j in 5:
+			var p: Vector3 = c.pos + flat.rotated(Vector3.UP, (j - 2) * 0.13) * (3.2 + i * 0.9); p.y = world.ground_y(p.x, p.z)
+			if p.y > World.WATER_LEVEL - 0.2 and _sees(c, p) and not world.obs.overlaps(p, 0.3): n += 1
+	return n / 40.0
 
 func add(at: Array, stake: bool) -> Dictionary:
 	var slot := ""
