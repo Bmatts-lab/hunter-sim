@@ -8,6 +8,7 @@ Versions follow MAJOR.MINOR.PATCH: PATCH = bug fixes, MINOR = new features/conte
 - **Goals.** A page at the lodge with 29 things to work toward, from your first harvest to ten clean shots in a row. Each pays a little, and enough of them earn you a better title. What is already in your log counts.
 - **Give the meat to a food pantry** after a harvest. It pays less, and the Goals page keeps count of the meals.
 - **Decoys.** A doe decoy brings in bucks that see it, most of all in the rut, and a hen decoy brings in toms. They watch the decoy instead of you.
+- **Geese and ravens.** In the fall, flights of Canada geese cross overhead on their way south. Ravens circle over an animal that has been lying a while, so you can see from far off where to look for one you lost.
 - The harvest screen tells you when it is your best animal of its kind so far.
 
 ## 0.20.0 — 2026-12-23

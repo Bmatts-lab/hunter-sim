@@ -37,6 +37,7 @@ var near_cam = null
 var signs: BuckSign         # rubs and scrapes
 var breath: Breath
 var partner: Partner = null  # Sam, on a hunt alone
+var birds: Birds             # geese going south, ravens over a carcass
 var sign_near := -1
 var reading := false        # a trail camera's card is being read: the clock and the sun are elsewhere for a moment
 var _season := ""
@@ -189,6 +190,7 @@ func _build() -> void:
 		animals.new_season()
 		cams = TrailCams.new(); add_child(cams); cams.setup(self, world)
 	breath = Breath.new(); add_child(breath); breath.setup(self)
+	if Game.lesson == "": birds = Birds.new(); add_child(birds); birds.setup(self)
 	weapons = WeaponSystem.new()
 	weapons.player = player; weapons.world = world; weapons.wind = wind; weapons.animals = animals; weapons.audio = sfx
 	player.camera.add_child(weapons)
@@ -446,6 +448,7 @@ func _process(dt: float) -> void:
 		if signs != null: signs.update(dt, player.global_position)
 		animals.tracks.set_snow(world.weather.cover)
 		breath.update(dt, world.weather.temperature(world.time_of_day), world.thermal)
+		if birds != null: birds.update(dt, player.global_position)
 		if lesson != null: lesson.tick(dt)
 		if guide != null: guide.update(dt)
 		_t = _p("animals", _t)

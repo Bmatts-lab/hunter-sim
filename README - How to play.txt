@@ -150,6 +150,9 @@ Ground blind and tree stand (from the outfitter)
     climbs. You stay clipped until you are back on the ground. Your scent goes over their heads.
   - They stay where you leave them, on every reserve, and show on the map. Press B beside one to pack it up.
 
+Ravens
+  - Ravens circling in the sky have found something dead. If you lost an animal you shot, look for them after an hour or so.
+
 Decoys (from the outfitter)
   - Set one out in the open with B, and pick it up with E. A doe decoy brings in bucks that see it, most of all in the rut. A
     hen decoy brings in toms. They keep their eyes on the decoy instead of on you. Sit downwind, 20 to 40 yards off.

@@ -9,7 +9,7 @@ const CLIPS := ["step_grass_0", "step_grass_1", "step_grass_2", "step_grass_3", 
 	"step_leaf_0", "step_leaf_1", "step_leaf_2", "step_leaf_3", "step_leaf_4",
 	"elk_bugle_0", "elk_bugle_1", "elk_bugle_2", "elk_bugle_3", "elk_bugle_4", "elk_mew_0", "elk_mew_1",
 	"coyote", "fox_0", "fox_1", "wolves_0", "wolves_1", "squirrel", "solitaire", "owl", "raven", "grouse", "woodpecker", "robin", "turkey",
-	"wind_gust", "amb_dawn", "amb_stream", "gunshot"]
+	"geese", "wind_gust", "amb_dawn", "amb_stream", "gunshot"]
 var streams := {}
 var chorus: AudioStreamPlayer
 var stream_loop: AudioStreamPlayer
