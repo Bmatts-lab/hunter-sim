@@ -14,6 +14,14 @@ CPU = {0x01000007: "x86_64", 0x0100000C: "arm64"}
 sha = lambda b: hashlib.sha256(b).digest()
 
 
+def sha_of(z, name):
+    """In pieces: the game's data is over half a gigabyte, more than a busy PC may have to spare at once."""
+    h = hashlib.sha256()
+    with z.open(name) as f:
+        for part in iter(lambda: f.read(1 << 20), b""): h.update(part)
+    return h.digest()
+
+
 def check_binary(z, name, info, res):
     b = z.read(name)
     for i in range(struct.unpack(">I", b[4:8])[0]):
@@ -46,7 +54,7 @@ def check(path, version):
     check_binary(z, FW + "libterrain.macos.release", FW + "Resources/Info.plist", FW + "_CodeSignature/CodeResources")
     for base in (APP, FW):
         for k, v in plistlib.loads(z.read(base + "_CodeSignature/CodeResources"))["files2"].items():
-            if "hash2" in v: assert v["hash2"] == sha(z.read(base + k)), k + " does not match its seal"
+            if "hash2" in v: assert v["hash2"] == sha_of(z, base + k), k + " does not match its seal"
     for n in (APP + "MacOS/Hunter Sim", FW + "libterrain.macos.release"):
         assert z.getinfo(n).create_system == 3 and (z.getinfo(n).external_attr >> 16) & 0o111, n + " is not executable"
     assert plistlib.loads(z.read(APP + "Info.plist"))["CFBundleShortVersionString"] == version, "version in the macOS preset is not " + version
