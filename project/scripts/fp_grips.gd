@@ -81,6 +81,10 @@ const GRIPS := {
 		"L": {"p": Vector3(-0.01, -0.036, -0.045), "f": Vector3(0.75, 0.05, -0.6), "n": Vector3(0.1, 1, 0.1)}},
 	"scent_spray": {"R": {"p": Vector3(0.026, 0.0, 0.0), "f": Vector3(0.0, 0.0, -1), "n": Vector3(-1, 0, 0)}},
 	"call_deer": {"R": {"p": Vector3(0.026, -0.01, 0.0), "f": Vector3(0.0, 0.1, -1), "n": Vector3(-1, 0, 0)}},
+	"call_grunt": {"R": {"p": Vector3(0.005, -0.017, -0.02), "f": Vector3(-0.8, 0.15, -0.5), "n": Vector3(0.1, 1, 0)}},
+	"rattle": {
+		"R": {"p": Vector3(0.1, -0.045, 0.0), "f": Vector3(-0.35, 0.25, -0.9), "n": Vector3(-0.9, 0.3, 0.3), "curl": FIST, "free": true, "part": "a1"},
+		"L": {"p": Vector3(-0.1, -0.045, 0.0), "f": Vector3(0.35, 0.25, -0.9), "n": Vector3(0.9, 0.3, 0.3), "curl": FIST, "free": true, "part": "a-1"}},
 	"ecaller": {"R": {"p": Vector3(0.026, -0.02, 0.011), "f": Vector3(-0.1, 0.25, -1), "n": Vector3(-1, 0, 0.1)}},
 	"call_predator": {"R": {"p": Vector3(0.005, -0.015, -0.02), "f": Vector3(-0.8, 0.15, -0.5), "n": Vector3(0.1, 1, 0)}},
 	"call_turkey": {"R": {"p": Vector3(0.0, -0.022, -0.02), "f": Vector3(-0.8, 0.15, -0.5), "n": Vector3(0.1, 1, 0)}},

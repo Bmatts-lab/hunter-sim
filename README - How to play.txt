@@ -1,4 +1,4 @@
-HUNTER SIM v0.19.0 - early access
+HUNTER SIM v0.20.0 - early access
 ================================
 (Version shown bottom-right of the main menu. Changes per version: CHANGELOG.md)
 
@@ -32,6 +32,11 @@ Reserves (pick one on the main menu, or travel from any lodge)
   Loon Lake Lowlands   Northwoods lake country: white-tailed deer, black bear, elk, wild turkey
   Coyote Creek         High plains at night (always night): coyote, red fox, bobcat, raccoon. Bring a light or thermal.
 
+Seasons (beside Start Hunt on the main menu; you can also change it in the middle of a hunt: Esc)
+  Early fall           Mild. Elk bugle, deer keep to their feed, water and bedding.
+  November, the rut    Bucks are on the move all day, looking for does. They come to grunts and rattling antlers.
+  Late season, snow    Snow on the ground, and cold. Tracks are easy to follow, and deer feed through much of the day.
+
 Controls (keys and mouse)
   W A S D      move                 Shift   run (or hold breath when aiming)
   C / Z        crouch / prone       Mouse or arrow keys   look
@@ -42,7 +47,7 @@ Controls (keys and mouse)
   Q            swap gun and binoculars      1 to 9, 0   pick an item from the belt
   V            thermal on/off (with a thermal scope or monocular, while looking through it)
   E            harvest an animal, read tracks, enter the lodge or a camp, climb a tower
-  B            set up or pack up your ground blind or tree stand
+  B            set up or pack up your ground blind, tree stand or trail camera
   M or Tab     map (zoom with wheel, drag to pan, click = waypoint)
   G or wheel click   quick menu: a ring with everything on it
   F            flashlight           Esc     menu
@@ -57,7 +62,7 @@ Controls (game controller)
   LB / RB      previous / next item. While aiming, hold LB to hold your breath.
   A            what the screen offers       B       crouch, hold it to lie down
   X            reload               Y       swap gun and binoculars
-  D-pad        up: flashlight, down: blind or tree stand, left: quick menu, right: thermal. While aiming, up and down zoom.
+  D-pad        up: flashlight, down: blind, stand or camera, left: quick menu, right: thermal. While aiming, up and down zoom.
   View         map                  Menu    menu
   On the quad: RT drives, LT brakes and backs up, the left stick steers, A gets off
   In menus: left stick or D-pad to move, A chooses, B goes back, LB / RB turn the page.
@@ -100,7 +105,7 @@ The quad (ATV)
 
 Lodge, camps and towers
   - You start at the lodge. Walk to the door and press E: Outfitter (store), Loadout, Trophy Room, Wildlife Journal,
-    Rest & Travel.
+    Rest & Travel, Trail Cameras.
   - The Outfitter is also on the main menu. You earn money for every harvest.
   - Two outpost camps per reserve (triangles on the map) offer the same services; you can fast travel between them.
   - Hunting towers (squares on the map): press E at the ladder. Animals see and smell you less up there.
@@ -126,6 +131,17 @@ Ground blind and tree stand (from the outfitter)
     climbs. You stay clipped until you are back on the ground. Your scent goes over their heads.
   - They stay where you leave them, on every reserve, and show on the map. Press B beside one to pack it up.
 
+Trail cameras (from the outfitter, a set of four)
+  - Stand right against a tree and press B: the camera is strapped to the side you stand on, and looks out past you. Away from trees it goes on a stake and looks the way you look.
+  - It takes a picture of every animal that walks past, up to about 18 yards, by day and by night, also while you sleep.
+  - Press E beside it to look at the pictures, B to take it down. The lodge's Trail Cameras page keeps them all, and shows at
+    what hours animals pass each place.
+  - Good places: water, the edge of a meadow, and in the rut a scrape. They show on the map.
+
+Rubs and scrapes
+  - A rub is a tree with the bark torn off by antlers. A scrape is ground pawed bare beside a tree. Press E by one to read it.
+  - In the rut, bucks keep checking the scrapes.
+
 Trophy photos
   - Every harvest is photographed. The pictures are in the lodge's Trophy Room, and as JPEG files in Saved\Photos.
   - The picture under the photo shows where your shot went in, what it passed through and how deep it got.
@@ -142,10 +158,12 @@ Gear that matters
   - Camo, quiet boots, shooting sticks, a longer scope and rangefinder binoculars work as soon as you own them.
   - Suppressor: fits every rifle except the muzzleloader. The shot carries 40% as far and animals past 80 yd
     cannot tell where it came from, so a herd often stays put. Nothing is silent: the bullet still cracks.
+  - Your belt shows only the calls that something on this reserve answers to.
+  - Grunt call and rattling antlers bring in bucks: very well in the rut, now and then at other times.
   - Calls: select one, left click, then stay still. Scent spray hides your scent for five minutes.
 
 Finding animals
-  - Dawn and dusk they feed in the open. Mid-morning and mid-afternoon they go to water. At midday they bed in timber.
+  - In early fall: dawn and dusk they feed in the open. Mid-morning and mid-afternoon they go to water. At midday they bed in timber.
   - Glass meadows, shores and timber edges with the binoculars (they name the animal and give the range).
   - Listen: elk bugle, toms gobble, and the game tells you which direction a call came from.
   - Keep the wind in your face. If an animal bolts, a message tells you whether it smelled, saw or heard you.

@@ -88,6 +88,8 @@ static func build(kind: String) -> Node3D:
 		"call_turkey": return finish(_turkey_call())
 		"call_deer": return finish(_deer_call())
 		"call_predator": return finish(_predator_call())
+		"call_grunt": return finish(_grunt_call())
+		"rattle": return finish(_rattle())
 		"ecaller": return finish(_ecaller(true))
 		"call_elk": return finish(_elk_call())
 		"scent_spray": return finish(_spray())
@@ -225,6 +227,24 @@ static func _predator_call() -> Node3D:
 	cyl(r, 0.012, 0.015, 0.085, Vector3(0, 0, -0.02), wood(Color(0.55, 0.36, 0.2)), "z", 18)
 	cyl(r, 0.009, 0.011, 0.035, Vector3(0, 0, 0.04), mat(Color(0.04, 0.04, 0.04), 0.45), "z", 16)
 	cyl(r, 0.0155, 0.0155, 0.006, Vector3(0, 0, -0.064), mat(Color(0.75, 0.6, 0.3), 0.4, 0.8), "z", 18)
+	return r
+
+## Grunt call: a dark barrel with a short ribbed hose.
+static func _grunt_call() -> Node3D:
+	var r := Node3D.new(); var black := mat(Color(0.035, 0.035, 0.035), 0.55)
+	cyl(r, 0.0135, 0.0135, 0.075, Vector3(0, 0, 0.0), mat(Color(0.2, 0.15, 0.09), 0.5), "z", 20)
+	cyl(r, 0.0095, 0.0115, 0.03, Vector3(0, 0, 0.05), black, "z", 16)
+	for k in 11: cyl(r, 0.0165 if k % 2 == 0 else 0.0138, 0.0165 if k % 2 == 0 else 0.0138, 0.0075, Vector3(0, 0, -0.042 - k * 0.0072), black, "z", 18)
+	cyl(r, 0.019, 0.0165, 0.012, Vector3(0, 0, -0.126), black, "z", 18)
+	return r
+
+## Two shed antlers, one for each hand, beams up and tines toward each other.
+static func _rattle() -> Node3D:
+	var r := Node3D.new()
+	for s in [-1.0, 1.0]:
+		var part := Node3D.new(); part.name = "a%d" % int(s); r.add_child(part)
+		var mi := MeshInstance3D.new(); mi.mesh = Antlers.shed(s); part.add_child(mi)
+		mi.transform = Transform3D(Basis(Vector3.UP, s * 0.5) * Basis(Vector3(0, 0, 1), s * 0.55), Vector3(s * 0.1, -0.05, 0.0)).scaled_local(Vector3.ONE * 0.62)
 	return r
 
 ## Electronic predator caller: a camo speaker box with a grille and a stubby aerial (in the hand: the remote).

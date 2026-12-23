@@ -2,6 +2,17 @@
 
 Versions follow MAJOR.MINOR.PATCH: PATCH = bug fixes, MINOR = new features/content, MAJOR = 1.0 public release / breaking changes (saves).
 
+## 0.20.0 — 2026-12-23
+- **Seasons.** Pick one beside Start Hunt, or change it in the middle of a hunt from the menu. *Early fall* is the game as you know it. *November, the rut:* grown bucks leave the herds and are on their feet all day, going from doe to doe. *Late season, snow:* snow lies on every reserve, it is cold, and deer feed through much of the day. In a multiplayer hunt everyone has the host's season.
+- **Trail cameras.** A set of four from the outfitter. Strap one to a tree, or stand it on its stake, and it takes a picture of every animal that walks past, also while you sleep. Walk back to see them: the real animals of that reserve, in the light of that hour, black and white at night, with the time and temperature. The lodge has a page for each camera that shows at what hours they pass.
+- **Buck rubs and scrapes.** Bucks tear the bark off trees and paw the ground bare. Read a rub or scrape the way you read tracks: how big the buck was, and how long ago. In the rut bucks keep coming back to scrapes, so one is a good place for a camera or a stand.
+- **Grunt call and rattling antlers.** They bring in bucks, and work best by far in the rut. Rattling can bring a big one from 490 yards away. Your belt now shows only the calls that something on this reserve answers to.
+- **Tracks in the snow** are easy to see and follow from a long way off. Everywhere else, prints are a little bigger, and they no longer vanish into sloping ground.
+- **You can see them breathe** on cold mornings, and yourself too.
+- **Fixed for "Older PCs (OpenGL)" mode: blood was never drawn there.** Now you can follow a blood trail in that mode too.
+- Fixed: with the color setting that makes blood blue, it could turn red again a few steps away.
+- Fixed: the guide for new hunters could send you in from the wrong side of the wind when there was water or a steep slope in the way.
+
 ## 0.19.0 — 2026-12-22
 - **Better bucks.** Most bucks are grown now: about four in five have 8 points or more, and only one in fourteen is a spike or a fork. A buck's age shows. A yearling is slim, a grown buck has a thick neck and a deep chest, and an old one carries heavy antlers with long tines, up to 14 points. The bucks on a reserve you have already hunted are redrawn once, right where they stand (not the ones you have shot).
 - **Fawns, calves and cubs.** Some does and cow elk, and about half the sows, have young that stay close by. They are protected, and so is a sow with cubs: the warden takes the animal and fines you. The binoculars say what is protected. The young don't count as game.

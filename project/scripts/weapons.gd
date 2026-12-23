@@ -83,6 +83,7 @@ var current: Dictionary:
 	get: return items[index]
 
 ## Rebuilds the carried items from the saved loadout (called at start and after shopping).
+const CALLS := {"call_deer": ["deer"], "call_grunt": ["deer"], "rattle": ["deer"], "call_elk": ["elk"], "call_turkey": ["turkey"], "call_predator": ["coyote", "fox", "bobcat"], "ecaller": ["coyote", "fox", "bobcat"]}
 func rebuild() -> void:
 	var keep: String = items[index].get("id", "") if items.size() else ""
 	for m in models:
@@ -99,8 +100,8 @@ func rebuild() -> void:
 	items.append({"kind": "binoculars", "id": "binoculars", "name": "Binoculars", "zoom": 8.0})
 	if Game.peaceful and Game.lesson == "": items.append({"kind": "camera", "id": "camera", "name": "Camera", "zoom": 4.0})
 	items.append({"kind": "device", "id": "scout", "name": "Scout"})
-	for cid in ["call_deer", "call_elk", "call_turkey", "call_predator", "ecaller"]:
-		if Game.owns(cid): items.append({"kind": "call", "id": cid, "name": {"call_deer": "Deer Call", "call_elk": "Elk Call", "call_turkey": "Turkey Call",
+	for cid in CALLS:                                          # only the calls something here will answer
+		if Game.owns(cid) and Reserve.cfg.species.keys().any(func(k): return AnimalManager.SPECIES[k].base in CALLS[cid]): items.append({"kind": "call", "id": cid, "name": {"call_deer": "Deer Call", "call_grunt": "Grunt Call", "rattle": "Antlers", "call_elk": "Elk Call", "call_turkey": "Turkey Call",
 			"call_predator": "Predator Call", "ecaller": "E-Caller"}[cid]})
 	if Game.uses("scent_spray") > 0: items.append({"kind": "spray", "id": "scent_spray", "name": "Scent Spray"})
 	for it in items:
@@ -398,6 +399,12 @@ func _place_viewmodel(it: Dictionary, dt: float) -> void:
 			m.position = Vector3(lerpf(0.15, 0.05, lift), lerpf(-0.17, -0.07, lift) + bob, lerpf(-0.34, -0.24, lift)) + low
 			m.rotation = Vector3(lerpf(0.3, 1.1 if it.id == "call_elk" else 0.5, lift), lerpf(-0.3, 0.0, lift), 0.0) if it.kind == "call" else Vector3(0, 0.4, 0)
 			if it.id == "call_elk": m.rotation.x = lerpf(0.5, -0.3, lift)
+			if it.id == "rattle":                              # the two halves swing together and apart
+				m.position = Vector3(0.0, lerpf(-0.17, -0.1, lift) + bob, lerpf(-0.46, -0.44, lift)) + low; m.rotation = Vector3(0.1, 0, 0)
+				var hit := absf(sin(use_t * 13.0)) * lift
+				for s in [-1.0, 1.0]:
+					var x := Transform3D(Basis(Vector3(0, 0, 1), s * 0.5 * hit) * Basis(Vector3.RIGHT, 0.25 * hit * s), Vector3(-s * 0.07 * hit, 0.01 * hit, 0))
+					px["a%d" % int(s)] = x; (m.get_node("a%d" % int(s)) as Node3D).transform = x
 		"weapon":
 			var def: Dictionary = it.def
 			var v: Array = VIEW[def.model]

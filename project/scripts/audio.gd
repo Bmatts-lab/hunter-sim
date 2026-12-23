@@ -47,6 +47,8 @@ func _ready() -> void:
 	streams.hiss = _hiss()
 	streams.crackle = _crackle()
 	streams.distress = _distress()
+	for i in 3: streams["grunt_%d" % i] = _grunt(i)
+	for i in 2: streams["rattle_%d" % i] = _antlers(i)
 	chorus = _loop_player("amb_dawn")
 	stream_loop = _loop_player("amb_stream")
 	streams.rain = _rain()
@@ -202,6 +204,51 @@ func _distress() -> AudioStreamWAV:
 			out.append(v * env * 0.75)
 		for i in int(gap * RATE): out.append(0.0); t_all += 1.0 / RATE
 	return _wav(out)
+
+## A buck's grunt: a slow, raspy flutter of the voice through a deep throat, half a second or so.
+func _grunt(k: int) -> AudioStreamWAV:
+	var r := RandomNumberGenerator.new(); r.seed = 410 + k
+	var dur: float = [0.5, 0.72, 0.42][k]; var n := int(dur * RATE); var out := PackedFloat32Array(); out.resize(n)
+	var next := 0.0; var push := 0.0; var a1 := 0.0; var a2 := 0.0; var b1 := 0.0; var b2 := 0.0; var lp := 0.0
+	var f1 := 310.0; var f2 := 860.0; var q1 := exp(-PI * 95.0 / RATE); var q2 := exp(-PI * 160.0 / RATE)
+	for i in n:
+		var t := float(i) / RATE; var u := t / dur
+		if t >= next:                                          # each flap of the voice, about fifty a second, never quite even
+			push = r.randf_range(0.75, 1.0); next += 1.0 / (lerpf(58.0, 44.0, u) * r.randf_range(0.93, 1.07))
+		push *= exp(-900.0 / RATE)
+		var src := push + r.randf_range(-1.0, 1.0) * 0.12 * push + r.randf_range(-1.0, 1.0) * 0.012
+		var o1 := src + 2.0 * q1 * cos(TAU * f1 / RATE) * a1 - q1 * q1 * a2; a2 = a1; a1 = o1         # throat and mouth
+		var o2 := src + 2.0 * q2 * cos(TAU * f2 / RATE) * b1 - q2 * q2 * b2; b2 = b1; b1 = o2
+		lp += (o1 * 0.045 + o2 * 0.022 - lp) * 0.35
+		out[i] = lp * minf(1.0, t / 0.05) * (1.0 - smoothstep(0.72, 1.0, u))
+	return _even(out, 0.8)
+
+## Two racks knocked and ground together: hard, dry clacks of bone in bursts, with a scrape between.
+func _antlers(k: int) -> AudioStreamWAV:
+	var r := RandomNumberGenerator.new(); r.seed = 77 + k * 9
+	var n := int(2.6 * RATE); var out := PackedFloat32Array(); out.resize(n)
+	var t := 0.05
+	while t < 2.2:
+		for hit in r.randi_range(2, 5):
+			var at := int(t * RATE); var g := r.randf_range(0.35, 1.0)
+			for f in [r.randf_range(900.0, 1300.0), r.randf_range(1900.0, 2700.0), r.randf_range(3300.0, 4600.0)]:
+				var fall: float = r.randf_range(75.0, 130.0) * (0.6 + f / 3000.0); var amp: float = g * 700.0 / f
+				for i in int(0.07 * RATE):
+					if at + i < n: out[at + i] += sin(TAU * f * i / RATE) * exp(-fall * i / RATE) * amp
+			for i in int(0.004 * RATE): if at + i < n: out[at + i] += r.randf_range(-1.0, 1.0) * g * 0.5
+			t += r.randf_range(0.035, 0.11)
+		var s0 := int(t * RATE); var len := int(r.randf_range(0.08, 0.2) * RATE); var lp := 0.0            # tines sliding past each other
+		for i in len:
+			var w := r.randf_range(-1.0, 1.0); lp += (w - lp) * 0.5
+			if s0 + i < n: out[s0 + i] += (w - lp) * 0.16 * sin(PI * i / len) * (0.6 + 0.4 * sin(i * 0.02))
+		t += r.randf_range(0.12, 0.34)
+	return _even(out, 0.85)
+
+func _even(s: PackedFloat32Array, peak: float) -> AudioStreamWAV:
+	var top := 0.001
+	for v in s: top = maxf(top, absf(v))
+	for i in s.size(): s[i] *= peak / top
+	return _wav(s)
 
 ## A boot in snow: a quick run of tiny crackles as the crust gives, low and soft underneath.
 func _crunch(seed_n: int) -> AudioStreamWAV:
@@ -392,6 +439,8 @@ func blow_call(id: String) -> void:
 	if id == "call_elk": play("elk_bugle_%d" % (rng.randi() % 5), -4.0, 1.04)
 	elif id == "call_turkey": play("turkey", -4.0, 1.05)
 	elif id == "call_predator": play("distress", -5.0, rng.randf_range(0.95, 1.05))
+	elif id == "call_grunt": play("grunt_%d" % (rng.randi() % 3), -7.0, rng.randf_range(0.94, 1.06))
+	elif id == "rattle": play("rattle_%d" % (rng.randi() % 2), -6.0, rng.randf_range(0.96, 1.05))
 	else: play("elk_mew_%d" % (rng.randi() % 2), -7.0, 1.45)
 func dry_fire() -> void: play("dry", -6.0)
 func reload() -> void:
@@ -436,6 +485,7 @@ func animal_call(kind: String, pos: Vector3) -> void:
 		"mew": play_at("elk_mew_%d" % (rng.randi() % 2), pos, -8.0, 400.0, 0.0, 30.0)
 		"bleat": play_at("elk_mew_%d" % (rng.randi() % 2), pos, -12.0, 250.0, 0.0, 22.0, 1.45)
 		"gobble": play_at("turkey", pos, -5.0, 600.0, 0.0, 45.0)
+		"grunt": play_at("grunt_%d" % (rng.randi() % 3), pos, -6.0, 200.0, 0.0, 18.0, rng.randf_range(0.9, 1.1))
 		"yip": play_at("coyote", pos, -3.0, 1800.0, 0.0, 140.0, rng.randf_range(0.95, 1.08))
 		"bark": play_at("fox_%d" % (rng.randi() % 2), pos, -6.0, 700.0, 0.0, 45.0)
 

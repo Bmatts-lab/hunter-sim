@@ -30,7 +30,7 @@ const ACTIONS := [
 	{"id": "zoom_out", "name": "Zoom out", "key": ["k:45"], "pad": ["b:12"], "pad_left": ["b:12"], "pad_right": ["b:0"], "when": "aim"},
 	{"id": "quick", "name": "Quick menu", "key": ["k:71", "m:3"], "pad": ["b:13"], "pad_left": ["b:11"], "pad_right": ["b:3"], "left_when": "walk", "right_when": "walk"},
 	{"id": "flashlight", "name": "Flashlight", "key": ["k:70"], "pad": ["b:11"], "when": "walk"},
-	{"id": "set_up", "name": "Set up or pack up the blind or tree stand", "key": ["k:66"], "pad": ["b:12"], "when": "walk"},
+	{"id": "set_up", "name": "Set up or pack up a blind, tree stand or trail camera", "key": ["k:66"], "pad": ["b:12"], "when": "walk"},
 	{"id": "thermal", "name": "Thermal view on or off", "key": ["k:86"], "pad": ["b:14"]},
 	{"id": "ammo_type", "name": "Shotgun: buckshot or slugs", "key": ["k:88"], "pad": ["b:14"], "with": "thermal"},
 	{"id": "device", "name": "Map", "key": ["k:77", "k:4194306"], "pad": ["b:4"]},

@@ -33,13 +33,18 @@ static func get_mesh(style: String, tines_per_side: int, variant: int, mass := 1
 		_cache[key] = _build(style, tines_per_side, variant)
 	return _cache[key]
 
-static func _build(style: String, n: int, variant: int) -> ArrayMesh:
+## One side of a good whitetail rack, its burr at the origin: a shed antler.
+static func shed(side: float) -> ArrayMesh:
+	_thick = 1.15; _long = 1.1
+	return _build("typical", 5, 1, [side], Vector3.ZERO)
+
+static func _build(style: String, n: int, variant: int, sides := [1.0, -1.0], at := Vector3(PEDICLE_X, 0.0, 0.0)) -> ArrayMesh:
 	var g := {"v": PackedVector3Array(), "n": PackedVector3Array(), "c": PackedColorArray(), "i": PackedInt32Array()}
 	var rng := RandomNumberGenerator.new()
-	for side in [1.0, -1.0]:
+	for side in sides:
 		rng.seed = hash(Vector3i(n, variant, int(side))) + (7 if style == "forked" else 0)
 		var mir := Vector3(side, 1.0, 1.0)
-		var base := Vector3(PEDICLE_X * side, 0.0, 0.0)
+		var base := Vector3(at.x * side, at.y, at.z)
 		# burr: the knobbly ring where antler meets pedicle
 		_tube(g, [base + Vector3(0, -0.012, 0), base + Vector3(0, 0.012, 0)], 0.031, 0.027, 0.0, 0.05, 0.0, rng)
 		if style == "forked": _forked(g, base, mir, n, rng)

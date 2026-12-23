@@ -19,6 +19,7 @@ const WHY_NOT := {1: "Too many branches on this pine. Look for a tall bare trunk
 
 var world
 var sets := {}                         # "owner:kind" -> {owner, kind, at: [x, z, yaw], pos, base, name, node, tag}
+var bare := []                        # scrapes near the hunter (BuckSign): no grass there either
 var _fabric: ShaderMaterial
 
 static func key(owner: int, kind: String) -> String: return "%d:%s" % [owner, kind]
@@ -108,6 +109,7 @@ func _trunk(def: Dictionary, xf: Transform3D, y: float) -> Array:
 func _clear_grass() -> void:
 	if world.grass == null: return
 	var spots := PackedVector4Array([Vector4(world.structures.range_.bench.x, world.structures.range_.bench.z, 1.6, 0.0)])
+	for q in bare: spots.append(Vector4(q.x, q.z, 0.72, 0.0))
 	for k in sets: if sets[k].kind == "blind" and spots.size() < 8: spots.append(Vector4(sets[k].pos.x, sets[k].pos.z, 1.65, 0.0))
 	world.grass.clear_at(spots)
 

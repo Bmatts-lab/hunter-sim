@@ -67,6 +67,8 @@ var menu: Control
 var menu_main: VBoxContainer
 var menu_settings: VBoxContainer
 var start_btn: Button
+var season_pick: OptionButton
+var cam_view: CamView           # a trail camera's pictures
 var loading: Label
 var bank_lbl: Label
 var bow_sight: BowSight
@@ -412,6 +414,7 @@ func _build_viewer() -> void:
 	viewer_cap = _label("", 17); viewer_cap.set_anchors_and_offsets_preset(Control.PRESET_BOTTOM_WIDE); viewer_cap.offset_top = -52; viewer_cap.offset_bottom = -20; viewer_cap.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER; viewer.add_child(viewer_cap)
 	viewer.gui_input.connect(func(e): if e is InputEventMouseButton and e.pressed: viewer.visible = false)
 	root.add_child.call_deferred(viewer)
+	cam_view = CamView.new(); root.add_child.call_deferred(cam_view)
 
 func view_photo(tex: Texture2D, caption: String) -> void:
 	viewer_pic.texture = tex; viewer_cap.text = caption + "      (%s to close)" % ("click" if not Controls.by_pad else Controls.code_name("b:1")); viewer.visible = true; viewer.move_to_front()
@@ -482,7 +485,11 @@ func _build_menu() -> void:
 		cv.minimum_size_changed.connect(func(): cb.custom_minimum_size.y = maxf(132.0, cv.get_combined_minimum_size().y + 16.0))     # as tall as its text
 		cb.add_child(cv); cards.add_child(cb); reserve_cards[rid] = cb
 		cb.pressed.connect(func(): picked_reserve = rid; _refresh_reserves())
-	menu_main.add_child(start_btn)
+	var go := HBoxContainer.new(); go.add_theme_constant_override("separation", 10); menu_main.add_child(go)
+	start_btn.size_flags_horizontal = Control.SIZE_EXPAND_FILL; go.add_child(start_btn)
+	season_pick = OptionButton.new(); season_pick.custom_minimum_size = Vector2(214, 0); go.add_child(season_pick)
+	for s in Season.ORDER: season_pick.add_item(Season.DEFS[s].name)
+	season_pick.item_selected.connect(func(i): Game.settings.season = Season.ORDER[i]; Game.save_settings(); settings_changed.emit(); _refresh_reserves())
 	start_btn.pressed.connect(func():
 		if not _running or Game.peaceful and not _walking_now: walk_pressed.emit(false)
 		if picked_reserve != Reserve.id or not _running: travel.emit(picked_reserve)
@@ -773,7 +780,7 @@ func _hints() -> void:
 ## The screen on top that wants buttons pressed, or null while hunting.
 func _top_panel() -> Control:
 	if viewer.visible or quick.visible: return null
-	for p in [harvest_panel, device, lodge, quiz, menu]: if p.visible: return p
+	for p in [cam_view, harvest_panel, device, lodge, quiz, menu]: if p.visible: return p
 	return null
 
 func _can_focus(c: Control) -> bool:
@@ -1094,6 +1101,8 @@ func _refresh_reserves() -> void:
 	sub_lbl.text = "%s · %s" % [d.name, d.region]
 	var left: Array = Game.profile.get("left", {}).get(picked_reserve, [])
 	if left.size() == 2: sub_lbl.text += "  ·  %d of %d animals left" % [int(left[0]), int(left[1])]
+	season_pick.visible = Game.lesson == ""; season_pick.selected = Season.ORDER.find(Season.id())
+	season_pick.disabled = Season.host != ""; season_pick.tooltip_text = "The host's season" if Season.host != "" else str(Season.def().about)
 	if not _running: start_btn.text = "Start Hunt"
 	else: start_btn.text = ("Go on with the lesson" if Game.lesson != "" else ("Walk on" if Game.peaceful else "Resume Hunt")) if picked_reserve == Reserve.id else "Travel to %s" % d.name
 	walk_btn.text = "Walk and watch (no gun)" if not (_running and Game.peaceful) else "Pick up your gun and hunt"
@@ -1135,6 +1144,8 @@ func _build_lodge() -> void:
 	trs.follow_focus = true
 	var tsc := ScrollContainer.new(); tsc.follow_focus = true; tsc.name = "Rest & Travel"; lodge_tabs.add_child(tsc)
 	travel_box = VBoxContainer.new(); travel_box.size_flags_horizontal = Control.SIZE_EXPAND_FILL; travel_box.add_theme_constant_override("separation", 8); tsc.add_child(travel_box)
+	var csc := ScrollContainer.new(); csc.follow_focus = true; csc.name = "Trail Cameras"; csc.horizontal_scroll_mode = ScrollContainer.SCROLL_MODE_DISABLED; lodge_tabs.add_child(csc)
+	cams_box = VBoxContainer.new(); cams_box.size_flags_horizontal = Control.SIZE_EXPAND_FILL; cams_box.add_theme_constant_override("separation", 10); csc.add_child(cams_box)
 	lodge_tabs.tab_changed.connect(func(_i): _render_lodge())
 	var close := Button.new(); close.text = "Leave"; v.add_child(close)
 	close.pressed.connect(close_lodge)
@@ -1156,6 +1167,7 @@ func _render_lodge() -> void:
 	lodge_cash.text = "$%s" % _money(Game.profile.cash)
 	_render_shop(); _render_loadout(); _render_trophies(); _render_travel()
 	if lodge_tabs.current_tab == 3: _render_journal()
+	if lodge_tabs.current_tab == 5: _render_cams()
 	update_bank()
 
 func _stat_bar(name: String, v: float) -> Control:
@@ -1190,7 +1202,7 @@ func _render_shop() -> void:
 			var b := Button.new(); b.text = "Buy"; b.disabled = int(Game.profile.cash) < int(it.price); buy.add_child(b)
 			b.pressed.connect(func():
 				var err := Game.buy(id)
-				show_toast(("Bought: " + it.name + (". Press {set_up} in the field to set it up." if id in ["blind", "treestand"] else "")) if err == "" else err, 3.0)
+				show_toast(("Bought: " + it.name + (". Press {set_up} in the field to set it up." if id in ["blind", "treestand", "trailcam"] else "")) if err == "" else err, 3.0)
 				lodge_changed.emit(); _render_lodge())
 
 func _render_loadout() -> void:
@@ -1222,7 +1234,7 @@ func _render_loadout() -> void:
 		if Game.owns(id) and not id in ["scope_lr", "scope_pro", "binos_rf"]: gear.append(Catalog.GEAR[id].name)
 	if Game.uses("scent_spray") > 0: gear.append("Scent eliminator × %d" % Game.uses("scent_spray"))
 	var gl := _label("  ·  ".join(gear), 14, MUTED); gl.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART; gl.custom_minimum_size = Vector2(900, 0); loadout_box.add_child(gl)
-	var tip := _label("Clothing, boots, optics and shooting sticks work as soon as you own them. Calls and scent spray appear on your belt after the Scout.", 13, MUTED)
+	var tip := _label("Clothing, boots, optics and shooting sticks work as soon as you own them. Calls and scent spray appear on your belt after the Scout, but only the calls something on this reserve answers to.", 13, MUTED)
 	tip.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART; tip.custom_minimum_size = Vector2(900, 0); loadout_box.add_child(tip)
 
 const PHOTOS_SHOWN := 24
@@ -1250,6 +1262,31 @@ func _thumb(grid: Control, file: String, cap: String, under: String) -> void:
 		var full := Game.load_photo(file)
 		if full != null: view_photo(ImageTexture.create_from_image(full), cap))
 	var v := VBoxContainer.new(); v.add_theme_constant_override("separation", 2); v.add_child(b); v.add_child(_label(under, 12, MUTED)); grid.add_child(v)
+
+# ------------------------------------------------------------------ trail cameras
+var cams_box: VBoxContainer
+## What each camera on this reserve has seen, the newest place first.
+func _render_cams() -> void:
+	for c in cams_box.get_children(): cams_box.remove_child(c); c.queue_free()
+	var up := {}
+	for c in Game.profile.get("cams", {}).get(Reserve.id, []): up[int(c.key)] = c
+	var by := {}
+	for p in TrailCams._pics():
+		if not by.has(int(p.key)): by[int(p.key)] = []
+		by[int(p.key)].append(p)
+	cams_box.add_child(_label("%s: %d of %d cameras out" % [Reserve.cfg.name, up.size(), TrailCams.MOST if Game.owns("trailcam") else 0], 20, ACCENT))
+	var say := "Every place you have had a camera here. The bars show the hours at which animals passed: be there then."
+	if not Game.owns("trailcam"): say = "The outfitter sells a set of four trail cameras. Put them where animals walk, and they show you who comes by, and when."
+	elif by.is_empty(): say = "No pictures yet. In the field, {set_up} puts a camera up. Try the edge of a meadow, the water, or a scrape, then rest until morning and go and look."
+	var l := _label(Controls.t(say), 14, MUTED); l.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART; l.custom_minimum_size = Vector2(900, 0); cams_box.add_child(l)
+	var keys := by.keys(); keys.sort(); keys.reverse()
+	for k in keys:
+		var list: Array = by[k]; var last: Dictionary = list[-1]
+		var head := HBoxContainer.new(); head.add_theme_constant_override("separation", 14); cams_box.add_child(head)
+		var t := _label("Camera %s   ·   %s%s" % [last.cam, last.place, "" if up.has(k) else "   (taken down)"], 17); t.size_flags_horizontal = Control.SIZE_EXPAND_FILL; head.add_child(t)
+		var b := Button.new(); b.text = "Look through %d picture%s" % [list.size(), "" if list.size() == 1 else "s"]; head.add_child(b)
+		b.pressed.connect(func(): cam_view.open("Trail camera %s   ·   %s" % [last.cam, last.place], list))
+		var bars := CamView.Hours.new(); bars.pics = list; bars.custom_minimum_size = Vector2(620, 64); cams_box.add_child(bars)
 
 # ------------------------------------------------------------------ wildlife journal
 var journal_box: VBoxContainer
@@ -1618,6 +1655,9 @@ class MapView extends Control:
 				if pt.what == "blind": draw_colored_polygon(PackedVector2Array([q + Vector2(-6, 5), q + Vector2(-4, -4), q + Vector2(4, -4), q + Vector2(6, 5)]), leaf)
 				else: draw_line(q + Vector2(0, -7), q + Vector2(0, 7), leaf, 2.5); draw_line(q + Vector2(0, -2), q + Vector2(6, -2), leaf, 2.5)
 				if zoom >= 2.0: draw_string(font, q + Vector2(9, 4), pt.name, HORIZONTAL_ALIGNMENT_LEFT, -1, 11, Color(0.7, 0.92, 0.65))
+			elif pt.kind == "cam":
+				draw_rect(Rect2(q - Vector2(6, 4), Vector2(12, 9)), Color(0.1, 0.12, 0.1)); draw_rect(Rect2(q - Vector2(6, 4), Vector2(12, 9)), Color(0.75, 0.85, 1.0), false, 1.5); draw_circle(q + Vector2(0, 0.5), 2.2, Color(0.75, 0.85, 1.0))
+				if zoom >= 2.0: draw_string(font, q + Vector2(9, 4), pt.name, HORIZONTAL_ALIGNMENT_LEFT, -1, 11, Color(0.8, 0.88, 1.0))
 			elif pt.kind == "range":
 				draw_circle(q, 6, Color(0.95, 0.9, 0.75)); draw_circle(q, 4, Color(0.1, 0.1, 0.1)); draw_circle(q, 1.6, ACCENT)
 				if zoom >= 2.0: draw_string(font, q + Vector2(9, 4), "Range", HORIZONTAL_ALIGNMENT_LEFT, -1, 11, Color(0.95, 0.9, 0.75))

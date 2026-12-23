@@ -399,6 +399,10 @@ func save_photo(img: Image, what: String, later := false) -> String:
 		_photo_job = WorkerThreadPool.add_task(func(): img.save_jpg(dir.path_join(name), 0.88)); return name          # don't hold up the hunt
 	return name if img.save_jpg(dir.path_join(name), 0.88) == OK else ""
 
+## Waits for the last picture to be on disk (it is about to be looked at).
+func finish_photos() -> void:
+	if _photo_job >= 0: WorkerThreadPool.wait_for_task_completion(_photo_job); _photo_job = -1
+
 func load_photo(name: String) -> Image:
 	if name == "" or name.get_file() != name: return null
 	var p := photo_dir().path_join(name)

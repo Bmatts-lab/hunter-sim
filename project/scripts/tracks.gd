@@ -8,9 +8,17 @@ const MAX := 6000
 const SHADER := """
 shader_type spatial;
 render_mode cull_disabled, specular_disabled, depth_draw_never;
+uniform float snow = 0.0;
 varying float hl;
 varying float a0;
-void vertex() { hl = COLOR.r; a0 = COLOR.a; }
+varying float a1;
+void vertex() {
+	hl = COLOR.r; a0 = COLOR.a; a1 = fract(float(INSTANCE_ID) * 0.618);
+	// a hair nearer to the eye than it is, so that uneven ground doesn't swallow it (it stays where it is on the screen)
+	vec4 v = MODELVIEW_MATRIX * vec4(VERTEX, 1.0);
+	v.xyz *= 1.0 - 0.006 - min(0.05 / max(length(v.xyz), 0.1), 0.05);
+	POSITION = PROJECTION_MATRIX * v;
+}
 void fragment() {
 	vec2 p = (UV * 2.0 - 1.0) * (1.0 + hl * 2.0);
 	vec2 q = vec2(abs(p.x) - 0.36, p.y);
@@ -20,10 +28,18 @@ void fragment() {
 	float rim = smoothstep(0.85, 1.05, d) * (1.0 - smoothstep(1.05, 1.5, d));
 	float halo = hl * (1.0 - smoothstep(0.2, 1.0, length(UV * 2.0 - 1.0))) * 0.35;
 	float dist = length(VERTEX);
-	float fade = 1.0 - smoothstep(mix(22.0, 60.0, hl), mix(32.0, 80.0, hl), dist);
-	float a = max(max(hole * 0.9, rim * 0.45), halo) * a0 * fade;
+	float fade = 1.0 - smoothstep(mix(mix(22.0, 60.0, hl), 75.0, snow), mix(mix(32.0, 80.0, hl), 110.0, snow), dist);
+	if (snow > 0.0) {                                               // punched through the snow: one ragged hole, and a drag mark behind it
+		vec2 u = UV * 2.0 - 1.0; float rag = 0.09 * sin(u.x * 13.0 + a1 * 40.0) + 0.07 * sin(u.y * 17.0 + a1 * 70.0);
+		float in_ = length(vec2(u.x / 0.5, (u.y - 0.12) / 0.62)) + rag;
+		float drag = (1.0 - smoothstep(0.12, 0.3, abs(u.x + rag * 0.5))) * smoothstep(-1.0, -0.55, u.y) * (1.0 - smoothstep(-0.4, 0.0, u.y));
+		hole = mix(hole, max(1.0 - smoothstep(0.72, 0.95, in_), drag * 0.45), snow);
+		rim = mix(rim, smoothstep(0.85, 1.0, in_) * (1.0 - smoothstep(1.0, 1.5, in_)), snow);
+	}
+	float a = max(max(hole * 0.92, rim * 0.45), halo) * a0 * fade;
 	if (a < 0.03) discard;
 	vec3 dirt = mix(vec3(0.16, 0.12, 0.08), vec3(0.05, 0.04, 0.03), hole);
+	dirt = mix(dirt, mix(vec3(0.55, 0.6, 0.68), vec3(0.03, 0.045, 0.075), hole), snow);
 	ALBEDO = mix(dirt, vec3(0.95, 0.62, 0.15), hl * 0.6);
 	EMISSION = vec3(1.0, 0.55, 0.1) * hl * (hole + rim + halo * 2.0) * 1.5;
 	ROUGHNESS = 1.0;
@@ -59,13 +75,24 @@ func setup(w) -> void:
 	custom_aabb = AABB(Vector3(-1100, -100, -1100), Vector3(2200, 800, 2200))
 	pos.resize(MAX); head.resize(MAX); stamp.resize(MAX); spd.resize(MAX); owner_id.resize(MAX); flags.resize(MAX); xf.resize(MAX); kind.resize(MAX)
 
+## How much snow lies: prints in it are bigger, blue-grey holes you can see from much farther off.
+var _snow := -1.0
+func set_snow(cover: float) -> void:
+	var s := smoothstep(0.35, 0.7, cover)
+	if absf(s - _snow) < 0.02: return
+	if _snow >= 0.0 and (s > 0.5) != (_snow > 0.5):                  # it snowed, or thawed: the prints that are there change size
+		var k := 2.0 if s > 0.5 else 0.5
+		for i in count: xf[i] = Transform3D(xf[i].basis.scaled(Vector3.ONE * k), xf[i].origin); _put(i, multimesh.get_instance_color(i).r > 0.5)
+		highlighted = PackedInt32Array(range(count).filter(func(i): return multimesh.get_instance_color(i).r > 0.5))
+	_snow = s; (material_override as ShaderMaterial).set_shader_parameter("snow", s)
+
 func add(d, p: Vector3, h: float, speed: float, foot: bool, age_h := 0.0) -> void:
 	var i := next; next = (next + 1) % MAX; count = mini(count + 1, MAX)
 	var n: Vector3 = world.normal_at(p.x, p.z)
 	var f := Vector3(sin(h), 0, cos(h)); f = (f - n * f.dot(n)).normalized()
 	var r := n.cross(f).normalized()
 	var big: bool = d.male and d.weight_kg > lerpf(d.sp.weight_m[0], d.sp.weight_m[1], 0.3)
-	var s: float = (1.18 if big else (1.05 if d.male else 0.92)) * d.sp.print
+	var s: float = (1.18 if big else (1.05 if d.male else 0.92)) * d.sp.print * (2.5 if _snow > 0.5 else 1.25)
 	var o := p + r * (0.075 if foot else -0.075) * s
 	o.y = world.height_at(o.x, o.z) + 0.03
 	xf[i] = Transform3D(Basis(r, n, f).scaled(Vector3.ONE * s), o)

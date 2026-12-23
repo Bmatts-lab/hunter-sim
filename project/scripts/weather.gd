@@ -104,6 +104,14 @@ func setup(w, heights: Texture2D, quality: String) -> void:
 	_frost_img = Image.create_empty(4, 4, false, Image.FORMAT_RGBA8); _frost_img.fill(Color(0.83, 0.84, 0.86, 0.0)); _frost = ImageTexture.create_from_image(_frost_img)
 	for i in world.terrain.assets.get_mesh_count(): _gather(world.terrain.assets.get_mesh_asset(i))
 	if not Game.testing and Game.settings.get("precip", true) and rng.randf() < chance: begin(rng.randf_range(0.4, 0.9), true)
+	new_season()
+
+## The ground as this time of year leaves it.
+func new_season() -> void:
+	cover = float(Season.def().snow)
+	if cover > 0.0: wet = 0.0
+	snow = temperature(world.time_of_day) < FREEZE
+	_look_t = 0.0
 
 func _field(n: int, code: String, heights: Texture2D) -> MultiMeshInstance3D:
 	var mm := MultiMesh.new(); mm.transform_format = MultiMesh.TRANSFORM_3D; mm.use_custom_data = true
@@ -136,7 +144,7 @@ func _gather(ma) -> void:
 
 # ------------------------------------------------------------ what the weather does
 func temperature(hour: float) -> float:
-	return float(Reserve.cfg.air.temp) + 7.0 * sin((hour - 9.0) / 24.0 * TAU)
+	return float(Reserve.cfg.air.temp) + float(Season.def().temp) + 7.0 * sin((hour - 9.0) / 24.0 * TAU)
 
 ## Starts a shower of this strength (at once: it is already falling).
 func begin(strength: float, at_once := false) -> void:
@@ -162,7 +170,7 @@ func roll() -> void:
 func skip(hours: float) -> void:
 	if frozen or Game.testing: return
 	amount = 0.0; target = 0.0
-	wet = maxf(0.0, wet - hours * 0.4); cover = maxf(0.0, cover - hours * 0.12 * float(temperature(world.time_of_day) > FREEZE))
+	wet = maxf(0.0, wet - hours * 0.4); cover = maxf(float(Season.def().snow), cover - hours * 0.12 * float(temperature(world.time_of_day) > FREEZE))
 	if Game.settings.get("precip", true) and rng.randf() < chance * 1.3: begin(rng.randf_range(0.35, 1.0), true)
 
 ## How far animals see / hear / smell in this weather (factors).
@@ -183,6 +191,7 @@ func update(dt: float, wind) -> void:
 		else: wet = maxf(0.0, wet - dt / 420.0)
 		if amount > 0.02 and snow: cover = minf(1.0, cover + dt * amount / 200.0)
 		elif temperature(world.time_of_day) > FREEZE: cover = maxf(0.0, cover - dt / 900.0)
+		cover = maxf(cover, float(Season.def().snow))                # late in the season it lies until spring
 	var vel := Vector3(0, -1.4, 0) if snow else Vector3(0, -8.5, 0)
 	if wind != null: vel += Vector3(wind.dir.x, 0, wind.dir.z) * minf(wind.speed, 8.0) * (0.5 if snow else 0.45)
 	_drift += vel * dt
@@ -216,7 +225,7 @@ func _dress() -> void:
 		var g: ShaderMaterial = world.grass.material_override
 		g.set_shader_parameter("wet", wet); g.set_shader_parameter("snow", cover)
 	var s := smoothstep(0.1, 0.9, cover)
-	_frost_img.fill(Color(0.83, 0.84, 0.86, s * 0.5)); _frost.update(_frost_img)
+	_frost_img.fill(Color(0.88, 0.85, 0.78, s * 0.42)); _frost.update(_frost_img)
 	for e in _leaves:
 		var c: Color = e[1]
 		e[0].albedo_color = Color(c.r, c.g, c.b, c.a)* Color(1.0 - wet * 0.15, 1.0 - wet * 0.15, 1.0 - wet * 0.15, 1.0)

@@ -143,7 +143,7 @@ func leave() -> void:
 	multiplayer.multiplayer_peer.close()
 	multiplayer.multiplayer_peer = OfflineMultiplayerPeer.new()
 	for id in peers: if peers[id].get("hunter"): peers[id].hunter.queue_free()
-	peers.clear(); active = false; is_host = false
+	peers.clear(); active = false; is_host = false; Season.host = ""
 	_set_status("")
 
 func _exit_tree() -> void:
@@ -194,7 +194,7 @@ func _on_failed() -> void:
 
 func _on_server_gone() -> void:
 	_set_status("The host left the game.")
-	active = false
+	active = false; Season.host = ""
 	multiplayer.multiplayer_peer = OfflineMultiplayerPeer.new()
 	m.on_host_left()
 
@@ -265,13 +265,14 @@ func _animal_snapshot(list: Array) -> void:
 func world_state() -> Dictionary:
 	var w = m.world; var wd = m.wind
 	return {"time": w.time_of_day, "cover": w.cover, "cover_t": w.cover_target, "clock": m.animals.tracks.clock if m.animals and m.animals.tracks else 0.0,
-		"wa": wd.angle, "wta": wd.target_angle, "wb": wd.base, "wtb": wd.target_base, "wt": wd.t, "day": float(Game.settings.day_minutes), "wx": w.weather.pack()}
+		"wa": wd.angle, "wta": wd.target_angle, "wb": wd.base, "wtb": wd.target_base, "wt": wd.t, "day": float(Game.settings.day_minutes), "wx": w.weather.pack(), "season": Season.id()}
 
 @rpc("authority", "call_remote", "reliable")
 func _world(ws: Dictionary) -> void:
 	apply_world(ws)
 
 func apply_world(ws: Dictionary) -> void:
+	if m.reading: return                                                # (the clock is somewhere else while a trail camera's card is read)
 	if m.world == null or m.wind == null or not m.started: return     # still loading: the welcome copy is applied on arrival
 	var w = m.world; var wd = m.wind
 	# small drift is eased away; a jump (the host rested) is taken at once
@@ -279,6 +280,7 @@ func apply_world(ws: Dictionary) -> void:
 	w.time_of_day = fposmod(w.time_of_day + (dt_h if absf(dt_h) > 0.05 else dt_h * 0.5), 24.0)
 	w.cover = ws.cover; w.cover_target = ws.cover_t; w.weather.frozen = false; w._weather_t = 1e9
 	w.weather.unpack(ws.get("wx", []))
+	if Season.host != str(ws.get("season", "")): Season.host = str(ws.get("season", "")); m.new_season()
 	wd.angle = ws.wa; wd.target_angle = ws.wta; wd.base = ws.wb; wd.target_base = ws.wtb; wd.t = ws.wt; wd.change = 1e9
 	m.day_minutes_override = ws.day
 	if m.animals and m.animals.tracks and absf(float(ws.clock) - m.animals.tracks.clock) > 0.05: m.animals.tracks.clock = ws.clock
@@ -293,7 +295,7 @@ func tick(dt: float) -> void:
 		_p.rpc(_pack_me())
 	if not is_host: return
 	_world_t -= dt
-	if _world_t <= 0.0:
+	if _world_t <= 0.0 and not m.reading:
 		_world_t = 1.0
 		var ws := world_state()
 		for id in peers:
@@ -417,6 +419,12 @@ func _show_hides() -> void:
 	var id := multiplayer.get_remote_sender_id()
 	if m.stands == null: return
 	for k in m.stands.sets: if m.stands.sets[k].owner == 0: _hide.rpc_id(id, m.stands.sets[k].kind, m.stands.sets[k].at)
+	if is_host and m.signs != null: _signs.rpc_id(id, m.signs.save())
+
+## The rubs and scrapes, for a hunter who has just arrived.
+@rpc("authority", "call_remote", "reliable")
+func _signs(list: Array) -> void:
+	if m.signs != null: m.signs.put(list)
 
 # ------------------------------------------------------------ chat
 func send_chat(text: String) -> void:

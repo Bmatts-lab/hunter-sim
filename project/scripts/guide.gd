@@ -27,18 +27,26 @@ func _ready() -> void:
 
 ## The nearest calm deer that isn't too close to the start: a buck if there is one in the herd.
 func _choose() -> void:
-	var p: Vector3 = m.player.global_position; var best := INF; deer = null
+	var p: Vector3 = m.player.global_position; var list := []; deer = null
 	for d in m.animals.deer:
 		if d.dead or d.young or d.sp.base != "deer" or not d.state in ["graze", "alert"]: continue
-		var s: float = absf(d.global_position.distance_to(p) - 260.0) + (0.0 if d.male else 90.0) + m.world.density_at(d.global_position.x, d.global_position.z) * 150.0
-		if s < best: best = s; deer = d
-	if deer == null: return
-	# come at them from downwind: 90 m from the herd, on the side the wind blows to
-	var at: Vector3 = deer.global_position + Vector3(m.wind.dir.x, 0, m.wind.dir.z).normalized() * 90.0
-	for i in 12:
-		if m.world.in_bounds(at.x, at.z, 60.0) and m.world.height_at(at.x, at.z) > 0.8 and m.world.slope_at(at.x, at.z) < 0.3: break
-		at = deer.global_position + (at - deer.global_position).rotated(Vector3.UP, 0.5)
-	m.waypoint = Vector3(at.x, 0, at.z)
+		list.append([absf(d.global_position.distance_to(p) - 260.0) + (0.0 if d.male else 90.0) + m.world.density_at(d.global_position.x, d.global_position.z) * 150.0, d])
+	if list.is_empty(): return
+	list.sort_custom(func(x, y): return x[0] < y[0])
+	# the first one that can be reached from downwind; if none can (hardly ever), the nearest
+	for e in list:
+		var at = _mark(e[1].global_position)
+		if at != null: deer = e[1]; m.waypoint = Vector3(at.x, 0, at.z); return
+	deer = list[0][1]; m.waypoint = Vector3(deer.global_position.x, 0, deer.global_position.z)
+
+## Where to come at them from: some 90 m off, on the side the wind blows to, on dry and walkable ground.
+func _mark(p: Vector3):
+	var down := Vector3(m.wind.dir.x, 0, m.wind.dir.z).normalized()
+	for far in [90.0, 75.0, 110.0]:
+		for off in [0.0, 0.25, -0.25, 0.5, -0.5, 0.75, -0.75, 0.95, -0.95]:
+			var at: Vector3 = p + down.rotated(Vector3.UP, off) * far
+			if m.world.in_bounds(at.x, at.z, 60.0) and m.world.height_at(at.x, at.z) > 0.8 and m.world.slope_at(at.x, at.z) < 0.3: return at
+	return null
 
 func _go(to: int) -> void:
 	step = to; _t = 0.0; m.sfx.play("beep", -14.0, 1.3)

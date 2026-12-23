@@ -32,6 +32,13 @@ var atvs := []            # parked quads (one at the lodge and at each camp) if 
 var near_atv = null
 var stands: Stands          # blinds and tree stands: mine (owner 0) and my friends'
 var near_hide = null
+var cams: TrailCams         # the hunter's trail cameras
+var near_cam = null
+var signs: BuckSign         # rubs and scrapes
+var breath: Breath
+var sign_near := -1
+var reading := false        # a trail camera's card is being read: the clock and the sun are elsewhere for a moment
+var _season := ""
 var _still_t := 0.0         # how long the hunter has stood still
 var _tree_hint := false
 var _perch_t := 0.0
@@ -62,6 +69,7 @@ func _ready() -> void:
 	hud.lodge_changed.connect(_apply_gear)
 	hud.lodge_closed.connect(func(): if started and hud.lodge_in_world: _resume())
 	hud.rest_until.connect(_rest)
+	hud.cam_view.closed.connect(func(): if started and not hud.lodge.visible and not hud.menu.visible: _resume())
 	hud.fast_travel.connect(_fast_travel)
 	hud.reset_game.connect(_reset)
 	hud.walk_pressed.connect(_set_peaceful)
@@ -80,11 +88,22 @@ func _ready() -> void:
 		_on_start.call_deferred()
 
 func _on_settings() -> void:
+	if started and _season != Season.id(): new_season()
 	if animals: animals.color_blood()
 	if weapons: weapons.base_fov = Game.settings.fov
 	if Game.settings.head_tracking:
 		if not ht.bound or ht.port != int(Game.settings.ht_port): ht.start(int(Game.settings.ht_port))
 	else: ht.stop()
+
+## The season was changed on the menu, or a joined player hears the host's.
+func new_season() -> void:
+	_season = Season.id()
+	if world == null or animals == null: return
+	world.weather.new_season()
+	if not animals.puppets:
+		animals.new_season()
+		if signs != null: signs.renew()
+	if started: hud.show_toast(Season.def().about, 8.0)
 
 func _on_start() -> void:
 	if not started:
@@ -141,8 +160,11 @@ func _build() -> void:
 	animals.net = net
 	animals.puppets = net.is_client()
 	if net.active or _host_after_build: RemoteHunter.warm_up()
+	var saved := {}
 	if Game.lesson != "": pass                          # a lesson puts out its own animals, and nothing of it is saved
-	elif not animals.puppets and not animals.load_world(Game.load_world(Reserve.id)): animals.populate(player.global_position)
+	elif not animals.puppets:
+		saved = Game.load_world(Reserve.id)
+		if not animals.load_world(saved): saved = {}; animals.populate(player.global_position)
 	var tr := TrackScript.new(); add_child(tr); tr.setup(world); animals.tracks = tr
 	if Game.lesson == "": animals.load_trails()
 	for d in animals.deer:
@@ -157,6 +179,12 @@ func _build() -> void:
 	animals.floated.connect(_on_floated)
 	stands = Stands.new(); stands.world = world; add_child(stands)
 	stands._clear_grass()
+	_season = Season.id()
+	if Game.lesson == "":
+		signs = BuckSign.new(); add_child(signs); signs.setup(world, animals, tr, stands, saved); animals.signs = signs
+		animals.new_season()
+		cams = TrailCams.new(); add_child(cams); cams.setup(self, world)
+	breath = Breath.new(); add_child(breath); breath.setup(self)
 	weapons = WeaponSystem.new()
 	weapons.player = player; weapons.world = world; weapons.wind = wind; weapons.animals = animals; weapons.audio = sfx
 	player.camera.add_child(weapons)
@@ -210,6 +238,7 @@ func _unhandled_input(e: InputEvent) -> void:
 	if hud.viewer.visible:
 		if e.is_action_pressed("pause"): hud.viewer.visible = false
 		return
+	if reading or hud.cam_view.takes(e) or hud.cam_view.visible: return
 	if hud.lodge.visible:
 		if e.is_action_pressed("pause"): hud.close_lodge()
 		return
@@ -283,7 +312,7 @@ func _do() -> void:
 func _open_quick() -> void:
 	var l := []
 	if _prompt_for == "interact": l.append([_prompt_text, _interact])
-	if _prompt_for == "set_up" or player.perch == null and player.riding == null and (near_hide != null or Game.owns("blind") or Game.owns("treestand")): l.append(["Pack it up" if near_hide != null and near_hide.owner == 0 else "Set up a hide", _set_up])
+	if _prompt_for == "set_up" or player.perch == null and player.riding == null and (near_hide != null or near_cam != null or Game.owns("blind") or Game.owns("treestand") or Game.owns("trailcam")): l.append(["Pack it up" if near_hide != null and near_hide.owner == 0 or near_cam != null else ("Set up a hide or camera" if Game.owns("trailcam") else "Set up a hide"), _set_up])
 	if Controls.mode() == "mouse": l.append(["Stop" if Controls.walk else ("Drive on" if player.riding != null else "Walk on"), func(): Controls.walk = not Controls.walk])
 	l.append(["Swap to gun" if weapons.current.kind == "binoculars" and not Game.peaceful else "Binoculars", func(): weapons.swap_binos(); hud.set_hotbar(weapons.items, weapons.index)])
 	if player.riding == null:
@@ -299,6 +328,7 @@ func _open_quick() -> void:
 ## The controller's back button: closes whatever is open. False if nothing was.
 func _back() -> bool:
 	if hud.viewer.visible: hud.viewer.visible = false
+	elif hud.cam_view.visible: hud.cam_view.close()
 	elif hud.harvest_panel.visible: hud.harvest_panel.visible = false; hud.harvest_closed.emit()
 	elif hud.device.visible: _toggle_device()
 	elif hud.lodge.visible: hud.close_lodge()
@@ -316,6 +346,9 @@ var _told_empty := false
 
 ## Keeps this reserve's animals as they are now. A joined player's animals are the host's: the host keeps them.
 func _save_world(now := false) -> void:
+	if started and cams != null and not reading:
+		cams.store()
+		if cams.dirty: cams.dirty = false; Game.save_profile()
 	if not started or animals == null or animals.puppets or net.is_client() or Game.lesson != "": return
 	_save_t = SAVE_EVERY
 	if not Game.profile.has("left"): Game.profile.left = {}
@@ -350,6 +383,7 @@ func _process(dt: float) -> void:
 		if hud.ht_status and hud.menu_settings.visible: _ht_status(dt)
 		return
 	dt = minf(dt, 0.05)
+	if reading: net.tick(dt); return
 	Controls.active = playing and not hud.chat_open and not hud.quick.visible
 	var sim := playing or hud.device.visible or harvesting != null or net.active
 	if Game.settings.head_tracking:
@@ -395,6 +429,10 @@ func _process(dt: float) -> void:
 		if world.env.tonemap_exposure != lens: world.env.tonemap_exposure = lens
 		_t = _p("weapons", _t)
 		animals.update(dt, player, wind, net.remote_hunters() if net.is_host else [])
+		if cams != null: cams.update(dt)
+		if signs != null: signs.update(dt, player.global_position)
+		animals.tracks.set_snow(world.weather.cover)
+		breath.update(dt, world.weather.temperature(world.time_of_day), world.thermal)
 		if lesson != null: lesson.tick(dt)
 		if guide != null: guide.update(dt)
 		_t = _p("animals", _t)
@@ -420,7 +458,7 @@ func _process(dt: float) -> void:
 		var c = animals.nearest_carcass(player.global_position, 3.2)
 		point_t -= dt
 		if point_t < 0.0:
-			point_t = 0.2; near_point = _point_near(); near_hide = stands.near(player.global_position)
+			point_t = 0.2; near_point = _point_near(); near_hide = stands.near(player.global_position); near_cam = cams.near(player.global_position)
 			if near_hide == null and player.perch == null: clipped = false          # walked off: unclipped from the lifeline
 			_still_t = 0.0 if player.moving else _still_t + 0.2
 			_tree_hint = _still_t > 1.0 and Game.owns("treestand") and not stands.sets.has(Stands.key(0, "stand")) and stands.tree_spot(player.global_position) is Array
@@ -433,13 +471,16 @@ func _process(dt: float) -> void:
 		elif near_hide != null:
 			_offer("Get in the blind" if near_hide.kind == "blind" else ("Climb the tree stand" if clipped else "Clip your harness to the lifeline"))
 			if near_hide.owner == 0: also = "      [{set_up}]  Pack it up"
+		elif near_cam != null:
+			_offer("Check trail camera %s" % near_cam.slot + ("  (%d new)" % near_cam.log.size() if near_cam.log.size() else "")); also = "      [{set_up}]  Take it down"
 		elif near_point != null:
 			if near_point.kind != "range": _offer({"tower": "Climb the tower", "lodge": "Enter the lodge"}.get(near_point.kind, "Use the camp"))
 			elif world.structures.range_.card != null and not weapons.aiming: _offer("Put up fresh targets")
 		else:
 			track_t -= dt
-			if track_t < 0.0: track_t = 0.25; track_near = animals.tracks.nearest(player.global_position, 3.0); blood_near = animals.tracks.nearest_blood(player.global_position, 4.0)
+			if track_t < 0.0: track_t = 0.25; track_near = animals.tracks.nearest(player.global_position, 3.0); blood_near = animals.tracks.nearest_blood(player.global_position, 4.0); sign_near = signs.nearest(player.global_position)
 			if blood_near >= 0: _offer("Read the blood", "interact", true)
+			elif sign_near >= 0: _offer("Look at the %s" % signs.marks[sign_near].k, "interact", true)
 			elif track_near >= 0: _offer("Read tracks", "interact", true)
 			elif _tree_hint: _offer("Hang the tree stand here", "set_up", true)
 	var via := "quick" if _prompt_weak and Controls.mode() == "mouse" and not Controls.by_pad else _prompt_for
@@ -533,9 +574,10 @@ func _open_shots() -> Array:
 
 ## What the map shows: the lodge, camps and towers, plus any quad that is parked out in the country.
 func _map_points() -> Array:
-	if atvs.is_empty() and stands.sets.is_empty(): return world.structures.points
+	if atvs.is_empty() and stands.sets.is_empty() and (cams == null or cams.cams.is_empty()): return world.structures.points
 	var out: Array = world.structures.points.duplicate()
 	for k in stands.sets: out.append({"kind": "hide", "what": stands.sets[k].kind, "name": stands.sets[k].name, "pos": stands.sets[k].pos, "radius": 2.0})
+	if cams != null: for c in cams.cams: out.append({"kind": "cam", "name": "Camera %s" % c.slot, "pos": c.pos, "radius": 1.7})
 	for a in atvs:
 		if a.rider == null: out.append({"kind": "atv", "name": "Quad", "pos": a.global_position, "radius": 2.6})
 	return out
@@ -578,10 +620,10 @@ func _on_spooked(a, cause: String) -> void:
 
 func _on_called(a, kind: String) -> void:
 	var dist: float = a.global_position.distance_to(player.global_position)
-	var reach: float = {"bugle": 900.0, "mew": 300.0, "bleat": 170.0, "gobble": 450.0, "yip": 1500.0, "bark": 600.0}[kind]
+	var reach: float = {"bugle": 900.0, "mew": 300.0, "bleat": 170.0, "gobble": 450.0, "grunt": 130.0, "yip": 1500.0, "bark": 600.0}[kind]
 	if dist > reach: return
 	sfx.animal_call(kind, a.global_position)
-	var what: String = {"bugle": "Elk bugle", "mew": "Elk cow call", "bleat": "Deer bleat", "gobble": "Turkey gobble", "yip": "Coyotes yipping", "bark": "Fox barking"}[kind]
+	var what: String = {"bugle": "Elk bugle", "mew": "Elk cow call", "bleat": "Deer bleat", "gobble": "Turkey gobble", "grunt": "Buck grunting", "yip": "Coyotes yipping", "bark": "Fox barking"}[kind]
 	heard = {"text": what, "x": a.global_position.x, "z": a.global_position.z, "at": animals.tracks.clock}
 	if msg_cool <= 0.0:
 		msg_cool = 20.0
@@ -780,19 +822,29 @@ func _save_hide(kind: String, at) -> void:
 	Game.save_profile(); net.send_hide(kind, at if at != null else [])
 
 ## B: pack up the hide you stand beside, hang the stand on the tree you stand against, or pitch the blind in front of you.
-func _set_up() -> void:
-	if player.riding != null or player.perch != null: return
+func _set_up(only := "") -> void:
+	if player.riding != null or player.perch != null or cams == null: return
 	var p := player.global_position
-	var by = stands.near(p)
+	var cam = cams.near(p)
+	if cam != null and only == "": _take_cam(cam); return
+	var by = stands.near(p) if only == "" else null
 	if by != null:
 		if by.owner != 0: hud.show_toast("That is %s." % by.name, 3.0); return
 		stands.take(0, by.kind); _save_hide(by.kind, null); sfx.footstep(0.5, false)
 		hud.show_toast("You pack up the %s." % ("blind" if by.kind == "blind" else "tree stand"), 3.0); return
-	if not Game.owns("blind") and not Game.owns("treestand"):
-		hud.show_toast("You have nothing to set up. The outfitter sells a ground blind and a tree stand.", 4.0); return
-	var has_stand: bool = Game.owns("treestand") and not stands.sets.has(Stands.key(0, "stand"))
-	var has_blind: bool = Game.owns("blind") and not stands.sets.has(Stands.key(0, "blind"))
+	if not Game.owns("blind") and not Game.owns("treestand") and not Game.owns("trailcam"):
+		hud.show_toast("You have nothing to set up. The outfitter sells a ground blind, a tree stand and trail cameras.", 4.0); return
+	var has_stand: bool = Game.owns("treestand") and not stands.sets.has(Stands.key(0, "stand")) and only != "blind"
+	var has_blind: bool = Game.owns("blind") and not stands.sets.has(Stands.key(0, "blind")) and only != "stand"
 	var tree = stands.tree_spot(p) if has_stand else null
+	var left: int = TrailCams.MOST - cams.cams.size() if Game.owns("trailcam") else 0
+	if only == "cam" or (only == "" and left > 0):               # more than one thing to put up: ask which
+		var ask := []
+		if tree is Array: ask.append(["Hang the tree stand", _set_up.bind("stand")])
+		if has_blind: ask.append(["Pitch the blind", _set_up.bind("blind")])
+		if only == "cam" or ask.is_empty(): _put_cam(); return
+		ask.append(["Put up a trail camera (%d left)" % left, _set_up.bind("cam")]); ask.append(["Nothing", func(): pass])
+		hud.quick.open(ask); return
 	if tree is Array:
 		if stands.put(0, "stand", tree): _save_hide("stand", tree)
 		sfx.play("bolt2", -10.0, 0.7); hud.show_toast("Tree stand hung, with its lifeline. Press {interact} to clip in, then to climb. {set_up} takes it down.", 5.0); return
@@ -807,6 +859,34 @@ func _set_up() -> void:
 	for k in stands.sets:
 		var e: Dictionary = stands.sets[k]
 		if e.owner == 0: hud.show_toast("%s is already up, %s %s of here. Pack it up there first." % [e.name, Game.dist(e.pos.distance_to(p)), _bearing_name(e.pos)], 5.0); return
+
+func _put_cam() -> void:
+	var at = cams.spot(player.global_position, player.yaw)
+	if at is String: hud.show_toast(at, 4.0); return
+	var c := cams.add(at[0], at[1]); sfx.play("bolt2", -12.0, 1.3); point_t = 0.0
+	hud.show_toast("Trail camera %s is up%s. It takes a picture of every animal that passes in front of it, also while you sleep. Come back and press {interact} to look." % [c.slot, " on a stake" if at[1] else ", strapped to the tree"], 8.0)
+
+func _take_cam(c: Dictionary) -> void:
+	if c.log.size(): await _check_cam(c)
+	if not cams.cams.has(c): return
+	cams.take(c); near_cam = null; sfx.play("bolt2", -12.0, 1.1)
+	if not hud.cam_view.visible: hud.show_toast("You take down trail camera %s. Its pictures are at the lodge." % c.slot, 4.0)
+
+## Reads the camera's card and shows its pictures.
+func _check_cam(c: Dictionary) -> void:
+	if reading: return
+	var fresh: int = c.log.size()
+	if fresh == 0 and TrailCams.pics_of(c.key).is_empty():
+		hud.show_toast("No pictures yet. Give it a night.", 3.5); return
+	playing = false; Controls.stop()
+	if not autotest: Input.mouse_mode = Input.MOUSE_MODE_VISIBLE
+	if fresh > 0:
+		reading = true
+		hud.cam_view.reading(0, fresh)
+		await get_tree().process_frame; await get_tree().process_frame
+		await cams.read_card(c, hud.cam_view.reading)
+		reading = false
+	hud.cam_view.open("Trail camera %s   ·   %s" % [c.slot, "%d new" % fresh if fresh else "nothing new"], TrailCams.pics_of(c.key))
 
 func _atv_near():
 	if player.riding != null or atvs.is_empty(): return null
@@ -836,6 +916,8 @@ func _interact() -> void:
 		player.climb(Stands.perch_of(hide)); sfx.ui_click()
 		if hide.kind == "stand": player.yaw = hide.at[2]
 		return
+	var cam = cams.near(player.global_position) if cams != null else null
+	if cam != null: _check_cam(cam); return
 	var pt = _point_near()
 	if pt != null:
 		if pt.kind == "tower":
@@ -845,6 +927,8 @@ func _interact() -> void:
 		else: _open_lodge(pt)
 		return
 	var i: int = animals.tracks.nearest_blood(player.global_position, 4.0)          # blood first: that is the trail to follow
+	var s: int = signs.nearest(player.global_position) if signs != null else -1
+	if i < 0 and s >= 0: hud.show_toast(signs.read(s, world.time_of_day), 9.0); sfx.ui_click(); return
 	if i < 0: i = animals.tracks.nearest(player.global_position, 3.0)
 	if i >= 0: _read_tracks(i)
 
@@ -858,6 +942,7 @@ func _rest(hour: float) -> void:
 	if net.is_client():
 		hud.show_toast("In a multiplayer hunt only the host can rest and move the clock on.", 5.0); return
 	var d := fposmod(hour - world.time_of_day, 24.0)
+	cams.skip(world.time_of_day, d, animals.tracks.clock)
 	world.time_of_day = hour
 	animals.tracks.clock += d
 	world.weather.skip(d)
@@ -873,6 +958,7 @@ func _rest(hour: float) -> void:
 func _fast_travel(pt: Dictionary) -> void:
 	if pt.kind == "lodge": player.spawn(start_pos, world.structures.spawn_yaw)
 	else: player.spawn(pt.spawn, pt.yaw)
+	cams.skip(world.time_of_day, 0.5, animals.tracks.clock)
 	world.time_of_day = fmod(world.time_of_day + 0.5, 24.0); animals.tracks.clock += 0.5
 	hud.show_toast("You hike to %s" % pt.name, 4.0)
 
