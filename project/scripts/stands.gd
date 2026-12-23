@@ -17,14 +17,37 @@ const WHY_NOT := {1: "Too many branches on this pine. Look for a tall bare trunk
 	6: "This tree is dead: it won't hold you. Find a live one.", 7: "This tree is dead: it won't hold you. Find a live one.",
 	20: "This cottonwood forks too low for a tree stand. The ground blind suits this country better.", 21: "This cottonwood forks too low for a tree stand. The ground blind suits this country better."}
 
+## Decoys: what stands there, and which animals it speaks to.
+const DECOYS := {"doe": {"base": "deer", "gear": "decoy_deer", "name": "doe decoy"}, "hen": {"base": "turkey", "gear": "decoy_turkey", "name": "hen decoy"}}
+
 var world
+var animals = null
 var sets := {}                         # "owner:kind" -> {owner, kind, at: [x, z, yaw], pos, base, name, node, tag}
 var bare := []                        # scrapes near the hunter (BuckSign): no grass there either
 var _fabric: ShaderMaterial
 
 static func key(owner: int, kind: String) -> String: return "%d:%s" % [owner, kind]
 
+static func what_of(kind: String) -> String: return DECOYS[kind].name if DECOYS.has(kind) else ("blind" if kind == "blind" else "tree stand")
+## A doe decoy looks like the deer of this reserve.
+static func kind_key(kind: String) -> String:
+	for k in Reserve.cfg.species: if AnimalManager.SPECIES[k].base == DECOYS[kind].base: return k
+	return "deer" if kind == "doe" else "turkey"
+
+## Decoys near the hunter are posed (and sharp); far ones are left as they are.
+func update(dt: float, p: Vector3) -> void:
+	for k in sets:
+		if sets[k].has("body") and is_instance_valid(sets[k].body) and sets[k].pos.distance_to(p) < 90.0: sets[k].body.tick(dt, false)
+
 # ------------------------------------------------------------ choosing the place
+## Room for a decoy a few steps in front of the hunter? [x, z, yaw], or why not.
+func decoy_spot(p: Vector3, yaw: float):
+	var f := Vector3(-sin(yaw), 0, -cos(yaw)); var q := p + f * 2.2
+	if world.height_at(q.x, q.z) < world.WATER_LEVEL + 0.1: return "Too wet here for a decoy."
+	if world.obs.near(q.x, q.z, 0.6): return "No room here for the decoy: something solid is in the way."
+	if world.slope_at(q.x, q.z) > 0.35: return "Too steep here for the decoy."
+	return [q.x, q.z, yaw + PI * 0.5]                    # side on, so it shows from far off
+
 ## Room for the blind on the ground just in front of the hunter? Returns [x, z, yaw] or the reason why not.
 func blind_spot(p: Vector3, yaw: float):
 	var f := Vector3(-sin(yaw), 0, -cos(yaw)); var q := p + f * 1.7
@@ -54,7 +77,7 @@ func put(owner: int, kind: String, at: Array, who := "") -> bool:
 	take(owner, kind)
 	var yaw: float = at[2]; var tag := "hide%s" % key(owner, kind)
 	var f := Vector3(-sin(yaw), 0, -cos(yaw))
-	var e := {"owner": owner, "kind": kind, "at": at, "tag": tag, "name": ("%s's " % who if who != "" else "Your ") + ("blind" if kind == "blind" else "tree stand")}
+	var e := {"owner": owner, "kind": kind, "at": at, "tag": tag, "name": ("%s's " % who if who != "" else "Your ") + what_of(kind)}
 	var node := Node3D.new()
 	if kind == "blind":
 		var y: float = world.height_at(at[0], at[1])
@@ -62,6 +85,11 @@ func put(owner: int, kind: String, at: Array, who := "") -> bool:
 		add_child(node); node.position = e.pos; node.rotation.y = yaw
 		_build_blind(node)
 		world.obs.add_box(e.pos + Vector3(0, BLIND_H * 0.5, 0), Vector3(BLIND_W, BLIND_H * 0.5 + 0.3, BLIND_W), yaw, Obstacles.WALK, Obstacles.CANVAS, tag)
+	elif DECOYS.has(kind):
+		if animals == null: node.free(); return false
+		e.pos = Vector3(at[0], world.height_at(at[0], at[1]), at[1]); e.base = e.pos; e.reach = 2.6
+		add_child(node); e.body = animals.statue(kind_key(kind), e.pos, yaw)
+		if kind == "doe": world.obs.add_box(e.pos + Vector3(0, 0.8, 0), Vector3(0.16, 0.3, 0.5), yaw, Obstacles.SHOT, Obstacles.WOOD, tag)
 	else:
 		var tree = null
 		for t in world.trees_near(Vector3(at[0], 0, at[1])):
@@ -88,13 +116,15 @@ func take(owner: int, kind: String) -> void:
 	var k := key(owner, kind)
 	if not sets.has(k): return
 	var tag: String = sets[k].tag
-	sets[k].node.queue_free(); sets.erase(k)
+	sets[k].node.queue_free()
+	if sets[k].has("body") and is_instance_valid(sets[k].body): sets[k].body.queue_free()
+	sets.erase(k)
 	world.obs.remove(func(t, _x, _z): return t == tag)
 	_clear_grass()
 
 ## A friend left the hunt: his hides go with him.
 func take_all(owner: int) -> void:
-	for kind in ["blind", "stand"]: take(owner, kind)
+	for kind in ["blind", "stand"] + DECOYS.keys(): take(owner, kind)
 
 ## The trunk of a placed tree at world height y: [centre, radius].
 func _trunk(def: Dictionary, xf: Transform3D, y: float) -> Array:
@@ -119,7 +149,7 @@ func near(p: Vector3):
 	var best = null; var bd := INF
 	for k in sets:
 		var e: Dictionary = sets[k]
-		var c: Vector3 = e.pos if e.kind == "blind" else e.base
+		var c: Vector3 = e.pos if e.kind == "blind" or DECOYS.has(e.kind) else e.base
 		var d := Vector2(c.x - p.x, c.z - p.z).length()
 		if d < e.reach and d < bd: bd = d; best = e
 	return best

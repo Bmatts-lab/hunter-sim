@@ -2,6 +2,14 @@
 
 Versions follow MAJOR.MINOR.PATCH: PATCH = bug fixes, MINOR = new features/content, MAJOR = 1.0 public release / breaking changes (saves).
 
+## 0.21.0 — 2026-12-23
+- **A hunting partner.** When you hunt alone, Sam can come along (main menu > Partner). Sam walks behind you, crouches when you do, rides a second quad, and points out animals you may have missed. Press T to ask Sam to wait, to follow a blood trail with you, or to walk round the far side of the woods and push the game toward you. The screen warns you when Sam is in your line of fire. Sam takes a fifth of what a harvest pays.
+- **Let time pass.** Sitting in a stand or a blind, press P and the hours run by in seconds. It stops by itself when an animal comes into view, at first light, and when it gets too dark to shoot.
+- **Goals.** A page at the lodge with 29 things to work toward, from your first harvest to ten clean shots in a row. Each pays a little, and enough of them earn you a better title. What is already in your log counts.
+- **Give the meat to a food pantry** after a harvest. It pays less, and the Goals page keeps count of the meals.
+- **Decoys.** A doe decoy brings in bucks that see it, most of all in the rut, and a hen decoy brings in toms. They watch the decoy instead of you.
+- The harvest screen tells you when it is your best animal of its kind so far.
+
 ## 0.20.0 — 2026-12-23
 - **Seasons.** Pick one beside Start Hunt, or change it in the middle of a hunt from the menu. *Early fall* is the game as you know it. *November, the rut:* grown bucks leave the herds and are on their feet all day, going from doe to doe. *Late season, snow:* snow lies on every reserve, it is cold, and deer feed through much of the day. In a multiplayer hunt everyone has the host's season.
 - **Trail cameras.** A set of four from the outfitter. Strap one to a tree, or stand it on its stake, and it takes a picture of every animal that walks past, also while you sleep. Walk back to see them: the real animals of that reserve, in the light of that hour, black and white at night, with the time and temperature. The lodge has a page for each camera that shows at what hours they pass.

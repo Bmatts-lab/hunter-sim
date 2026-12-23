@@ -33,6 +33,7 @@ var noise_reach := 1.0      # how far that noise carries (an engine carries much
 var moving := false
 var running := false
 var perch = null
+var driving := false        # (Partner) walking through the woods to move the game along
 var _scent := 1.0
 func scent_factor() -> float: return _scent
 

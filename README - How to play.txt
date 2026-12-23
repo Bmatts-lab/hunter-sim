@@ -1,4 +1,4 @@
-HUNTER SIM v0.20.0 - early access
+HUNTER SIM v0.21.0 - early access
 ================================
 (Version shown bottom-right of the main menu. Changes per version: CHANGELOG.md)
 
@@ -47,13 +47,14 @@ Controls (keys and mouse)
   Q            swap gun and binoculars      1 to 9, 0   pick an item from the belt
   V            thermal on/off (with a thermal scope or monocular, while looking through it)
   E            harvest an animal, read tracks, enter the lodge or a camp, climb a tower
-  B            set up or pack up your ground blind, tree stand or trail camera
+  B            set up or pack up your ground blind, tree stand, decoy or trail camera
+  P            let time pass while you sit still (any key stops it)
   M or Tab     map (zoom with wheel, drag to pan, click = waypoint)
   G or wheel click   quick menu: a ring with everything on it
   F            flashlight           Esc     menu
   F11          full screen on / off (also in Settings)
   On the quad: W/S drive, A/D steer, Shift brake, E get off
-  T            chat (multiplayer)
+  T            talk to your partner (hunting alone) or chat (multiplayer)
 
 Controls (game controller)
   Plug it in and press a button. Xbox, PlayStation and Switch controllers work, and the screen names the right buttons.
@@ -91,6 +92,24 @@ Walk and watch (no gun)
   - Aim to look through it, fire to take the picture. Each kind you photograph goes in the Wildlife Journal at the lodge.
   - It is the same country with the same animals as your hunt. You can switch in the middle: Esc > Pick up your gun and hunt.
 
+A hunting partner (when you hunt alone)
+  - Main menu > Partner. Sam comes along, walks behind you and crouches when you crouch. Animals notice both of you.
+  - Sam points out animals you may have missed, with the distance and direction.
+  - Press T (or use the quick menu) to ask Sam to wait, to follow a blood trail with you, or to push the game toward you:
+    look at the woods you want pushed, ask, and Sam walks round and comes back through them. Sit downwind and watch the edges.
+  - Know where Sam is before you shoot. The screen warns you when Sam is in your line of fire. A shot that goes past Sam ends
+    the day together. Sam takes a fifth of what a harvest pays.
+
+Letting time pass
+  - In a stand, in a blind or anywhere you sit still: press P. The hours run by in seconds. It stops when an animal comes
+    into view, when Sam has something to say, at first light and when it gets too dark to shoot. Not in multiplayer hunts.
+
+Goals
+  - The lodge's Goals page lists 29 things to work toward, from your first harvest to ten clean shots in a row. Each pays a
+    little, and enough of them earn you a better title. What you did before counts too.
+  - After a harvest you can give the meat to a food pantry. It pays less, and the page keeps count of the meals.
+    (Many states have real programs like this. Ask your state wildlife agency.)
+
 Safety lessons
   - On the main menu: safe gun handling, shoot or don't shoot, where to aim, after the shot, and tree stand safety.
   - "Shoot or don't shoot" and "Where to aim" happen in the field, with real shots and an x-ray of where they went.
@@ -105,7 +124,7 @@ The quad (ATV)
 
 Lodge, camps and towers
   - You start at the lodge. Walk to the door and press E: Outfitter (store), Loadout, Trophy Room, Wildlife Journal,
-    Rest & Travel, Trail Cameras.
+    Rest & Travel, Trail Cameras, Goals.
   - The Outfitter is also on the main menu. You earn money for every harvest.
   - Two outpost camps per reserve (triangles on the map) offer the same services; you can fast travel between them.
   - Hunting towers (squares on the map): press E at the ladder. Animals see and smell you less up there.
@@ -130,6 +149,10 @@ Ground blind and tree stand (from the outfitter)
   - Tree stand: stand right against a tall, bare trunk and press B. E clips your harness to the lifeline, E again
     climbs. You stay clipped until you are back on the ground. Your scent goes over their heads.
   - They stay where you leave them, on every reserve, and show on the map. Press B beside one to pack it up.
+
+Decoys (from the outfitter)
+  - Set one out in the open with B, and pick it up with E. A doe decoy brings in bucks that see it, most of all in the rut. A
+    hen decoy brings in toms. They keep their eyes on the decoy instead of on you. Sit downwind, 20 to 40 yards off.
 
 Trail cameras (from the outfitter, a set of four)
   - Stand right against a tree and press B: the camera is strapped to the side you stand on, and looks out past you. Away from trees it goes on a stake and looks the way you look.

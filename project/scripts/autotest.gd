@@ -208,6 +208,14 @@ func run() -> void:
 		await _trailcam(); print("FAILS=%d" % fails); get_tree().quit(); return
 	if args.has("rut"):
 		await _rut_test(); print("FAILS=%d" % fails); get_tree().quit(); return
+	if args.has("partner"):
+		await _partner(); print("FAILS=%d" % fails); get_tree().quit(); return
+	if args.has("goals"):
+		await _goals(); print("FAILS=%d" % fails); get_tree().quit(); return
+	if args.has("push"):
+		Game.settings.partner = true; m._bring_partner(); await _wait(10); await _pushes(9); print("FAILS=%d" % fails); get_tree().quit(); return
+	if args.has("passing"):
+		await _passing(); print("FAILS=%d" % fails); get_tree().quit(); return
 	if args.has("winter"):
 		await _winter(); print("FAILS=%d" % fails); get_tree().quit(); return
 	if args.has("hitch"):
@@ -3215,3 +3223,249 @@ func _trailcam() -> void:
 	# --- taken down again
 	p.spawn(c2.pos + flat * 1.0); await _wait(20); await _press("set_up"); await _wait(10)
 	_check(tc.cams.size() == 1 and Game.profile.cams[Reserve.id].size() == 1, "taken down: " + m.hud.toast.text)
+
+# ------------------------------------------------------------ 0.21: Sam, and letting time pass
+## Runs the animals and Sam ahead by `secs`, a tenth of a second at a time, without drawing much.
+func _ahead(secs: float, each := Callable()) -> void:
+	for i in int(secs * 10.0):
+		m.world.time_of_day = fmod(m.world.time_of_day + 0.1 / 120.0, 24.0); m.animals.tracks.clock += 0.1 / 120.0
+		if m.partner != null: m.partner.think(0.1)
+		m.animals.update(0.1, m.player, m.wind, m.others())
+		if each.is_valid() and each.call(): return
+		if i % 200 == 0: await get_tree().process_frame
+
+func _partner() -> void:
+	var w = m.world; var p: Hunter = m.player; var an: AnimalManager = m.animals
+	w.weather.frozen = true; w.weather.amount = 0.0; w.weather.target = 0.0; w.cover = 0.3; w.cover_target = 0.3; w._weather_t = 1e9
+	_check(m.partner == null and m.hud.partner_btn.text == "Partner: just me", "nobody comes along unless asked")
+	m._pause(); await _wait(3); await _shot("p0_menu")
+	m.hud.partner_btn.pressed.emit(); await _wait(2)
+	_check(m.partner != null and m.hud.partner_btn.text.contains("Sam"), "the menu button brings Sam")
+	m._resume(); await _wait(30)
+	var s: Partner = m.partner
+	_check(s.pos.distance_to(p.global_position) < 12.0 and absf(s.pos.y - w.ground_y(s.pos.x, s.pos.z)) < 0.3, "Sam stands beside you (%.1f m)" % s.pos.distance_to(p.global_position))
+	_look(s.pos + Vector3(0, 1.2, 0)); await _wait(40); await _shot("p1_sam")
+	# --- a walk of a few minutes through the country
+	for a in an.deer: a.sense_t = 1e9
+	var far := 0.0; var near := INF; var in_solid := 0; var n := 0; var start := p.global_position
+	Input.action_press("move_forward")
+	for leg in 26:
+		var best := p.yaw; var bs := -1e9
+		for k in 24:
+			var a := k * TAU / 24.0; var f := Vector3(-sin(a), 0, -cos(a)); var ok := true
+			for r in range(1, 9):
+				var q := p.global_position + f * r * 1.6
+				if w.obs.near(q.x, q.z, 0.5) or w.deep_water(q.x, q.z) or not w.in_bounds(q.x, q.z, 60.0) or w.slope_at(q.x, q.z) > 0.45: ok = false; break
+			var sc: float = (10.0 if ok else 0.0) + (p.global_position + f * 12.0).distance_to(start) * 0.1 - absf(wrapf(a - p.yaw, -PI, PI))
+			if sc > bs: bs = sc; best = a
+		p.yaw = best; p.set_stance("crouch" if leg % 7 == 5 else "stand")
+		if leg % 9 == 8: Input.action_press("run")
+		for i in 100:
+			await get_tree().process_frame
+			var d := s.pos.distance_to(p.global_position); far = maxf(far, d); near = minf(near, d); n += 1
+			if w.obs.overlaps(s.pos + Vector3(0, 0.05, 0), 0.2, s.pos.y + 0.4): in_solid += 1
+		Input.action_release("run")
+		if leg == 5: _check(s.stance == "crouch", "Sam crouches when you do")
+	Input.action_release("move_forward"); p.set_stance("stand")
+	print("walk: went %.0f m, Sam between %.1f and %.1f m away, inside something %d of %d frames" % [p.global_position.distance_to(start), near, far, in_solid, n])
+	_check(far < 40.0 and in_solid < n / 50, "Sam keeps up and walks round things")
+	await _wait(500); _look(s.pos + Vector3(0, 1.0, 0)); await _wait(20); await _shot("p2_walked")
+	_check(s.pos.distance_to(p.global_position) < 10.0 and s._going < 0.2, "and stops when you stop (%.1f m)" % s.pos.distance_to(p.global_position))
+	# --- asking: the ring, wait, follow
+	var ev := InputEventAction.new(); ev.action = "chat"; ev.pressed = true; m._unhandled_input(ev); await _wait(3)
+	_check(m.hud.quick.visible and m.hud.quick.items.any(func(x): return x[0] == "Wait here"), "T opens what you can ask"); await _shot("p3_ring")
+	m.hud.quick.at = 0; m.hud.quick.choose(); await _wait(2)
+	_check(s.mode == "wait", "Sam waits"); var stay := s.pos
+	p.spawn(w.find_spawn(p.global_position.x + 40, p.global_position.z, 10.0)); await _wait(60)
+	_check(s.pos.distance_to(stay) < 0.5 and s.stance == "crouch", "and stays put, low"); s.follow_me(); await _ahead(40.0)
+	_check(s.pos.distance_to(p.global_position) < 10.0, "then comes when called (%.0f m)" % s.pos.distance_to(p.global_position))
+	# --- the line of fire
+	s.wait_here(); var c := w.find_spawn(s.pos.x, s.pos.z, 25.0, true) as Vector3; p.spawn(c); _select("rifle243")
+	var o: Vector3 = p.global_position + Vector3(0, 1.68, 0); var chest := s.pos + Vector3(0, 0.7, 0)
+	_check(s.in_line(o, (chest - o).normalized(), 1.6) and not s.in_line(o, -(chest - o).normalized(), 1.6) and not s.in_line(o, (chest + Vector3(0, 9, 0) - o).normalized(), 1.6), "a shot at Sam is noticed; others are not")
+	# --- a second pair of eyes
+	s.follow_me(); await _ahead(10.0); s.mode = "wait"
+	var buck = null
+	for a in an.deer:
+		if a.dead or a.young or a.points < 4: continue
+		for r in [90.0, 130.0, 60.0]:
+			for k in 16:
+				var q: Vector3 = a.global_position + Vector3(sin(k * TAU / 16), 0, cos(k * TAU / 16)) * r; q.y = w.height_at(q.x, q.z)
+				if q.y > 1.5 and w.in_bounds(q.x, q.z, 80.0) and not w.tree_near(q.x, q.z, 1.0) and not w.terrain_blocks_sight(q + Vector3(0, 1.1, 0), a.global_position + Vector3(0, 1.0, 0)) and w.sight_blockers(q + Vector3(0, 1.1, 0), a.global_position + Vector3(0, 1.0, 0)) == 0: buck = a; p.spawn(q); s.pos = q + Vector3(1.0, 0, 0); break
+			if buck: break
+		if buck: break
+	if buck:
+		_look(p.global_position * 2.0 - buck.global_position); m.hud.toast.text = ""; s._say_t = 0.0; m.playing = false
+		for g in an.deer: g.group.sam_at = 0
+		await _ahead(25.0, func(): return m.hud.toast.text.begins_with("Sam:"))
+		_check(m.hud.toast.text.begins_with("Sam:"), "Sam points out what you missed: " + m.hud.toast.text); m.playing = true
+		await _wait(80); _look(s.pos + Vector3(0, 0.8, 0)); await _wait(5); await _shot("p4_points")
+	else: _check(false, "found a buck in view")
+	await _pushes(4)
+	# --- the blood trail
+	for x in an.deer: x.sense_t = 1e9
+	var hurt = null; for x in an.deer: if not x.dead and not x.young and x.sp.base == "deer" and x.state == "graze": hurt = x; break
+	p.spawn(w.find_spawn(hurt.global_position.x + 60, hurt.global_position.z, 12.0)); s.join(); hurt.hit_pos = hurt.global_position; hurt.hit_clock = an.tracks.clock; hurt.shots_taken = 1; hurt.shooter = m.net.my_id
+	hurt.apply_hit([{"name": "Lungs"}] if hurt.zones().is_empty() or not hurt.zones()[0] is Dictionary else [hurt.zones().filter(func(z): return z.name == "Lungs")[0]], 1.0, p.global_position); hurt.spook(p.global_position, "shot")
+	await _ahead(90.0, func(): return hurt.dead); m.shots = m._open_shots()
+	print("the deer ran %.0f m, dead: %s" % [hurt.hit_pos.distance_to(hurt.global_position), hurt.dead])
+	_check(s.choices().any(func(x): return x[0] == "Follow the blood trail"), "he can be asked to follow the blood"); s.track_it()
+	await _ahead(260.0, func(): if s.pos.distance_to(p.global_position) > 6.0: p.global_position = p.global_position.move_toward(s.pos, 0.2); p.global_position.y = w.ground_y(p.global_position.x, p.global_position.z); return s.mode != "track")
+	_check(s.pos.distance_to(hurt.global_position) < 5.0 and hurt.has_meta("found"), "Sam leads you to it (%.1f m): %s" % [s.pos.distance_to(hurt.global_position), m.hud.toast.text])
+	_look(hurt.global_position); await _wait(20); await _shot("p5_found")
+	m.harvesting = null; p.global_position = hurt.global_position + Vector3(1.5, 0, 0); m._try_harvest(); await _wait(30)
+	_check(m.hud.harvest_body.get_parsed_text().contains("Sam's share"), "Sam gets a share"); await _shot("p6_share"); m.hud.harvest_panel.visible = false; m._on_harvest_closed()
+	# --- riding along
+	if not Game.owns("atv"): Game.profile.owned.append("atv"); m._apply_gear()
+	await _wait(5); var quad = m.atvs[0]; p.spawn(quad.global_position + Vector3(1.5, 0, 0)); s.join(); m._interact(); await _wait(5)
+	_check(p.riding != null, "on the quad"); Input.action_press("move_forward"); await _wait_secs(9.0); Input.action_release("move_forward")
+	print("quad: %.0f m from the lodge, Sam %.0f m behind, riding %s" % [p.global_position.distance_to(m.start_pos), s.pos.distance_to(p.global_position), s.riding])
+	_check(s.riding and s.pos.distance_to(p.global_position) < 60.0, "Sam rides a second quad"); p.yaw += PI; await _wait(30); await _shot("p7_quads"); m._interact(); await _wait(40)
+	_check(not s.riding, "and gets off when you do")
+	# --- leaving after a shot past his ears
+	s.wait_here(); await _wait(3); 
+	for k in 40:
+		p.spawn(w.find_spawn(s.pos.x, s.pos.z, 14.0)); await _wait(1)
+		if p.global_position.distance_to(s.pos) > 3.0 and w.segment_tree_hit(p.camera.global_position, s.pos + Vector3(0, 1.1, 0)) < 0.0 and not w.terrain_blocks_sight(p.camera.global_position, s.pos + Vector3(0, 0.7, 0)): break
+	s.shot_past(p.camera.global_position, (s.pos + Vector3(0, 0.7, 0) - p.camera.global_position).normalized())
+	if s.mode == "gone": await _ahead(70.0); _check(s.away and not m.others().has(s), "a shot past Sam ends the day together")
+	else: _check(false, "Sam noticed the shot")
+	m.hud.partner_btn.pressed.emit(); await _wait(3); _check(m.partner == null, "and the menu sends Sam home")
+
+func _pushes(most: int) -> void:
+	var w = m.world; var p: Hunter = m.player; var an: AnimalManager = m.animals; var s: Partner = m.partner
+	# --- the push: do more animals come past than when he just sits there?
+	for a in an.deer: a.sense_t = 0.0
+	var with := 0; var without := 0; var tries := 0; var secs := []
+	var herds := []; for a in an.deer: if not a.dead and a.group.leader == a and a.sp.base in ["deer", "elk"]: herds.append(a)
+	herds.shuffle()
+	for a in herds:
+		if tries >= most: break
+		if not is_instance_valid(a) or a.dead: continue
+		var g: Dictionary = a.group
+		var wd: Vector3 = m.wind.dir; var spot: Vector3 = a.global_position + Vector3(wd.x, 0, wd.z) * 175.0          # downwind of them
+		if not w.in_bounds(spot.x, spot.z, 90.0) or w.height_at(spot.x, spot.z) < 2.0: print("no room downwind of ", a.global_position); continue
+		spot = w.find_spawn(spot.x, spot.z, 15.0, false, 1.0); tries += 1
+		p.spawn(spot); p.set_stance("crouch"); _look(a.global_position); s.join(); s.mode = "wait"
+		var home := g.members.filter(func(x): return is_instance_valid(x)).map(func(x): return [x, x.global_position]) as Array
+		var closest := [INF]; var see := func(): for x in home: if x[0].state != "flee" or true: closest[0] = minf(closest[0], x[0].global_position.distance_to(p.global_position)); return false
+		await _ahead(100.0, see); var c0: float = closest[0]
+		for x in home: x[0].global_position = x[1]; x[0].set_state("graze", 10.0); x[0].awareness = 0.0; x[0].goal = null
+		closest[0] = INF; s.push_to_me(); var was_mode := s.mode; var t0: float = an.tracks.clock
+		await _ahead(700.0, func(): see.call(); return s.mode == "follow")
+		secs.append(roundi((an.tracks.clock - t0) * 120.0))
+		if c0 < 110.0: without += 1
+		if closest[0] < 110.0: with += 1
+		print("push %s: %s; they came within %.0f m (sitting there alone: %.0f m); %d fled" % [a.sp.name, was_mode, closest[0], c0, home.filter(func(x): return is_instance_valid(x[0]) and x[0].state == "flee").size()])
+	print("push: %d of %d herds came past, %d without; seconds taken %s" % [with, tries, without, str(secs)])
+	_check(tries >= mini(3, most) and with > without and with * 5 >= tries * 2, "pushing the woods brings animals past")
+
+func _passing() -> void:
+	var w = m.world; var p: Hunter = m.player; var an: AnimalManager = m.animals
+	w.weather.frozen = true; w.weather.amount = 0.0; w.weather.target = 0.0; w.cover = 0.3; w.cover_target = 0.3; w._weather_t = 1e9
+	w.time_of_day = 8.0; p.set_stance("crouch"); await _wait(20)
+	var stops := []; var spent := 0; var t_all := 0.0
+	for round in 6:
+		var h0: float = w.time_of_day; var t0 := Time.get_ticks_msec()
+		var ev := InputEventAction.new(); ev.action = "pass_time"; ev.pressed = true; m._unhandled_input(ev)
+		_check(m.passing, "time starts to pass")
+		await _wait(4); if round == 0: await _shot("t1_passing"); _check(m.hud.state.status.contains("Time is passing") or not m.passing, "the screen says so")
+		var ok := await _wait_until(func(): return not m.passing, 60.0); var ms := Time.get_ticks_msec() - t0
+		var went: float = fposmod(w.time_of_day - h0, 24.0); spent += ms; t_all += went
+		_check(ok and went <= m.PASS_MOST + 0.1, "it stopped by itself after %.2f h (%.1f s of waiting): %s" % [went, ms / 1000.0, m.hud.toast.text.replace("\n", " ")])
+		if round == 0: await _wait(3); await _shot("t2_stopped")
+		p.spawn(w.find_spawn(0, 0, 600.0)); p.set_stance("crouch"); await _wait(10)
+		if w.time_of_day > 18.0: w.time_of_day = 7.0; await _wait(3)
+	print("time passed %.0f times as fast as usual" % (t_all * 120000.0 / maxf(1.0, spent)))
+	_check(t_all * 120000.0 / maxf(1.0, spent) > 12.0, "waiting is short")
+	# any button stops it; dusk stops it; not while walking
+	for a in an.deer: a.sense_t = 1e9; a.global_position = Vector3(-900, w.height_at(-900, -900), -900) if not a.dead else a.global_position
+	m.let_time_pass(); await _wait(5); var k := InputEventKey.new(); k.keycode = KEY_W; k.physical_keycode = KEY_W; k.pressed = true; m._unhandled_input(k); _check(not m.passing, "a key stops it")
+	w.time_of_day = 17.0; await _wait(3); m.let_time_pass(); await _wait_until(func(): return not m.passing, 60.0)
+	_check(w.world_dark() if w.has_method("world_dark") else m.hud.toast.text.contains("dark"), "dusk stops it at %.1f h: %s" % [w.time_of_day, m.hud.toast.text.replace("\n", " ")])
+	Input.action_press("move_forward"); await _wait(30); m.let_time_pass(); _check(not m.passing, "not while walking"); Input.action_release("move_forward")
+
+## Goals, personal bests, giving the meat away, and decoys.
+func _bring_down(a) -> void:
+	a.hit_pos = a.global_position; a.hit_clock = m.animals.tracks.clock; a.shooter = m.net.my_id; a.wounds.append("Lungs"); a.shots_taken = 1; a.first_hit_dist = 80.0; a.die()
+
+func _goals() -> void:
+	var w = m.world; var p: Hunter = m.player; var an: AnimalManager = m.animals
+	w.weather.frozen = true; w.weather.amount = 0.0; w.weather.target = 0.0; w.cover = 0.3; w.cover_target = 0.3; w._weather_t = 1e9
+	# an older hunter: what is in the log counts, without pay
+	Game.profile.erase("goals"); var cash: int = Game.profile.cash
+	Game.profile.harvests = [{"species": "Mule Deer", "sex": "Buck", "weight": 90.0, "score": 100.0, "distance": 100.0, "pay": 100, "organs": ["Heart"], "date": 0, "reserve": "granite", "weapon": "bow_recurve"},
+		{"species": "Wild Turkey", "sex": "Tom", "weight": 9.0, "score": 10.0, "distance": 30.0, "pay": 30, "organs": [], "date": 0, "reserve": "cascade", "weapon": "shotgun12"}]
+	m._goal_check(); await _wait(2)
+	_check(Goals.count() == 4 and int(Game.profile.cash) == cash and Goals.rank() == "Hunter", "an older log counts, unpaid: %d goals, %s, %s" % [Goals.count(), Goals.rank(), m.hud.toast.text])
+	# a harvest: how it was taken is remembered, the best so far is told, and the meat can go to the food pantry
+	for a in an.deer: a.sense_t = 1e9
+	var bucks := an.deer.filter(func(a): return not a.dead and not a.young and a.sp.base == "deer" and a.points > 0 and w.height_at(a.global_position.x, a.global_position.z) > 1.0)
+	var a = bucks[0]; _bring_down(a); a.set_meta("from", "blind"); a.set_meta("called", true)
+	Game.profile.harvests.append({"species": a.sp.name, "sex": "Buck", "weight": 60.0, "score": 1.0, "distance": 50.0, "pay": 50, "organs": [], "date": 0, "reserve": Reserve.id, "weapon": "rifle243"})
+	p.spawn(a.global_position + Vector3(1.2, 0, 0)); m._try_harvest(); await _wait(60)
+	var kg: float = m.meat_of(a); var full: int = a.get_meta("pay")
+	_check(m.hud.harvest_body.get_parsed_text().contains("Your best %s so far" % a.sp.name), "a personal best is told")
+	_check(m.hud.give_btn.visible and m.hud.give_btn.text.contains(str(m.meals(kg))), "the meat can be given away: " + m.hud.give_btn.text); await _shot("g1_harvest")
+	_check(get_viewport().get_visible_rect().encloses(m.hud.harvest_panel.get_global_rect()), "the harvest screen fits")
+	cash = Game.profile.cash; m.hud.give_btn.pressed.emit(); await _wait(3)
+	var h: Dictionary = Game.profile.harvests[-1]; var goals_pay: int = int(Game.profile.cash) - cash - roundi(full * m.GIVE_PAY)
+	print("gave %.0f kg of a %.0f kg deer, %d meals; paid %d of %d and %d for goals; %s" % [kg, a.weight_kg if is_instance_valid(a) else 0.0, Goals.counted("meals"), roundi(full * m.GIVE_PAY), full, goals_pay, m.hud.toast.text.replace("\n", " | ")])
+	_check(float(h.gave) > 5.0 and Goals.counted("meals") == m.meals(kg) and h.from == "blind" and h.called and h.clean, "and is written down with how it was taken")
+	_check(Goals.done("give") and Goals.done("sit") and Goals.done("called") and Goals.done("clean") and goals_pay == 60 * 2 + 160 * 2, "four goals reached and paid ($%d)" % goals_pay)
+	await _wait(20); await _shot("g2_told")
+	for i in 10: m.tally("sign")
+	_check(Goals.done("sign") and m.hud.toast.text.contains("Reading the woods"), "reading sign counts")
+	# the range: three close together
+	var holes := [Vector2(0, 0), Vector2(0.5, 0.5), Vector2(-0.6, 0.2)]
+	_check(ShootingRange.tight(holes) and not ShootingRange.tight(holes + [Vector2(3, 0)]), "a tight group is told from a loose one")
+	_select("rifle243"); w.structures.range_.reset(); p.spawn(w.structures.range_.bench); await _wait(10)
+	w.structures.range_.grouped.emit(); _check(Goals.done("group"), "and counts")
+	# the page at the lodge
+	m._open_lodge(w.structures.points[0]); m.hud.lodge_tabs.current_tab = 6; await _wait(20); await _shot("g3_goals")
+	var cards: int = m.hud.goals_box.find_children("*", "PanelContainer", true, false).size()
+	_check(cards == Goals.LIST.size(), "the lodge lists every goal (%d)" % cards)
+	_check(get_viewport().get_visible_rect().encloses(m.hud.lodge.get_global_rect()), "the lodge fits the window")
+	m.hud.lodge_tabs.current_tab = 0; m.hud.shop_cat = 5; m.hud._render_shop(); await _wait(5); await _shot("g4_shop"); m.hud.close_lodge(); await _wait(3)
+	# --- decoys
+	_check(m.decoys_left().is_empty(), "no decoys yet"); Game.profile.owned.append_array(["decoy_deer", "decoy_turkey"]); m._apply_gear()
+	print("decoys that work here: ", m.decoys_left())
+	var mine: Array = m.decoys_left(); _check(mine.has("doe") if Reserve.id != "prairie" else mine.is_empty(), "the doe decoy is in the pack")
+	if mine.is_empty(): return
+	p.spawn(w.find_spawn(0, 0, 500.0, true, 2.5)); await _wait(5)
+	m._set_up(); await _wait(3)
+	if mine.size() > 1: _check(m.hud.quick.visible, "with two to choose from it asks"); m.hud.quick.close(); m._set_up("doe")
+	await _wait(3); _check(m.stands.sets.has("0:doe"), "the doe decoy stands: " + m.hud.toast.text)
+	var e: Dictionary = m.stands.sets["0:doe"]
+	_look(e.pos + Vector3(0, 0.8, 0)); await _wait(30); await _shot("g5_doe")
+	_check(m._prompt_text == "Pick up the doe decoy", "and can be picked up: " + m._prompt_text)
+	_check(Game.profile.hides[Reserve.id].has("doe") and m._map_points().any(func(x): return x.name == "Your doe decoy"), "it is saved and on the map")
+	if mine.has("hen"):
+		p.global_position += Vector3(4, 0, 0); m._set_up("hen"); await _wait(20); _check(m.stands.sets.has("0:hen"), "the hen too")
+		if m.stands.sets.has("0:hen"): _look(m.stands.sets["0:hen"].pos + Vector3(0, 0.3, 0)); await _wait(20); await _shot("g6_hen")
+	# who comes: bucks put down in sight of it, in the rut and out of it, and toms
+	p.spawn(Vector3(e.pos.x, 0, e.pos.z) + Vector3(0, 0, 400)); var tally := {}
+	for trial in [["doe", "deer", true, "rut"], ["doe", "deer", true, "fall"], ["doe", "deer", false, "rut"], ["hen", "turkey", true, "fall"]]:
+		if not m.stands.sets.has("0:" + trial[0]): continue
+		Game.settings.season = trial[3]; var dc: Dictionary = m.stands.sets["0:" + trial[0]]; var came := 0; var asked := 0; var near := 0
+		for x in an.deer.filter(func(x): return not x.dead and not x.young and x.sp.base == trial[1] and x.male == trial[2]).slice(0, 16):
+			var q := Vector3.INF
+			for k in 40:
+				var t: Vector3 = dc.pos + Vector3(sin(k * 0.7), 0, cos(k * 0.7)) * (30.0 + k); t.y = w.height_at(t.x, t.z)
+				if t.y > 1.0 and not w.tree_near(t.x, t.z, 1.0) and not w.terrain_blocks_sight(t + Vector3(0, 1.0, 0), dc.pos + Vector3(0, 0.6, 0)) and w.sight_blockers(t + Vector3(0, 1.0, 0), dc.pos + Vector3(0, 0.6, 0)) < 1: q = t; break
+			if q == Vector3.INF: continue
+			for other in an.deer: other.decoy_ms = Time.get_ticks_msec()
+			x.global_position = q; x.set_state("graze", 60.0); x.lure = null; x.resting = false; x.decoy_ms = -1000000; asked += 1; an._decoy_t = 0.0
+			an._decoys(0.1)
+			if x.lure != null:
+				came += 1
+				if came <= 3:
+					for i in 900:
+						x.tick(0.1, false)
+						if x.global_position.distance_to(dc.pos) < 16.0: near += 1; break
+		tally["%s %s %s" % [trial[1], "male" if trial[2] else "female", trial[3]]] = [came, asked, near]
+	print("decoys drew [came, saw it, of the first three got there]: ", tally)
+	_check(tally["deer male rut"][0] * 2 > tally["deer male rut"][1] and tally["deer male rut"][0] > tally["deer male fall"][0] and tally["deer male rut"][2] >= 2, "bucks come to the doe decoy, most of all in the rut")
+	if tally.has("turkey male fall"): _check(tally["turkey male fall"][0] * 2 > tally["turkey male fall"][1], "toms come to the hen decoy")
+	p.spawn(e.pos + Vector3(1.2, 0, 0)); await _wait(20); var body = e.body; m._interact(); await _wait(5)
+	_check(not m.stands.sets.has("0:doe") and not is_instance_valid(body) and not Game.profile.hides[Reserve.id].has("doe"), "and it packs away again")

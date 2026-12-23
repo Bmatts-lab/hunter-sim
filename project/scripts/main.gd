@@ -36,6 +36,7 @@ var cams: TrailCams         # the hunter's trail cameras
 var near_cam = null
 var signs: BuckSign         # rubs and scrapes
 var breath: Breath
+var partner: Partner = null  # Sam, on a hunt alone
 var sign_near := -1
 var reading := false        # a trail camera's card is being read: the clock and the sun are elsewhere for a moment
 var _season := ""
@@ -90,7 +91,7 @@ func _ready() -> void:
 func _on_settings() -> void:
 	if started and _season != Season.id(): new_season()
 	if animals: animals.color_blood()
-	if weapons: weapons.base_fov = Game.settings.fov
+	if weapons: weapons.base_fov = Game.settings.fov; _bring_partner()
 	if Game.settings.head_tracking:
 		if not ht.bound or ht.port != int(Game.settings.ht_port): ht.start(int(Game.settings.ht_port))
 	else: ht.stop()
@@ -117,6 +118,8 @@ func _on_start() -> void:
 		if _host_after_build: _host_after_build = false; net.host()
 		if net.is_client(): _arrive_as_guest()
 		elif Game.lesson == "" and (Game.guide or (not Game.testing and not net.active and not _host_after_build and not Game.peaceful and Game.profile.harvests.is_empty() and not Game.profile.get("guided", false))): _begin_guide()
+		_bring_partner()
+		if Game.lesson == "" and not net.active: _goal_check()
 		if Game.lesson != "": lesson = Lessons.new(); lesson.m = self; add_child(lesson); lesson.begin(Game.lesson)
 	_resume()
 
@@ -173,11 +176,12 @@ func _build() -> void:
 	animals.hooves.connect(func(d): if d.global_position.distance_to(player.global_position) < 160.0: sfx.flee_steps(d.sp.base, d.global_position))
 	sfx.lightning.connect(func(k): world.flash = maxf(world.flash, k))
 	animals.stomped.connect(func(d): if d.global_position.distance_to(player.global_position) < 90.0: sfx.stomp(d.global_position))
-	animals.stepped.connect(func(d): sfx.animal_step(d.sp.base, d.global_position, world.density_at(d.global_position.x, d.global_position.z)))
+	animals.stepped.connect(func(d): sfx.animal_step(d.sp.base, d.global_position, world.density_at(d.global_position.x, d.global_position.z)) if not passing else null)
 	animals.spooked.connect(_on_spooked)
 	animals.called.connect(_on_called)
 	animals.floated.connect(_on_floated)
-	stands = Stands.new(); stands.world = world; add_child(stands)
+	world.structures.range_.grouped.connect(func(): if not Goals.done("group"): tally("group"))
+	stands = Stands.new(); stands.world = world; stands.animals = animals; animals.stands = stands; add_child(stands)
 	stands._clear_grass()
 	_season = Season.id()
 	if Game.lesson == "":
@@ -191,6 +195,7 @@ func _build() -> void:
 	weapons.fired.connect(func(o, loud, kind):
 		if weapons.at_bench: kind = "range:" + kind                    # the game round the lodge is used to the range
 		elif not net.is_client(): animals.on_gunshot(o, loud, kind == "quiet")
+		if partner != null: partner.shot_past(o, -weapons.global_transform.basis.z)
 		if net.active: net.send_shot(o, loud, kind))
 	weapons.hit.connect(_on_hit)
 	weapons.used.connect(_on_used)
@@ -239,6 +244,7 @@ func _unhandled_input(e: InputEvent) -> void:
 		if e.is_action_pressed("pause"): hud.viewer.visible = false
 		return
 	if reading or hud.cam_view.takes(e) or hud.cam_view.visible: return
+	if passing and e.is_pressed() and not e is InputEventMouseMotion: stop_passing("You stop waiting."); get_viewport().set_input_as_handled(); return
 	if hud.lodge.visible:
 		if e.is_action_pressed("pause"): hud.close_lodge()
 		return
@@ -246,6 +252,8 @@ func _unhandled_input(e: InputEvent) -> void:
 		if playing and Input.mouse_mode == Input.MOUSE_MODE_CAPTURED: player.look(e.relative, weapons.zoom_factor)
 	elif e.is_action_pressed("chat") and net.active and not hud.chat_open:
 		hud.open_chat(); get_viewport().set_input_as_handled()
+	elif e.is_action_pressed("chat") and playing and partner != null and not hud.quick.visible: hud.quick.open(partner.choices()); get_viewport().set_input_as_handled()
+	elif e.is_action_pressed("pass_time") and playing: let_time_pass()
 	elif e.is_action_pressed("pause"):
 		if hud.device.visible: _toggle_device()
 		elif harvesting == null:
@@ -312,7 +320,7 @@ func _do() -> void:
 func _open_quick() -> void:
 	var l := []
 	if _prompt_for == "interact": l.append([_prompt_text, _interact])
-	if _prompt_for == "set_up" or player.perch == null and player.riding == null and (near_hide != null or near_cam != null or Game.owns("blind") or Game.owns("treestand") or Game.owns("trailcam")): l.append(["Pack it up" if near_hide != null and near_hide.owner == 0 or near_cam != null else ("Set up a hide or camera" if Game.owns("trailcam") else "Set up a hide"), _set_up])
+	if _prompt_for == "set_up" or player.perch == null and player.riding == null and (near_hide != null or near_cam != null or _has_gear()): l.append(["Pack it up" if near_hide != null and near_hide.owner == 0 or near_cam != null else ("Set up a hide or camera" if Game.owns("trailcam") else "Set up a hide"), _set_up])
 	if Controls.mode() == "mouse": l.append(["Stop" if Controls.walk else ("Drive on" if player.riding != null else "Walk on"), func(): Controls.walk = not Controls.walk])
 	l.append(["Swap to gun" if weapons.current.kind == "binoculars" and not Game.peaceful else "Binoculars", func(): weapons.swap_binos(); hud.set_hotbar(weapons.items, weapons.index)])
 	if player.riding == null:
@@ -322,6 +330,8 @@ func _open_quick() -> void:
 	if weapons.has_thermal(weapons.current): l.append(["Thermal off" if weapons.thermal else "Thermal on", func(): weapons.thermal = not weapons.thermal])
 	l.append(["Flashlight", func(): player.flashlight.visible = not player.flashlight.visible])
 	if guide != null: l.append(["Leave the guide", func(): guide.finish()])
+	if partner != null and partner.mode != "gone": l.append(["Ask Sam…", func(): hud.quick.open(partner.choices())])
+	if player.riding == null and not net.active: l.append(["Let time pass", let_time_pass])
 	l.append(["Map", _toggle_device]); l.append(["Menu", _pause])
 	hud.quick.open(l)
 
@@ -428,8 +438,11 @@ func _process(dt: float) -> void:
 		var lens: float = lerpf(2.6, 1.0, clampf(world.daylight * 1.6, 0.0, 1.0)) if weapons.current.kind == "camera" and weapons.aim_blend > 0.9 else 1.0
 		if world.env.tonemap_exposure != lens: world.env.tonemap_exposure = lens
 		_t = _p("weapons", _t)
-		animals.update(dt, player, wind, net.remote_hunters() if net.is_host else [])
+		if partner != null: partner.think(dt)
+		animals.update(dt, player, wind, others() if not net.is_client() else [])
+		if passing: _pass_time(dt)
 		if cams != null: cams.update(dt)
+		stands.update(dt, player.global_position)
 		if signs != null: signs.update(dt, player.global_position)
 		animals.tracks.set_snow(world.weather.cover)
 		breath.update(dt, world.weather.temperature(world.time_of_day), world.thermal)
@@ -468,6 +481,8 @@ func _process(dt: float) -> void:
 		elif player.perch != null:
 			if not weapons.aiming and (_perch_t <= 6.0 or player.pitch <= -0.7): _offer("Get out of the blind" if player.perch.get("kind", "") == "blind" else "Climb down")
 		elif c: _offer("Harvest " + c.sp.name)
+		elif near_hide != null and Stands.DECOYS.has(near_hide.kind):
+			_offer("Pick up the %s" % Stands.what_of(near_hide.kind) if near_hide.owner == 0 else near_hide.name)
 		elif near_hide != null:
 			_offer("Get in the blind" if near_hide.kind == "blind" else ("Climb the tree stand" if clipped else "Clip your harness to the lifeline"))
 			if near_hide.owner == 0: also = "      [{set_up}]  Pack it up"
@@ -497,6 +512,12 @@ func _process(dt: float) -> void:
 	if player.scent_t > 0.0: status.append("Scent masked  %d:%02d" % [int(player.scent_t) / 60, int(player.scent_t) % 60])
 	if player.perch != null: status.append({"lesson": "", "blind": "In the blind: hard to see, and quieter", "stand": "In the tree stand, clipped to the lifeline: your scent goes over their heads"}.get(player.perch.get("kind", ""), "In the tower: harder to see and smell"))
 	if player.riding != null: status.append("On the quad: %d mph%s  ·  the engine carries far  ·  no shooting from the saddle" % [roundi(absf(player.riding.speed) * 2.237), "  ·  on the trail" if player.riding.on_trail else ""])
+	if passing: status.append("Time is passing  ·  any button or key stops it")
+	if partner != null and playing:
+		_line_t -= dt
+		if _line_t < 0.0: _line_t = 0.15; _in_line = weapons.aiming and partner.in_line(player.camera.global_position, -weapons.global_transform.basis.z, maxf(1.6, partner.pos.distance_to(player.global_position) * 0.05))
+		if _in_line: status.append("DON'T SHOOT: Sam is in your line of fire")
+		elif partner.mode in ["leave", "away", "push"]: status.append("Sam is going round" if partner.mode != "push" else "Sam is walking toward you, %s to the %s" % [Game.dist(partner.pos.distance_to(player.global_position)), _bearing_name(partner.pos)])
 	if clipped and player.perch == null: status.append("Harness clipped to the lifeline")
 	if weapons.at_bench and lesson == null: status.append("At the range: steadied on the bench, free ammunition, and the animals are used to the noise")
 	if Game.settings.head_tracking and not ht.receiving(): status.append("Head tracking: waiting for OpenTrack (Output must be \"UDP over network\", port %d)" % int(Game.settings.ht_port))
@@ -618,7 +639,10 @@ func _on_spooked(a, cause: String) -> void:
 	var tip: String = {"scent": "Approach with the wind in your face.", "sight": "Stay low, use cover, and move while its head is down.", "sound": "Slow down: walk or crouch when you are close."}.get(cause, "")
 	hud.show_toast("%s spooked: it %s  (%s, %s)\n%s" % [a.sp.name, why, Game.dist(dist), _bearing_name(a.global_position), tip], 7.0)
 
+var _call_at := 0
 func _on_called(a, kind: String) -> void:
+	if passing and Time.get_ticks_msec() < _call_at: return
+	_call_at = Time.get_ticks_msec() + 1500
 	var dist: float = a.global_position.distance_to(player.global_position)
 	var reach: float = {"bugle": 900.0, "mew": 300.0, "bleat": 170.0, "gobble": 450.0, "grunt": 130.0, "yip": 1500.0, "bark": 600.0}[kind]
 	if dist > reach: return
@@ -641,7 +665,7 @@ func _update_thermal() -> void:
 		_thermal_on = on
 		world.set_thermal(on)
 		for a in animals.deer: Thermal.mark(a, Thermal.hot_material() if on and not a.dead else null)
-		for rh in net.remote_hunters(): Thermal.mark(rh, Thermal.hot_material() if on else null)
+		for rh in others(): Thermal.mark(rh, Thermal.hot_material() if on else null)
 	if on:
 		# carcasses cool over about half an hour of game time
 		for a in animals.deer:
@@ -681,7 +705,7 @@ func _snap() -> void:
 	for s in Game.sightings(): before[s.species] = true
 	var dist: float = a.global_position.distance_to(player.global_position)
 	var s := {"species": a.sp.name, "sex": a.sex_name, "doing": a.doing(), "dist": dist, "reserve": Reserve.id, "date": Time.get_unix_time_from_system(), "photo": Game.save_photo(img, a.sp.name, true)}
-	Game.add_sighting(s)
+	Game.add_sighting(s); _goal_check.call_deferred()
 	hud.show_toast("%s, %s  ·  %s  ·  %s%s" % [s.species, s.sex.to_lower(), s.doing.to_lower(), Game.dist(dist), "" if before.has(s.species) else "\nFirst one in your wildlife journal! See the journal at any lodge or camp."], 4.5)
 
 func _on_used(id: String) -> void:
@@ -757,6 +781,8 @@ func _on_hit(h: Dictionary) -> void:
 		for z in h.zones: a.hit_zones.append(z.name)
 		if a.first_hit_dist < 0.0: a.first_hit_dist = h.dist; a.hit_pos = a.global_position; a.hit_clock = animals.tracks.clock
 		if a.shooter == 0: a.shooter = net.my_id
+		if not a.has_meta("from"):
+			a.set_meta("from", player.perch.get("kind", "tower") if player.perch != null else ""); a.set_meta("called", animals.tracks.clock - a.came_at < 2.5)
 		if not a.dead: Trophy.shot_card(self, a, h)
 		if net.is_client(): net.send_hit(a.nid, h.zones, h.energy, player.global_position, h.cut)
 		else: a.apply_hit(h.zones, h.energy, player.global_position, h.cut)
@@ -802,6 +828,83 @@ func _park_atvs() -> void:
 		a.park(p, randf() * TAU)
 		atvs.append(a)
 
+# ------------------------------------------------------------------ the partner, and time passing
+var _line_t := 0.0
+var _in_line := false
+
+## Everyone else out here the animals can notice: friends in a multiplayer hunt, or Sam.
+func others() -> Array:
+	var out: Array = net.remote_hunters()
+	if partner != null and not partner.away: out.append(partner)
+	return out
+
+## Sam comes along (or goes home) as the main menu says. Not in lessons, the guided hunt or a multiplayer hunt.
+func _bring_partner() -> void:
+	var want: bool = started and bool(Game.settings.get("partner", false)) and not net.active and Game.lesson == "" and guide == null
+	if want and partner == null and player != null:
+		partner = Partner.new(); add_child(partner); partner.begin(self)
+		partner.say("Morning. I'll stay behind you. %s" % ("Ask me things with {chat}." if not Controls.by_pad else "Ask me things from the quick menu."), false, 7.0)
+	elif not want and partner != null: partner.queue_free(); partner = null
+
+## Sitting still: the clock and the animals run ahead, many times as fast, until something turns up.
+const PASS_STEP := 0.1
+const PASS_MOST := 5.0          # hours at a time
+var passing := false
+var _pass_from := 0.0
+var _pass_light := 0.0
+var _pass_known := {}           # animals that were in view when he sat down: how far off they were
+
+func let_time_pass() -> void:
+	if passing: stop_passing("You stop waiting."); return
+	if net.active: hud.show_toast("In a multiplayer hunt the clock runs the same for everyone.", 4.0); return
+	if player.riding != null or lesson != null or guide != null: hud.show_toast("Not now.", 2.0); return
+	if player.moving or weapons.aiming: hud.show_toast("Sit still first.", 2.5); return
+	passing = true; _pass_from = animals.tracks.clock; _pass_light = world.daylight; _pass_known = {}
+	if partner != null: partner.news = ""
+	for a in animals.deer:
+		var d: float = a.global_position.distance_to(player.global_position)
+		if not a.dead and d < 230.0 and _shows(a, d): _pass_known[a.get_instance_id()] = d
+	hud.show_toast("You sit still and let time pass. It stops by itself when something comes close.", 3.5)
+
+func stop_passing(why: String, secs := 6.0) -> void:
+	if not passing: return
+	passing = false
+	var mins := roundi((animals.tracks.clock - _pass_from) * 60.0)
+	hud.show_toast("%s\n%s went by. It is %02d:%02d." % [why, ("%d min" % mins) if mins < 60 else "%d h %02d min" % [mins / 60, mins % 60], int(world.time_of_day), int(fmod(world.time_of_day, 1.0) * 60.0)], secs)
+
+## Could he see this animal from where he sits?
+func _shows(a, d: float) -> bool:
+	if d < 25.0: return true
+	var eye: Vector3 = player.camera.global_position; var chest: Vector3 = a.global_position + Vector3(0, a.sp.eye_h * a.scale_f * 0.75, 0)
+	return not world.terrain_blocks_sight(eye, chest) and world.sight_blockers(eye, chest) < 2
+
+## Runs as much time as fits in a frame. It stops when an animal comes into view, one he knew of gets close, the light
+## changes, Sam has something to say, or after a few hours.
+func _pass_time(_dt: float) -> void:
+	var t0 := Time.get_ticks_usec(); var done := 0.0
+	while passing and Time.get_ticks_usec() - t0 < 28000 and done < 2.5:
+		done += PASS_STEP
+		var hrs := PASS_STEP * 24.0 / ((day_minutes_override if day_minutes_override > 0.0 else float(Game.settings.day_minutes)) * 60.0)
+		world.time_of_day = fmod(world.time_of_day + hrs, 24.0); animals.tracks.clock += hrs
+		if night_lock and Reserve.night_only() and world.time_of_day > Reserve.NIGHT_END and world.time_of_day < Reserve.NIGHT_START: world.time_of_day = Reserve.NIGHT_START
+		player.scent_t = maxf(0.0, player.scent_t - PASS_STEP)
+		wind.update(PASS_STEP)
+		if partner != null: partner.think(PASS_STEP)
+		animals.update(PASS_STEP, player, wind, others())
+		if cams != null: cams.update(PASS_STEP)
+		if partner != null and partner.news != "": var said: String = partner.news; partner.news = ""; stop_passing("Sam: \"%s\"" % said, 9.0); return
+		for a in animals.deer:
+			if a.dead: continue
+			var d: float = a.global_position.distance_to(player.global_position); var id: int = a.get_instance_id()
+			if d > 170.0 or (_pass_known.has(id) and (d > 70.0 or d > float(_pass_known[id]) * 0.7)) or not _shows(a, d): continue
+			stop_passing("%s, %s to the %s." % [Partner.describe(a), Game.dist(d), _bearing_name(a.global_position)], 8.0); return
+		if animals.tracks.clock - _pass_from > PASS_MOST: stop_passing("Nothing has come by. Maybe try another spot."); return
+	if done > 0.0: world.update_sun(done, wind)
+	if not Reserve.night_only():
+		if _pass_light > 0.3 and world.daylight < 0.3: stop_passing("It is getting too dark to shoot."); return
+		if _pass_light < 0.25 and world.daylight > 0.3: stop_passing("First light."); return
+	if player.moving or Controls.move().length() > 0.3 or Controls.aim(): stop_passing("You stop waiting.")
+
 # ------------------------------------------------------------------ blinds and tree stands
 const HIDES := {"blind": "blind", "treestand": "stand"}          # what the store sells -> what it sets up
 
@@ -831,19 +934,24 @@ func _set_up(only := "") -> void:
 	if by != null:
 		if by.owner != 0: hud.show_toast("That is %s." % by.name, 3.0); return
 		stands.take(0, by.kind); _save_hide(by.kind, null); sfx.footstep(0.5, false)
-		hud.show_toast("You pack up the %s." % ("blind" if by.kind == "blind" else "tree stand"), 3.0); return
-	if not Game.owns("blind") and not Game.owns("treestand") and not Game.owns("trailcam"):
-		hud.show_toast("You have nothing to set up. The outfitter sells a ground blind, a tree stand and trail cameras.", 4.0); return
+		near_hide = null; point_t = 0.0; hud.show_toast("You pack up the %s." % Stands.what_of(by.kind), 3.0); return
+	if not _has_gear():
+		hud.show_toast("You have nothing to set up. The outfitter sells a ground blind, a tree stand, trail cameras and decoys.", 4.0); return
+	if Stands.DECOYS.has(only): _put_decoy(only); return
 	var has_stand: bool = Game.owns("treestand") and not stands.sets.has(Stands.key(0, "stand")) and only != "blind"
 	var has_blind: bool = Game.owns("blind") and not stands.sets.has(Stands.key(0, "blind")) and only != "stand"
 	var tree = stands.tree_spot(p) if has_stand else null
 	var left: int = TrailCams.MOST - cams.cams.size() if Game.owns("trailcam") else 0
-	if only == "cam" or (only == "" and left > 0):               # more than one thing to put up: ask which
+	var fakes := decoys_left()
+	if only == "cam" or (only == "" and (left > 0 or fakes.size())):               # more than one thing to put up: ask which
 		var ask := []
 		if tree is Array: ask.append(["Hang the tree stand", _set_up.bind("stand")])
 		if has_blind: ask.append(["Pitch the blind", _set_up.bind("blind")])
-		if only == "cam" or ask.is_empty(): _put_cam(); return
-		ask.append(["Put up a trail camera (%d left)" % left, _set_up.bind("cam")]); ask.append(["Nothing", func(): pass])
+		if only == "cam" or (ask.is_empty() and fakes.is_empty()): _put_cam(); return
+		if left > 0: ask.append(["Put up a trail camera (%d left)" % left, _set_up.bind("cam")])
+		for k in fakes: ask.append(["Set out the %s" % Stands.what_of(k), _set_up.bind(k)])
+		if ask.size() == 1: ask[0][1].call(); return
+		ask.append(["Nothing", func(): pass])
 		hud.quick.open(ask); return
 	if tree is Array:
 		if stands.put(0, "stand", tree): _save_hide("stand", tree)
@@ -859,6 +967,17 @@ func _set_up(only := "") -> void:
 	for k in stands.sets:
 		var e: Dictionary = stands.sets[k]
 		if e.owner == 0: hud.show_toast("%s is already up, %s %s of here. Pack it up there first." % [e.name, Game.dist(e.pos.distance_to(p)), _bearing_name(e.pos)], 5.0); return
+
+func _has_gear() -> bool: return ["blind", "treestand", "trailcam", "decoy_deer", "decoy_turkey"].any(func(x): return Game.owns(x))
+## Decoys in the pack that some animal on this reserve would look at.
+func decoys_left() -> Array:
+	return Stands.DECOYS.keys().filter(func(k): return Game.owns(Stands.DECOYS[k].gear) and not stands.sets.has(Stands.key(0, k)) and Reserve.cfg.species.keys().any(func(s): return AnimalManager.SPECIES[s].base == Stands.DECOYS[k].base))
+func _put_decoy(kind: String) -> void:
+	var at = stands.decoy_spot(player.global_position, player.yaw)
+	if at is String: hud.show_toast(at, 4.0); return
+	if not stands.put(0, kind, at): return
+	_save_hide(kind, at); sfx.footstep(0.5, false); point_t = 0.0
+	hud.show_toast("The doe decoy is out. Bucks that see it come closer, most of all in the rut. Get downwind of it, 20 to 40 %s off." % Game.unit() if kind == "doe" else "The hen decoy is out. Toms that see it come strutting in. Sit against a tree 20 to 30 %s off and don't move." % Game.unit(), 6.0)
 
 func _put_cam() -> void:
 	var at = cams.spot(player.global_position, player.yaw)
@@ -884,7 +1003,9 @@ func _check_cam(c: Dictionary) -> void:
 		reading = true
 		hud.cam_view.reading(0, fresh)
 		await get_tree().process_frame; await get_tree().process_frame
+		var bucks := TrailCams.big_bucks(c)
 		await cams.read_card(c, hud.cam_view.reading)
+		if bucks: tally("cam_buck")
 		reading = false
 	hud.cam_view.open("Trail camera %s   ·   %s" % [c.slot, "%d new" % fresh if fresh else "nothing new"], TrailCams.pics_of(c.key))
 
@@ -908,6 +1029,9 @@ func _interact() -> void:
 		player.climb_down(); sfx.ui_click(); hud.show_toast("", 0.0); return
 	if animals.nearest_carcass(player.global_position, 3.2): _try_harvest(); return
 	var hide = stands.near(player.global_position)
+	if hide != null and Stands.DECOYS.has(hide.kind):
+		if hide.owner == 0: _set_up()
+		return
 	if hide != null:
 		if hide.kind == "stand" and not clipped:
 			clipped = true; sfx.play("bolt", -6.0, 1.25); sfx.play("bolt2", -10.0, 1.5)
@@ -928,7 +1052,7 @@ func _interact() -> void:
 		return
 	var i: int = animals.tracks.nearest_blood(player.global_position, 4.0)          # blood first: that is the trail to follow
 	var s: int = signs.nearest(player.global_position) if signs != null else -1
-	if i < 0 and s >= 0: hud.show_toast(signs.read(s, world.time_of_day), 9.0); sfx.ui_click(); return
+	if i < 0 and s >= 0: hud.show_toast(signs.read(s, world.time_of_day), 9.0); sfx.ui_click(); tally("sign"); return
 	if i < 0: i = animals.tracks.nearest(player.global_position, 3.0)
 	if i >= 0: _read_tracks(i)
 
@@ -960,11 +1084,19 @@ func _fast_travel(pt: Dictionary) -> void:
 	else: player.spawn(pt.spawn, pt.yaw)
 	cams.skip(world.time_of_day, 0.5, animals.tracks.clock)
 	world.time_of_day = fmod(world.time_of_day + 0.5, 24.0); animals.tracks.clock += 0.5
+	if partner != null and partner.mode != "gone": partner.join()
 	hud.show_toast("You hike to %s" % pt.name, 4.0)
+
+## Something that counts toward a goal: says so when that reaches one.
+func tally(what: String) -> void:
+	Goals.note(what); _goal_check()
+func _goal_check() -> void:
+	var told := Goals.check()
+	if told != "": hud.show_toast(told if hud.toast_t <= 0.5 else hud.toast.text + "\n" + told, 8.0); sfx.cash()
 
 func _read_tracks(i: int) -> void:
 	hud.show_toast(animals.tracks.inspect(i, world.time_of_day), 9.0)
-	sfx.ui_click()
+	sfx.ui_click(); tally("sign")
 
 func _on_time_pick(h: float) -> void:
 	if net.is_client(): return
@@ -993,12 +1125,16 @@ func _try_harvest() -> void:
 	elif wdef.kind == "crossbow": pay *= 1.1; notes.append("Crossbow harvest +10%")
 	elif wid == "muzzle50": pay *= 1.15; notes.append("Muzzleloader harvest +15%")
 	elif wdef.kind == "handgun": pay *= 1.1; notes.append("Handgun harvest +10%")
+	if partner != null and partner.mode != "gone": pay *= 1.0 - Partner.SHARE; notes.append("Sam's share −%d%%" % roundi(Partner.SHARE * 100.0))
 	if organs.has("Stomach"): pay *= 0.85; notes.append("Gut shot, meat damage −15%")
 	if a.shots_taken > 2: pay *= 0.9; notes.append("Multiple shots −10%")
 	if a.protected() or a.has_meta("fine"):                     # the warden: nothing for it, and a fine (never more than he has)
 		if not a.has_meta("fine"): a.set_meta("fine", mini(int(Game.profile.cash), 250 if a.sp.base == "deer" else 500))
 		pay = -float(a.get_meta("fine")); notes = ["%s protected. The warden takes it and fines you" % ("Fawns, calves and cubs are" if a.young else "A sow with cubs is")]
-	a.set_meta("pay", int(round(pay)))
+	a.set_meta("pay", int(round(pay))); a.set_meta("clean", clean)
+	var best := 0.0; var had := false
+	for h in Game.profile.harvests: if h.species == a.sp.name: had = true; best = maxf(best, float(h.score))
+	if had and pay > 0.0 and a.trophy_score > best: notes.append("Your best %s so far (it was %s)" % [a.sp.name, str(best)])
 	var tracked := 0.0
 	if a.hit_pos != null and a.death_pos != null: tracked = a.hit_pos.distance_to(a.death_pos)
 	hud.show_harvest({
@@ -1006,14 +1142,22 @@ func _try_harvest() -> void:
 		"score_text": ("%s · %d pts" % [str(a.trophy_score), a.points]) if a.points > 0 else str(a.trophy_score),
 		"distance": maxf(a.first_hit_dist, 0.0), "shots": maxi(a.shots_taken, 1), "tracked": tracked,
 		"organs": ", ".join(organs) if organs.size() else "Unknown", "pay": int(round(pay)), "weapon": wdef.name,
-		"notes": " · ".join(notes) if notes.size() else "Standard payout", "cards": a.get_meta("cards", [])})
+		"notes": " · ".join(notes) if notes.size() else "Standard payout", "cards": a.get_meta("cards", []), "meat": meat_of(a) if pay > 0.0 else 0.0})
 	_photograph(a)
+
+## Boneless meat an animal gives, in kilograms (nothing from predators).
+const MEAT := {"deer": 0.36, "elk": 0.38, "moose": 0.38, "bear": 0.3, "turkey": 0.45}
+const GIVE_PAY := 0.4                 # what a harvest still pays when the meat is given away: the hide and antlers
+static func meat_of(a) -> float: return a.weight_kg * float(MEAT.get(a.sp.base, 0.0))
+static func meals(kg: float) -> int: return roundi(kg * 2.2046 * 4.0)          # a quarter pound each
 
 ## The trophy photo: taken once per animal, while the harvest screen is up.
 func _photograph(a) -> void:
 	if a.has_meta("photo"): hud.set_photo(a.get_meta("photo_tex", null)); return
 	a.set_meta("photo", "")
+	if partner != null: partner.visible = false                 # Sam holds the camera
 	var img: Image = await Trophy.photo(self, a)
+	if partner != null: partner.visible = not partner.away
 	if img == null or not is_instance_valid(a): return
 	a.set_meta("photo", Game.save_photo(img, a.sp.name))
 	var tex := ImageTexture.create_from_image(img)
@@ -1023,22 +1167,27 @@ func _photograph(a) -> void:
 func _on_harvest_closed() -> void:
 	var a = harvesting
 	if a == null: return
-	var pay: int = a.get_meta("pay")
+	var pay: int = a.get_meta("pay"); var gave := 0.0
+	if hud.harvest_given and pay > 0: gave = meat_of(a); pay = roundi(pay * GIVE_PAY); Goals.note("meals", meals(gave))
 	Game.profile.cash = int(Game.profile.cash) + pay
 	var organs := []
 	for w in a.wounds: if not organs.has(w): organs.append(w)
 	Game.profile.harvests.append({"species": a.sp.name, "sex": a.sex_name, "weight": a.weight_kg, "score": a.trophy_score,
 		"distance": maxf(a.first_hit_dist, 0.0), "pay": pay, "organs": organs, "date": Time.get_unix_time_from_system(),
-		"x": a.global_position.x, "z": a.global_position.z, "reserve": Reserve.id, "weapon": a.get_meta("weapon", "rifle243"), "photo": a.get_meta("photo", "")})
+		"x": a.global_position.x, "z": a.global_position.z, "reserve": Reserve.id, "weapon": a.get_meta("weapon", "rifle243"), "photo": a.get_meta("photo", ""),
+		"clean": a.get_meta("clean", false), "points": a.points, "years": snappedf(a.years, 0.1), "season": Season.id(), "hour": snappedf(world.time_of_day, 0.1), "from": a.get_meta("from", ""), "called": a.get_meta("called", false),
+		"tracked": a.hit_pos.distance_to(a.death_pos) if a.hit_pos != null and a.death_pos != null else 0.0, "team": partner != null and partner.mode != "gone", "gave": snappedf(gave, 0.1)})
 	if net.active: net.send_harvested(a.nid)
 	if is_instance_valid(a) and animals.deer.has(a): animals.remove(a)
 	_save_world(); Game.save_profile()
 	harvesting = null
 	sfx.cash()
-	hud.show_toast("Harvest recorded · +$%d" % pay if pay >= 0 else "Fined $%d. Look with the binoculars first: they say what is protected." % -pay)
+	var told := Goals.check()
+	hud.show_toast("You gave %s of meat to the food pantry: about %d meals  ·  +$%d" % [Game.weight(gave), meals(gave), pay] if gave > 0.0 else "Harvest recorded · +$%d" % pay if pay >= 0 else "Fined $%d. Look with the binoculars first: they say what is protected." % -pay)
 	if not _told_empty and not net.is_client() and animals.alive() <= animals.first_count * 0.2:
 		_told_empty = true
 		hud.show_toast("Harvest recorded · +$%d\nThere is little game left here. Reset game, on the main menu, brings the animals back." % pay, 8.0)
+	if told != "": hud.show_toast(hud.toast.text + "\n" + told, 8.0)
 	_resume()
 
 # ------------------------------------------------------------------ multiplayer
@@ -1046,7 +1195,7 @@ func request_host() -> void:
 	if net.active: return
 	Game.save_settings()
 	if started:
-		net.host(); return
+		net.host(); _bring_partner(); return
 	if hud.picked_reserve != Reserve.id:
 		Reserve.select(hud.picked_reserve); Game.settings.reserve = hud.picked_reserve; Game.save_settings()
 	_host_after_build = true
@@ -1113,7 +1262,7 @@ func remote_gunshot(origin: Vector3, kind := "gun") -> void:
 
 func _friends() -> Array:
 	var out := []
-	for h in net.remote_hunters(): out.append({"name": h.pname, "x": h.global_position.x, "z": h.global_position.z})
+	for h in others(): out.append({"name": h.pname, "x": h.global_position.x, "z": h.global_position.z})
 	return out
 
 func _run_autotest() -> void:
@@ -1132,7 +1281,7 @@ func _bodies_near(p: Vector3, reach: float) -> Array:
 				var q: Vector3 = ap + f * off
 				out.append([q.x, q.z, a.body_r])
 	if net:
-		for h in net.remote_hunters():
+		for h in others():
 			var hp: Vector3 = h.global_position
 			if absf(hp.x - p.x) < reach and absf(hp.z - p.z) < reach: out.append([hp.x, hp.z, 0.3])
 	return out
@@ -1147,7 +1296,7 @@ var guide: Guide = null
 func _begin_guide() -> void:
 	Game.guide = false; Game.peaceful = false
 	if guide != null: guide.queue_free()
-	guide = Guide.new(); guide.m = self; hud.hud.add_child(guide); _apply_gear()
+	guide = Guide.new(); guide.m = self; hud.hud.add_child(guide); _apply_gear(); _bring_partner()
 
 func _start_lesson(id: String) -> void:
 	if id == "guide":

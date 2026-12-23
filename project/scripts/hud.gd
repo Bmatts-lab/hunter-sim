@@ -395,7 +395,10 @@ func _build_harvest() -> void:
 	harvest_body = RichTextLabel.new(); harvest_body.bbcode_enabled = true; harvest_body.fit_content = true; harvest_body.custom_minimum_size = Vector2(430, 0); harvest_body.size_flags_vertical = Control.SIZE_EXPAND_FILL
 	v.add_child(harvest_body)
 	var b := Button.new(); b.text = "Continue hunting"; v.add_child(b)
-	b.pressed.connect(func(): harvest_panel.visible = false; harvest_closed.emit())
+	b.pressed.connect(func(): harvest_given = false; harvest_panel.visible = false; harvest_closed.emit())
+	give_btn = Button.new(); v.add_child(give_btn)
+	give_btn.pressed.connect(func(): harvest_given = true; harvest_panel.visible = false; harvest_closed.emit())
+	give_btn.tooltip_text = "Many states have programs like this: hunters bring in a deer, and a butcher prepares it for food banks."
 	# the trophy photo over the shot-placement card
 	harvest_pics = VBoxContainer.new(); harvest_pics.add_theme_constant_override("separation", 10); cols.add_child(harvest_pics)
 	photo_rect = TextureRect.new(); photo_rect.expand_mode = TextureRect.EXPAND_IGNORE_SIZE; photo_rect.stretch_mode = TextureRect.STRETCH_KEEP_ASPECT_COVERED
@@ -425,7 +428,11 @@ func set_photo(tex) -> void:
 	photo_rect.texture = tex; photo_wait.visible = tex == null
 	if tex == null: photo_wait.text = "No photo"
 
+var harvest_given := false             # the hunter gave the meat to the food pantry
+var give_btn: Button
 func show_harvest(info: Dictionary) -> void:
+	harvest_given = false; var meat: float = info.get("meat", 0.0); give_btn.visible = meat > 0.0
+	if meat > 0.0: give_btn.text = "Give the meat to a food pantry: about %d meals  (+$%d)" % [get_parent().meals(meat), roundi(info.pay * get_parent().GIVE_PAY)]
 	var t := "[font_size=26][b]%s[/b][/font_size]\n\n" % info.species
 	t += "[table=2]"
 	for pair in [["SEX", info.sex], ["WEIGHT", Game.weight(info.weight)], ["TROPHY SCORE", info.score_text], ["SHOT DISTANCE", Game.dist(info.distance)],
@@ -508,6 +515,9 @@ func _build_menu() -> void:
 		walk_pressed.emit(not Game.peaceful or not _running)
 		if picked_reserve != Reserve.id or not _running: travel.emit(picked_reserve)
 		else: start_pressed.emit())
+	partner_btn = mk.call(0, "")
+	partner_btn.pressed.connect(func(): Game.settings.partner = not bool(Game.settings.get("partner", false)); Game.save_settings(); _refresh_reserves(); settings_changed.emit())
+	partner_btn.tooltip_text = "Sam follows you, points out animals, pushes the game toward you and helps on a blood trail, for a fifth of what a harvest pays."
 	var lbtn: Button = mk.call(0, "Safety lessons")
 	lbtn.pressed.connect(func(): _render_lessons(); open_page(menu_lessons))
 	var obtn: Button = mk.call(1, "Outfitter & Lodge")
@@ -761,6 +771,7 @@ var hands_lbl: Label
 var pad_pick: OptionButton
 var bind_box: GridContainer
 var walk_btn: Button
+var partner_btn: Button
 var leave_btn: Button
 var _walking_now := false
 var _focus_at := Vector2.ZERO
@@ -1077,7 +1088,7 @@ func _slider(lo: float, hi: float, val: float, cb: Callable) -> HSlider:
 
 func update_bank() -> void:
 	var n: int = Game.profile.harvests.size()
-	bank_lbl.text = "Bank: $%s · %d harvest%s" % [_money(Game.profile.cash), n, "" if n == 1 else "s"]
+	bank_lbl.text = "%s · Bank: $%s · %d harvest%s" % [Goals.rank(), _money(Game.profile.cash), n, "" if n == 1 else "s"]
 
 var _running := false
 func show_menu(on: bool, resume := false) -> void:
@@ -1106,6 +1117,7 @@ func _refresh_reserves() -> void:
 	season_pick.disabled = Season.host != ""; season_pick.tooltip_text = "The host's season" if Season.host != "" else str(Season.def().about)
 	if not _running: start_btn.text = "Start Hunt"
 	else: start_btn.text = ("Go on with the lesson" if Game.lesson != "" else ("Walk on" if Game.peaceful else "Resume Hunt")) if picked_reserve == Reserve.id else "Travel to %s" % d.name
+	partner_btn.text = "Partner: Sam comes along" if Game.settings.get("partner", false) else "Partner: just me"; partner_btn.disabled = net != null and net.active
 	walk_btn.text = "Walk and watch (no gun)" if not (_running and Game.peaceful) else "Pick up your gun and hunt"
 
 # ------------------------------------------------------------------ lodge: outfitter, loadout, trophies, rest & travel
@@ -1147,6 +1159,8 @@ func _build_lodge() -> void:
 	travel_box = VBoxContainer.new(); travel_box.size_flags_horizontal = Control.SIZE_EXPAND_FILL; travel_box.add_theme_constant_override("separation", 8); tsc.add_child(travel_box)
 	var csc := ScrollContainer.new(); csc.follow_focus = true; csc.name = "Trail Cameras"; csc.horizontal_scroll_mode = ScrollContainer.SCROLL_MODE_DISABLED; lodge_tabs.add_child(csc)
 	cams_box = VBoxContainer.new(); cams_box.size_flags_horizontal = Control.SIZE_EXPAND_FILL; cams_box.add_theme_constant_override("separation", 10); csc.add_child(cams_box)
+	var gsc := ScrollContainer.new(); gsc.follow_focus = true; gsc.name = "Goals"; gsc.horizontal_scroll_mode = ScrollContainer.SCROLL_MODE_DISABLED; lodge_tabs.add_child(gsc)
+	goals_box = VBoxContainer.new(); goals_box.size_flags_horizontal = Control.SIZE_EXPAND_FILL; goals_box.add_theme_constant_override("separation", 8); gsc.add_child(goals_box)
 	lodge_tabs.tab_changed.connect(func(_i): _render_lodge())
 	var close := Button.new(); close.text = "Leave"; v.add_child(close)
 	close.pressed.connect(close_lodge)
@@ -1169,6 +1183,7 @@ func _render_lodge() -> void:
 	_render_shop(); _render_loadout(); _render_trophies(); _render_travel()
 	if lodge_tabs.current_tab == 3: _render_journal()
 	if lodge_tabs.current_tab == 5: _render_cams()
+	if lodge_tabs.current_tab == 6: _render_goals()
 	update_bank()
 
 func _stat_bar(name: String, v: float) -> Control:
@@ -1312,6 +1327,32 @@ func _render_journal() -> void:
 		if grid.get_child_count() >= PHOTOS_SHOWN: break
 		var s: Dictionary = ss[i]
 		_thumb(grid, str(s.photo), "%s, %s  ·  %s  ·  %s  ·  %s" % [s.species, str(s.sex).to_lower(), str(s.doing).to_lower(), Game.dist(s.dist), Reserve.DEFS.get(s.reserve, {}).get("name", "")], "%s  ·  %s" % [s.species, str(s.doing).to_lower()])
+
+var goals_box: VBoxContainer
+const DONE := Color(0.56, 0.82, 0.48)
+func _render_goals() -> void:
+	Goals.check()
+	for c in goals_box.get_children(): goals_box.remove_child(c); c.queue_free()
+	var nx := Goals.next_rank()
+	goals_box.add_child(_label(Goals.rank(), 24, ACCENT))
+	goals_box.add_child(_label("%d of %d goals reached%s" % [Goals.count(), Goals.LIST.size(), "" if nx.is_empty() else "  ·  %d more for the title %s" % [int(nx[0]) - Goals.count(), nx[1]]], 15, MUTED))
+	var gave := Goals.counted("meals")
+	if gave > 0: goals_box.add_child(_label("Meat for about %s meals given to the food pantry" % _money(gave), 15, DONE))
+	for i in Goals.GROUPS.size():
+		goals_box.add_child(_label("%s   ($%d each)" % [Goals.GROUPS[i], Goals.PAY[i]], 19, ACCENT))
+		var grid := GridContainer.new(); grid.columns = 2; grid.add_theme_constant_override("h_separation", 10); grid.add_theme_constant_override("v_separation", 8); goals_box.add_child(grid)
+		for g in Goals.LIST:
+			if int(g[1]) != i: continue
+			var ok := Goals.done(g[0]); var need := Goals.need(g); var have := mini(Goals.have(g[0]), need)
+			var box := PanelContainer.new(); box.size_flags_horizontal = Control.SIZE_EXPAND_FILL; box.custom_minimum_size = Vector2(440, 0); grid.add_child(box)
+			var sb := StyleBoxFlat.new(); sb.bg_color = Color(0.3, 0.5, 0.25, 0.28) if ok else Color(1, 1, 1, 0.05); sb.set_content_margin_all(9); sb.set_corner_radius_all(4)
+			if ok: sb.border_color = DONE; sb.border_width_left = 4
+			box.add_theme_stylebox_override("panel", sb)
+			var v := VBoxContainer.new(); v.add_theme_constant_override("separation", 1); box.add_child(v)
+			var top := HBoxContainer.new(); v.add_child(top)
+			var name := _label(g[2], 16, Color.WHITE if ok else Color(0.88, 0.9, 0.88)); name.size_flags_horizontal = Control.SIZE_EXPAND_FILL; top.add_child(name)
+			top.add_child(_label("Done" if ok else ("%s of %s" % [_money(have), _money(need)] if need > 1 else ""), 14, DONE if ok else MUTED))
+			var what := _label(g[3], 13, MUTED); what.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART; v.add_child(what)
 
 func _render_trophies() -> void:
 	if lodge_tabs.current_tab == 2: _render_photos()
@@ -1653,7 +1694,8 @@ class MapView extends Control:
 				if zoom >= 2.0: draw_string(font, q + Vector2(9, 4), "Quad", HORIZONTAL_ALIGNMENT_LEFT, -1, 11, Color(0.6, 0.85, 0.55))
 			elif pt.kind == "hide":
 				var leaf := Color(0.5, 0.78, 0.45)
-				if pt.what == "blind": draw_colored_polygon(PackedVector2Array([q + Vector2(-6, 5), q + Vector2(-4, -4), q + Vector2(4, -4), q + Vector2(6, 5)]), leaf)
+				if Stands.DECOYS.has(pt.what): draw_circle(q, 4.5, leaf); draw_line(q + Vector2(0, 4), q + Vector2(0, 9), leaf, 2.0)
+				elif pt.what == "blind": draw_colored_polygon(PackedVector2Array([q + Vector2(-6, 5), q + Vector2(-4, -4), q + Vector2(4, -4), q + Vector2(6, 5)]), leaf)
 				else: draw_line(q + Vector2(0, -7), q + Vector2(0, 7), leaf, 2.5); draw_line(q + Vector2(0, -2), q + Vector2(6, -2), leaf, 2.5)
 				if zoom >= 2.0: draw_string(font, q + Vector2(9, 4), pt.name, HORIZONTAL_ALIGNMENT_LEFT, -1, 11, Color(0.7, 0.92, 0.65))
 			elif pt.kind == "cam":

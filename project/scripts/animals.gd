@@ -502,9 +502,45 @@ func update(dt: float, player: Hunter, wind, others := []) -> void:
 		if far: prof.far = prof.get("far", 0) + t2 - t1; prof.n_far = prof.get("n_far", 0) + 1
 		elif d.global_position.distance_squared_to(player_pos) > 22500.0: prof.mid = prof.get("mid", 0) + t2 - t1; prof.n_mid = prof.get("n_mid", 0) + 1
 		else: prof.near = prof.get("near", 0) + t2 - t1; prof.n_near = prof.get("n_near", 0) + 1
+	_decoys(dt)
 	prof.sense = prof.get("sense", 0) + t_sense; prof.tick = prof.get("tick", 0) + t_tick; prof.frames = prof.get("frames", 0) + 1
 	for d in deer:
 		if d.floating: d.drift(dt)
+
+# ------------------------------------------------------------ decoys
+var stands = null
+var _decoy_t := 0.0
+## An animal that catches sight of a decoy of its own kind may walk over to it: toms nearly always, bucks in the rut mostly.
+func _decoys(dt: float) -> void:
+	_decoy_t -= dt
+	if _decoy_t > 0.0 or stands == null: return
+	_decoy_t = 1.0; var now := Time.get_ticks_msec()
+	for k in stands.sets:
+		var e: Dictionary = stands.sets[k]
+		if not Stands.DECOYS.has(e.kind): continue
+		var base: String = Stands.DECOYS[e.kind].base; var top: Vector3 = e.pos + Vector3(0, 0.9 if base == "deer" else 0.4, 0)
+		for a in deer:
+			if a.dead or a.young or a.sp.base != base or a.state != "graze" or a.lure != null or now - a.decoy_ms < 240000: continue
+			var d: float = a.global_position.distance_to(e.pos)
+			if d > 150.0 or d < 14.0: continue
+			var eye: Vector3 = a.global_position + Vector3(0, a.sp.eye_h * a.scale_f, 0)
+			if world.terrain_blocks_sight(eye, top) or world.sight_blockers(eye, top) > 1: continue
+			a.decoy_ms = now
+			if rng.randf() < decoy_odds(a):
+				a.come_to(e.pos); a.fooled = true
+				a.lure = e.pos + (a.global_position - e.pos).normalized() * a.rnd.randf_range(5.0, 11.0); a.goal = a.lure
+
+static func decoy_odds(a) -> float:
+	if a.sp.base == "turkey": return 0.85 if a.male else 0.35
+	if a.male: return 0.8 if Season.rut() else 0.25
+	return 0.2
+
+## A decoy: the animal's own shape, standing still.
+func statue(key: String, at: Vector3, yaw: float) -> Node3D:
+	var d := Deer.new(); d.mgr = self; d.world = world; d.sp = SPECIES[key]; d.puppet = true
+	d.group = {"leader": d, "members": [d], "alarm_at": -100.0, "need": "feed"}; add_child(d)
+	d.init(false, at, yaw + PI, {"yr": 3.0}); d.posed = "stand"; d.state = "alert"
+	return d
 
 # ------------------------------------------------------------ the saved world
 ## Every animal as it stands, lies wounded or lies dead, for the save file. Blood trails of animals that are hit and not
@@ -694,6 +730,9 @@ class Deer extends Node3D:
 	var lure = null               # where a game call is drawing this animal
 	var lure_t := 0.0
 	var called_n := 0
+	var came_at := -1e9          # the clock when it last set off toward a call or a decoy
+	var fooled := false          # it is a decoy that draws it, and keeps its eyes busy
+	var decoy_ms := -1000000     # when it last made up its mind about a decoy
 	var shock_t := 0.0           # seconds until it bolts, having seen a herd mate drop
 	var posed := ""              # held for a lesson: "stand" or "run"
 	var pose_t := 0.0
@@ -750,6 +789,17 @@ class Deer extends Node3D:
 			var q := global_position + Vector3(sin(a), 0, cos(a)) * step
 			if world.height_at(q.x, q.z) > 0.6 and world.slope_at(q.x, q.z) < 0.2 and world.in_bounds(q.x, q.z, 80.0): return q
 		return null
+
+	## Someone walks slowly through the woods toward it: it slips away ahead of them instead of bolting.
+	var drive_t := 0.0
+	func driven(from: Vector3, course: float) -> void:
+		if drive_t > 0.0: return
+		drive_t = 6.0
+		var away := (global_position - from); away.y = 0.0
+		var g = _toward(global_position + (away.normalized() + Vector3(-sin(course), 0, -cos(course)) * 1.3).normalized() * 70.0, rnd.randf_range(50.0, 72.0))
+		if g == null: return
+		if state == "alert": set_state("graze", 12.0)
+		goal = g; hurry = sp.trot * rnd.randf_range(0.6, 0.85); resting = false; state_t = 14.0
 
 	## A buck bothers her: she trots off a little way.
 	func pushed_from(p: Vector3) -> void:
@@ -1019,6 +1069,8 @@ class Deer extends Node3D:
 	func come_to(pos: Vector3) -> void:
 		var ang := rnd.randf() * TAU; var r := rnd.randf_range(8.0, 22.0)
 		lure = pos + Vector3(sin(ang) * r, 0, cos(ang) * r); lure_t = 150.0; goal = lure; resting = false
+		if mgr.tracks != null: came_at = mgr.tracks.clock
+		fooled = false
 		if sp.base in ["elk", "turkey"] and male: call_t = rnd.randf_range(2.0, 6.0)        # the bull (or tom) answers
 
 	func set_far(far: bool) -> void:
@@ -1146,15 +1198,20 @@ class Deer extends Node3D:
 		if dot > 0.88 and d < smell_r:
 			var s := (dot - 0.88) / 0.12 * (1.0 - d / smell_r)
 			stim += s * 3.0
-			if s > 0.55:
+			if s > 0.55 and not (player.driving and d > 28.0):
 				spook(pp, "scent"); return
 		stim *= 1.0 + AnimalManager.wary(group)
+		if fooled and lure != null: stim *= 0.6                         # its eyes are on the decoy
 		if doe != null: stim *= 0.6                                       # his mind is on her
 		if stim > 0.02:
 			awareness = clampf(awareness + stim * 0.12, 0.0, 1.2); threat = pp
 		else:
 			awareness = maxf(0.0, awareness - 0.03)
 		if state == "flee" or state == "wounded": return
+		if player.driving and d > 28.0:
+			drive_t -= 0.2
+			if stim > 0.03 or d < 60.0: awareness = minf(awareness, 0.3); driven(pp, player.yaw)
+			return
 		if stim > 0.02: last_cause = "scent" if stim - s_sight - s_hear > maxf(s_sight, s_hear) else ("sight" if s_sight >= s_hear else "sound")
 		if awareness > 1.0: spook(pp, last_cause)
 		elif awareness > 0.35 and state != "alert":
@@ -1225,7 +1282,7 @@ class Deer extends Node3D:
 		var lying: bool = bedded or resting or (puppet and cur_anim == "Lying_Breathing_01")      # a joined player only gets the animation
 		if state == "wounded": return "Wounded, lying down" if lying else "Wounded"
 		if lying: return "Bedded"
-		if lure != null: return "Coming to the call"
+		if lure != null: return "Coming to the decoy" if fooled else "Coming to the call"
 		if state == "graze" and doe != null and is_instance_valid(doe): return "Following a doe"
 		if state == "graze" and scrape >= 0: return "On the move"
 		return {"graze": "Feeding", "alert": "Alert", "flee": "Fleeing"}.get(state, "")

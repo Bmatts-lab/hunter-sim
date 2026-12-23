@@ -39,6 +39,7 @@ var head_rot := Vector3.ZERO    # extra (pitch, yaw, roll) of the head relative 
 var head_lean := Vector3.ZERO
 # up in a tower or tree stand, or sitting in a blind: {"pos": Vector3 (floor centre, world), "base": Vector3 (where you
 # get off)}, and what it does for you: room to shuffle, highest eye, share seen / smelled / heard, steadiness
+var driving := false
 var perch = null
 var riding = null               # the ATV under you, or null
 var noise_reach := 1.0          # how far the noise you make carries (an engine carries much further)

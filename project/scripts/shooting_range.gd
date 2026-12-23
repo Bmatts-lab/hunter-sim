@@ -98,7 +98,14 @@ func strike(h: Dictionary, arrow: bool, line: Vector3, audio) -> void:
 		if audio: audio.play_at("gong", tg.centre, 2.0, 2500.0, tg.dist / 340.0, 60.0, 0.55 + 0.09 / tg.r)      # bigger plates ring lower
 		return
 	card = {"name": "%d %s" % [int(tg.range), Game.unit()], "size": tg.size, "ring": tg.ring, "holes": tg.holes}
+	if tg.kind == "paper" and int(tg.range) == 100 and tight(tg.holes): grouped.emit()
 	if arrow and tg.kind == "straw": _stick(tg, tg.centre + side * float(h.u) + Vector3.UP * float(h.v), line)
+
+signal grouped                       # the last three shots at 100 are within two inches of each other
+static func tight(holes: Array) -> bool:
+	if holes.size() < 3: return false
+	var l := holes.slice(-3)
+	return maxf(maxf(l[0].distance_to(l[1]), l[1].distance_to(l[2])), l[0].distance_to(l[2])) <= 2.0
 
 ## Fresh paper everywhere, arrows pulled, plates repainted.
 func reset() -> void:

@@ -407,6 +407,12 @@ func animal_step(base: String, pos: Vector3, forest: float) -> void:
 	var db := -13.0 if big else (-24.0 if small else -17.0)
 	play_at(n, pos, db, 45.0, 0.0, 4.0, rng.randf_range(0.7, 0.8) if big else rng.randf_range(0.95, 1.15))
 
+## A hunting partner's step.
+func partner_step(pos: Vector3, forest: float) -> void:
+	var n := "step_leaf_%d" % (rng.randi() % 5) if rng.randf() < forest * 1.3 else "step_grass_%d" % (rng.randi() % 8)
+	if ground_snow > 0.45: n = "step_snow_%d" % (rng.randi() % 4)
+	play_at(n, pos, -15.0, 40.0, 0.0, 4.0, rng.randf_range(0.9, 1.05))
+
 ## Positional one-shot. `unit` is the distance (m) at which the clip plays at full level.
 func play_at(name: String, pos: Vector3, db := 0.0, max_dist := 400.0, delay := 0.0, unit := 12.0, pitch := 1.0) -> void:
 	var p := AudioStreamPlayer3D.new(); p.stream = streams[name]; p.volume_db = db; p.pitch_scale = pitch

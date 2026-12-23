@@ -204,7 +204,7 @@ func _pass_by(c: Dictionary, lead, g: Dictionary, need: String) -> Array:
 func read_card(c: Dictionary, tell: Callable) -> void:
 	var log: Array = c.log; c.log = []; dirty = true
 	var hour: float = world.time_of_day; var hid := []
-	for n in m.animals.deer + m.net.remote_hunters() + [c.node]: if n.visible: n.visible = false; hid.append(n)
+	for n in m.animals.deer + m.others() + [c.node]: if n.visible: n.visible = false; hid.append(n)
 	var vp := SubViewport.new(); vp.size = Vector2i(1200, 750); vp.msaa_3d = Viewport.MSAA_4X; vp.render_target_update_mode = SubViewport.UPDATE_ALWAYS
 	var cam := Camera3D.new(); cam.fov = 38.0; cam.near = 0.1; cam.far = 2600.0; cam.cull_mask = Trophy.ALL & ~2 & ~Trophy.CARD_LAYER & ~Trophy.PHOTO_LAYER; vp.add_child(cam)
 	add_child(vp); cam.look_at_from_position(c.pos + c.dir * 0.06, c.pos + c.dir * 5.0, Vector3.UP)
@@ -244,6 +244,8 @@ static func _pics() -> Array:
 	if not Game.profile.has("cam_pics"): Game.profile.cam_pics = {}
 	if not Game.profile.cam_pics.has(Reserve.id): Game.profile.cam_pics[Reserve.id] = []
 	return Game.profile.cam_pics[Reserve.id]
+## Did a buck with eight points or more walk past since the card was last read?
+static func big_bucks(c: Dictionary) -> bool: return c.log.any(func(e): return e.who.any(func(w): return int(w.get("pts", 0)) >= 8 and bool(w.m)))
 static func pics_of(key: int) -> Array: return _pics().filter(func(p): return int(p.key) == key)
 
 func _model(w: Dictionary):
