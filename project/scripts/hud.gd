@@ -871,6 +871,7 @@ func _nav(dt: float) -> void:
 				if d < bd and d < 160.0: bd = d; best = c
 		if start_btn.is_visible_in_tree() and _focus_at == Vector2.ZERO: best = start_btn
 		_focus_at = Vector2.ZERO
+		for act in WAYS: if Input.is_action_pressed(act): _way = act; _way_t = 0.42          # this press only shows what is picked
 		best.grab_focus()
 	if Controls.by_pad and not Controls.one_stick():
 		var y := Input.get_joy_axis(Controls.pad, JOY_AXIS_RIGHT_Y)

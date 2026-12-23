@@ -3368,12 +3368,12 @@ func _passing() -> void:
 	w.time_of_day = 8.0; p.set_stance("crouch"); await _wait(20)
 	var stops := []; var spent := 0; var t_all := 0.0
 	for round in 6:
-		var h0: float = w.time_of_day; var t0 := Time.get_ticks_msec()
+		var h0: float = an.tracks.clock; var t0 := Time.get_ticks_msec()
 		var ev := InputEventAction.new(); ev.action = "pass_time"; ev.pressed = true; m._unhandled_input(ev)
 		_check(m.passing, "time starts to pass")
 		await _wait(4); if round == 0: await _shot("t1_passing"); _check(m.hud.state.status.contains("Time is passing") or not m.passing, "the screen says so")
 		var ok := await _wait_until(func(): return not m.passing, 60.0); var ms := Time.get_ticks_msec() - t0
-		var went: float = fposmod(w.time_of_day - h0, 24.0); spent += ms; t_all += went
+		var went: float = an.tracks.clock - h0; spent += ms; t_all += went
 		_check(ok and went <= m.PASS_MOST + 0.1, "it stopped by itself after %.2f h (%.1f s of waiting): %s" % [went, ms / 1000.0, m.hud.toast.text.replace("\n", " ")])
 		if round == 0: await _wait(3); await _shot("t2_stopped")
 		p.spawn(w.find_spawn(0, 0, 600.0)); p.set_stance("crouch"); await _wait(10)
@@ -3383,8 +3383,9 @@ func _passing() -> void:
 	# any button stops it; dusk stops it; not while walking
 	for a in an.deer: a.sense_t = 1e9; a.global_position = Vector3(-900, w.height_at(-900, -900), -900) if not a.dead else a.global_position
 	m.let_time_pass(); await _wait(5); var k := InputEventKey.new(); k.keycode = KEY_W; k.physical_keycode = KEY_W; k.pressed = true; m._unhandled_input(k); _check(not m.passing, "a key stops it")
-	w.time_of_day = 17.0; await _wait(3); m.let_time_pass(); await _wait_until(func(): return not m.passing, 60.0)
-	_check(w.world_dark() if w.has_method("world_dark") else m.hud.toast.text.contains("dark"), "dusk stops it at %.1f h: %s" % [w.time_of_day, m.hud.toast.text.replace("\n", " ")])
+	if not Reserve.night_only():
+		w.time_of_day = 17.0; await _wait(3); m.let_time_pass(); await _wait_until(func(): return not m.passing, 60.0)
+		_check(w.world_dark() if w.has_method("world_dark") else m.hud.toast.text.contains("dark"), "dusk stops it at %.1f h: %s" % [w.time_of_day, m.hud.toast.text.replace("\n", " ")])
 	Input.action_press("move_forward"); await _wait(30); m.let_time_pass(); _check(not m.passing, "not while walking"); Input.action_release("move_forward")
 
 ## Goals, personal bests, giving the meat away, and decoys.
@@ -3403,6 +3404,11 @@ func _goals() -> void:
 	# a harvest: how it was taken is remembered, the best so far is told, and the meat can go to the food pantry
 	for a in an.deer: a.sense_t = 1e9
 	var bucks := an.deer.filter(func(a): return not a.dead and not a.young and a.sp.base == "deer" and a.points > 0 and w.height_at(a.global_position.x, a.global_position.z) > 1.0)
+	if bucks.is_empty():                                                    # the night reserve: predators, nothing to give away, no decoys that work
+		var c = an.deer.filter(func(x): return not x.dead and not x.young and w.height_at(x.global_position.x, x.global_position.z) > 1.0)[0]; _bring_down(c)
+		p.spawn(c.global_position + Vector3(1.2, 0, 0)); m._try_harvest(); await _wait(60)
+		_check(m.hud.harvest_panel.visible and not m.hud.give_btn.visible, "no meat to give from a %s" % c.sp.name); await _shot("g1_harvest")
+		Game.profile.owned.append_array(["decoy_deer", "decoy_turkey"]); m._apply_gear(); _check(m.decoys_left().is_empty(), "no use for the decoys here"); return
 	var a = bucks[0]; _bring_down(a); a.set_meta("from", "blind"); a.set_meta("called", true)
 	Game.profile.harvests.append({"species": a.sp.name, "sex": "Buck", "weight": 60.0, "score": 1.0, "distance": 50.0, "pay": 50, "organs": [], "date": 0, "reserve": Reserve.id, "weapon": "rifle243"})
 	p.spawn(a.global_position + Vector3(1.2, 0, 0)); m._try_harvest(); await _wait(60)
@@ -3410,11 +3416,12 @@ func _goals() -> void:
 	_check(m.hud.harvest_body.get_parsed_text().contains("Your best %s so far" % a.sp.name), "a personal best is told")
 	_check(m.hud.give_btn.visible and m.hud.give_btn.text.contains(str(m.meals(kg))), "the meat can be given away: " + m.hud.give_btn.text); await _shot("g1_harvest")
 	_check(get_viewport().get_visible_rect().encloses(m.hud.harvest_panel.get_global_rect()), "the harvest screen fits")
-	cash = Game.profile.cash; m.hud.give_btn.pressed.emit(); await _wait(3)
+	cash = Game.profile.cash; var had: Array = Goals.LIST.filter(func(g): return Goals.done(g[0])).map(func(g): return g[0]); m.hud.give_btn.pressed.emit(); await _wait(3)
+	var new_pay := 0; for g in Goals.LIST: if Goals.done(g[0]) and not g[0] in had: new_pay += Goals.PAY[g[1]]          # a very big buck reaches more than four
 	var h: Dictionary = Game.profile.harvests[-1]; var goals_pay: int = int(Game.profile.cash) - cash - roundi(full * m.GIVE_PAY)
 	print("gave %.0f kg of a %.0f kg deer, %d meals; paid %d of %d and %d for goals; %s" % [kg, a.weight_kg if is_instance_valid(a) else 0.0, Goals.counted("meals"), roundi(full * m.GIVE_PAY), full, goals_pay, m.hud.toast.text.replace("\n", " | ")])
 	_check(float(h.gave) > 5.0 and Goals.counted("meals") == m.meals(kg) and h.from == "blind" and h.called and h.clean, "and is written down with how it was taken")
-	_check(Goals.done("give") and Goals.done("sit") and Goals.done("called") and Goals.done("clean") and goals_pay == 60 * 2 + 160 * 2, "four goals reached and paid ($%d)" % goals_pay)
+	_check(Goals.done("give") and Goals.done("sit") and Goals.done("called") and Goals.done("clean") and goals_pay == new_pay and new_pay >= 60 * 2 + 160 * 2, "four goals reached and paid ($%d)" % goals_pay)
 	await _wait(20); await _shot("g2_told")
 	for i in 10: m.tally("sign")
 	_check(Goals.done("sign") and m.hud.toast.text.contains("Reading the woods"), "reading sign counts")
@@ -3450,11 +3457,13 @@ func _goals() -> void:
 	for trial in [["doe", "deer", true, "rut"], ["doe", "deer", true, "fall"], ["doe", "deer", false, "rut"], ["hen", "turkey", true, "fall"]]:
 		if not m.stands.sets.has("0:" + trial[0]): continue
 		Game.settings.season = trial[3]; var dc: Dictionary = m.stands.sets["0:" + trial[0]]; var came := 0; var asked := 0; var near := 0
-		for x in an.deer.filter(func(x): return not x.dead and not x.young and x.sp.base == trial[1] and x.male == trial[2]).slice(0, 16):
+		var pool: Array = an.deer.filter(func(x): return not x.dead and not x.young and x.sp.base == trial[1] and x.male == trial[2]).slice(0, 16)
+		while pool.size() > 0 and pool.size() < 16: pool.append_array(pool.slice(0, 16 - pool.size()))          # few toms: each is tried more than once
+		for x in pool:
 			var q := Vector3.INF
 			for k in 40:
-				var t: Vector3 = dc.pos + Vector3(sin(k * 0.7), 0, cos(k * 0.7)) * (30.0 + k); t.y = w.height_at(t.x, t.z)
-				if t.y > 1.0 and not w.tree_near(t.x, t.z, 1.0) and not w.terrain_blocks_sight(t + Vector3(0, 1.0, 0), dc.pos + Vector3(0, 0.6, 0)) and w.sight_blockers(t + Vector3(0, 1.0, 0), dc.pos + Vector3(0, 0.6, 0)) < 1: q = t; break
+				var t: Vector3 = dc.pos + Vector3(sin(k * 0.7), 0, cos(k * 0.7)) * (30.0 + k); t.y = w.height_at(t.x, t.z); var eye: Vector3 = t + Vector3(0, x.sp.eye_h * x.scale_f, 0); var top: Vector3 = dc.pos + Vector3(0, 0.9 if trial[1] == "deer" else 0.6, 0)
+				if t.y > 1.0 and not w.tree_near(t.x, t.z, 1.0) and not w.terrain_blocks_sight(eye, top) and w.sight_blockers(eye, top) < 1: q = t; break
 			if q == Vector3.INF: continue
 			for other in an.deer: other.decoy_ms = Time.get_ticks_msec()
 			x.global_position = q; x.set_state("graze", 60.0); x.lure = null; x.resting = false; x.decoy_ms = -1000000; asked += 1; an._decoy_t = 0.0

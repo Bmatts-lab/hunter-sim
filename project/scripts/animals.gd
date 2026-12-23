@@ -518,7 +518,7 @@ func _decoys(dt: float) -> void:
 	for k in stands.sets:
 		var e: Dictionary = stands.sets[k]
 		if not Stands.DECOYS.has(e.kind): continue
-		var base: String = Stands.DECOYS[e.kind].base; var top: Vector3 = e.pos + Vector3(0, 0.9 if base == "deer" else 0.4, 0)
+		var base: String = Stands.DECOYS[e.kind].base; var top: Vector3 = e.pos + Vector3(0, 0.9 if base == "deer" else 0.6, 0)
 		for a in deer:
 			if a.dead or a.young or a.sp.base != base or a.state != "graze" or a.lure != null or now - a.decoy_ms < 240000: continue
 			var d: float = a.global_position.distance_to(e.pos)
@@ -782,12 +782,12 @@ class Deer extends Node3D:
 		return true
 
 	## A stretch of the way there, over dry and not too steep ground: the nearest heading that has one.
-	func _toward(to: Vector3, gap: float):
+	func _toward(to: Vector3, gap: float, steep := 0.2):
 		var ang := atan2(to.x - global_position.x, to.z - global_position.z); var step := minf(gap - 1.5, rnd.randf_range(30.0, 65.0))
 		for k in 11:
 			var a := ang + 0.3 * ((k + 1) / 2) * (1.0 if k % 2 == 0 else -1.0)
 			var q := global_position + Vector3(sin(a), 0, cos(a)) * step
-			if world.height_at(q.x, q.z) > 0.6 and world.slope_at(q.x, q.z) < 0.2 and world.in_bounds(q.x, q.z, 80.0): return q
+			if world.height_at(q.x, q.z) > 0.6 and world.slope_at(q.x, q.z) < steep and world.in_bounds(q.x, q.z, 80.0): return q
 		return null
 
 	## Someone walks slowly through the woods toward it: it slips away ahead of them instead of bolting.
@@ -796,7 +796,9 @@ class Deer extends Node3D:
 		if drive_t > 0.0: return
 		drive_t = 6.0
 		var away := (global_position - from); away.y = 0.0
-		var g = _toward(global_position + (away.normalized() + Vector3(-sin(course), 0, -cos(course)) * 1.3).normalized() * 70.0, rnd.randf_range(50.0, 72.0))
+		var to := global_position + (away.normalized() + Vector3(-sin(course), 0, -cos(course)) * 1.3).normalized() * 70.0; var far := rnd.randf_range(50.0, 72.0)
+		var g = _toward(to, far)
+		if g == null: g = _toward(to, far, 0.5)                          # in the mountains there may be no gentle way out
 		if g == null: return
 		if state == "alert": set_state("graze", 12.0)
 		goal = g; hurry = sp.trot * rnd.randf_range(0.6, 0.85); resting = false; state_t = 14.0
