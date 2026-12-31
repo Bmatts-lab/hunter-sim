@@ -105,7 +105,7 @@ Letting time pass
     into view, when Sam has something to say, at first light and when it gets too dark to shoot. Not in multiplayer hunts.
 
 Goals
-  - The lodge's Goals page lists 31 things to work toward, from your first harvest to ten clean shots in a row. Each pays a
+  - The lodge's Goals page lists 33 things to work toward, from your first harvest to ten clean shots in a row. Each pays a
     little, and enough of them earn you a better title. What you did before counts too.
   - After a harvest you can give the meat to a food pantry. It pays less, and the page keeps count of the meals.
     (Many states have real programs like this. Ask your state wildlife agency.)
@@ -171,6 +171,13 @@ Rubs and scrapes
 Trophy photos
   - Every harvest is photographed. The pictures are in the lodge's Trophy Room, and as JPEG files in Saved\Photos.
   - The picture under the photo shows where your shot went in, what it passed through and how deep it got.
+
+The trophy room
+  - Lodge > Trophy Room > "Walk into the trophy room". The main menu's "Outfitter & Lodge" has it too.
+  - The taxidermist on that page mounts animals from your log for a price. You pay once: a mount you take down hangs again
+    for free. There is room for 35.
+  - Inside, walk with the usual keys. Look at a mount to see when and how you took it: E shows its photo, B takes it down.
+    Press E at the door or Esc to leave.
 
 Gear that matters
   - .243 rifle is right for deer and turkey. Elk, moose and bear want the .300 Magnum, .30-06 or 6.5 Creedmoor.

@@ -8,8 +8,10 @@ cp project/CREDITS.md CHANGELOG.md THIRD_PARTY_LICENSES.txt "README - How to pla
 ls -la build/HunterSim | awk '{print $5, $9, $10, $11}' | head -20
 export EXE=/e/Claude/hunter-godot/build/HunterSim/HunterSim.exe
 
-for t in "partner reserve=granite" "passing reserve=cascade" "goals reserve=northwoods" "goals reserve=prairie" "birds reserve=cascade" "biggame reserve=granite" "biggame reserve=northwoods" "vitals reserve=granite" "rut reserve=northwoods" "winter reserve=granite" "trailcam reserve=cascade" "vitals reserve=cascade" "trophy reserve=northwoods" "guide reserve=cascade" "bucks reserve=northwoods" "pad reserve=cascade" "lessons reserve=cascade" "peace reserve=granite" "hunt reserve=cascade" "savefile reserve=cascade" "keep reserve=northwoods world_dir=$(cygpath -m $(mktemp -d /e/Claude/hunter-godot/testkit/at/world.XXXX))"; do bash $S/suite.sh "$t" 2>&1 | cut -c1-260 | sed "s/^/EXE /"; done
-PRE="--rendering-method gl_compatibility" T=300 bash $S/at.sh exe_gl hunt reserve=granite | grep -E "exit|FAIL"
+# the finished exe, two at a time (each game takes about 4 GB of memory); the two-player test by itself
+T=${T:-420} bash $S/par.sh ${J:-2} "partner reserve=granite" "passing reserve=cascade" "hall reserve=granite" "gl:hall reserve=northwoods" "cliff reserve=granite n=5" "photos reserve=prairie spots=E:/Claude/hunter-godot/testkit/data/spots.json" \
+ "goals reserve=northwoods" "goals reserve=prairie" "birds reserve=cascade" "biggame reserve=granite" "biggame reserve=northwoods" "vitals reserve=granite" "rut reserve=northwoods" "winter reserve=granite" "trailcam reserve=cascade" "vitals reserve=cascade" "trophy reserve=northwoods" "guide reserve=cascade" \
+ "bucks reserve=northwoods" "pad reserve=cascade" "lessons reserve=cascade" "peace reserve=granite" "hunt reserve=cascade" "savefile reserve=cascade" "world:keep reserve=northwoods" "gl:hunt reserve=granite" 2>&1 | cut -c1-260 | sed "s/^/EXE /"
 bash $S/mp.sh | grep -E "exit|FAIL"
 # an ordinary start with a new hunter, and one with a COPY of the real hunter's save, both away from the build folder
 N=$(mktemp -d /e/Claude/hunter-godot/testkit/at/start.XXXX); mkdir -p $N/new $N/real; cp "/e/Hunter Sim/HunterSim/Saved/"*.json $N/real/

@@ -230,6 +230,12 @@ func run() -> void:
 		await _hides(); print("FAILS=%d" % fails); get_tree().quit(); return
 	if args.has("ground"):
 		await _ground(); print("FAILS=%d" % fails); get_tree().quit(); return
+	if args.has("hall"):
+		await _hall(); print("FAILS=%d" % fails); get_tree().quit(); return
+	if args.has("photos"):
+		await _photos(); print("FAILS=%d" % fails); get_tree().quit(); return
+	if args.has("cliff"):
+		await _cliff(); print("FAILS=%d" % fails); get_tree().quit(); return
 	if args.has("trophy"):
 		await _trophy(); print("FAILS=%d" % fails); get_tree().quit(); return
 	if args.has("range"):
@@ -2188,6 +2194,161 @@ func _range() -> void:
 
 ## The harvest screen's pictures, for one animal of every kind on the map: a shot from the side, one quartering, the
 ## photo with the hunter, and the Trophy Room afterwards. Run on several reserves, by day and after dark.
+## The trophy photo at the places where real hunts ended (testkit/data/spots.json), and at others that are hard to photograph:
+## in the reeds, in the water, on a slope, among trees. Saves every picture; checks that the way from the lens is clear.
+func _arg(key: String, other := "") -> String:
+	for a in OS.get_cmdline_user_args(): if a.begins_with(key + "="): return a.substr(key.length() + 1)
+	return other
+
+func _photos() -> void:
+	var w = m.world; var p: Hunter = m.player; var list := []; var rnd := RandomNumberGenerator.new(); rnd.seed = 5
+	for a in m.animals.deer: a.sense_t = 1e9
+	if _arg("spots") != "":
+		for s in JSON.parse_string(FileAccess.get_file_as_string(_arg("spots"))): if s.r == Reserve.id: list.append([s.key, s.male, s.x, s.z, s.yg])
+	var keys: Array = Reserve.cfg.species.keys(); var want := int(_arg("more", "8")); var k := 0
+	for i in 40000:
+		if k >= want: break
+		var x := rnd.randf_range(-800, 800); var z := rnd.randf_range(-800, 800)
+		if not w.in_bounds(x, z, 60.0): continue
+		var h: float = w.height_at(x, z); var ok := false
+		match k % 4:
+			0: ok = h < w.WATER_LEVEL and h > w.WATER_LEVEL - 0.3
+			1: ok = w.slope_at(x, z) > 0.12 and w.slope_at(x, z) < 0.2
+			2: ok = w.brush_near(Vector3(x, 0, z), 3.0).size() > 3 and h > w.WATER_LEVEL
+			3: ok = w.trees_near(Vector3(x, 0, z)).size() > 6 and h > w.WATER_LEVEL
+		if ok: list.append([keys[k % keys.size()], k % 3 != 0, x, z, false]); k += 1
+	var n := 0
+	for s in list:
+		var at := Vector3(s[2], w.height_at(s[2], s[3]), s[3])
+		p.spawn(at + Vector3(2.0, 0, 1.0)); w.time_of_day = 12.0 if Reserve.id != "prairie" else 21.5; w.update_sun(1.0); await _wait(12)
+		var a = m.animals.put(s[0], s[1], at, rnd.randf() * TAU, "stand"); await _wait(3)
+		a.set_meta("weapon", "rifle65"); a.first_hit_dist = 100.0; a.shots_taken = 1; a.wounds.append("Lungs"); a.posed = ""; a.die()
+		await _wait_until(func(): return not a.sliding, 12.0); await _wait(130)
+		var was: Transform3D = a.global_transform; var t0 := Time.get_ticks_usec()
+		var img: Image = await Trophy.photo(m, a); var ms := (Time.get_ticks_usec() - t0) / 1000.0
+		_check(img != null and img.get_width() == 1280 and (not a.is_inside_tree() or was.is_equal_approx(a.global_transform)), "%02d %s: a photo, and the animal lies where it lay (%.0f ms)" % [n, s[0], ms])
+		if img != null: img.save_jpg(_arg("out", "user:/") + "/ph_%02d_%s.jpg" % [n, s[0]], 0.9)
+		m.animals.remove(a); n += 1
+	await _wait(3)
+	_check(m.get_children().filter(func(c): return c is SubViewport or c is RemoteHunter or (c is CanvasLayer and c.layer == -5)).is_empty(), "the camera, the posed hunter and the held picture are gone")
+
+## The trophy room: buying mounts from the taxidermist, walking in, looking, taking down, leaving. profile=<a copy of a
+## save> fills it from a real log; without it, one of every kind.
+func _hall() -> void:
+	var hud = m.hud
+	if _arg("vista") != "":                                   # candidates for what the trophy room's windows look out on
+		m.hud.visible = false; m.weapons.visible = false; var w = m.world; w.time_of_day = 9.5; w.update_sun(1.0); var n := 0
+		for pl in Reserve.places():
+			if not "Lookout" in pl[0] and n > 3: continue
+			for k in 4:
+				m.player.spawn(Vector3(pl[1], w.height_at(pl[1], pl[2]), pl[2])); m.player.yaw = k * PI / 2.0; m.player.pitch = -0.03; m.player.camera.fov = 46.0; await _wait(45)
+				await RenderingServer.frame_post_draw; get_viewport().get_texture().get_image().save_jpg(_arg("out") + "/v_%s_%d.jpg" % [str(pl[0]).validate_filename(), k], 0.93)
+			n += 1
+		m.hud.visible = true; return
+	if _arg("profile") != "":
+		Game.profile.harvests = JSON.parse_string(FileAccess.get_file_as_string(_arg("profile"))).harvests
+	else:
+		Game.profile.harvests = []; var i := 0
+		for key in AnimalManager.SPECIES:
+			for male in [true, false]:
+				var sp: Dictionary = AnimalManager.SPECIES[key]; var a = m.animals.put(key, male, m.start_pos + Vector3(30, 0, 30), 0.0, "stand"); i += 1
+				Game.profile.harvests.append({"species": sp.name, "sex": a.sex_name, "weight": a.weight_kg, "score": a.trophy_score, "distance": 90.0 + i * 7.0, "pay": 100, "organs": [], "date": 1798241604.0 + i * 86400.0,
+					"reserve": Reserve.id, "weapon": "rifle65", "photo": "", "points": a.points, "years": a.years, "av": a.antler_variant})
+				m.animals.remove(a)
+	Game.profile.cash = 200000; Game.profile.goals = {}; Goals.check()
+	m.world.time_of_day = 10.5; m.world._sky_t = 0.0; await _wait(30)
+	var fined: Dictionary = {"species": "Black Bear", "sex": "Sow", "weight": 78.0, "score": 86.0, "distance": 100.0, "pay": -500, "date": 0.0}
+	_check(not TrophyRoom.can(fined), "what the warden took can't be mounted")
+	m._open_lodge(m.world.structures.points[0]); hud.lodge_tabs.current_tab = 2; await _wait(10); await _shot("h0_list")
+	var offers := TrophyRoom.offers(3); var cash: int = int(Game.profile.cash); var cost := TrophyRoom.price(offers[0])
+	var buy: Button = null
+	for b in hud.mount_box.find_children("*", "Button", true, false): if b.text.begins_with("Mount it"): buy = b; break
+	_check(buy != null, "the taxidermist offers %d animals" % offers.size()); buy.pressed.emit(); await _wait(5)
+	var goal := 160 if Goals.done("wall") else 0
+	_check(TrophyRoom.hung().size() == 1 and int(Game.profile.cash) == cash - cost + goal, "the first one is mounted for $%d (and the goal pays $%d)" % [cost, goal])
+	var one: Dictionary = TrophyRoom.hung()[0]; TrophyRoom.take_down(one); cash = int(Game.profile.cash); _check(TrophyRoom.hung().is_empty() and TrophyRoom.hang(one) == "" and int(Game.profile.cash) == cash, "taken down and hung again for free")
+	for h in TrophyRoom.offers(9): TrophyRoom.hang(h)
+	for k in TrophyRoom.PLACES: _check(TrophyRoom.free_places(k) >= 0, "%s: %d places left of %d" % [k, TrophyRoom.free_places(k), TrophyRoom.PLACES[k].size()])
+	var broke := int(Game.profile.cash); Game.profile.cash = 0
+	for h in TrophyRoom.offers(1): _check(TrophyRoom.hang(h) != "", "without the money or the room, it stays off the wall"); break
+	Game.profile.cash = broke; hud._render_lodge(); await _wait(5); await _shot("h1_list")
+	var t0 := Time.get_ticks_msec(); hud.visit_hall(); var room: TrophyRoom = hud.hall
+	await _wait_until(func(): return room.ready_to_walk, 30.0); var ms := Time.get_ticks_msec() - t0
+	_check(room.ready_to_walk, "the trophy room opens in %.1f s with %d animals" % [ms / 1000.0, TrophyRoom.hung().size()]); await _wait(50)
+	for v in [["h2_door", 0.0, 3.1, 0.0, 0.06], ["h3_left", -1.0, -1.6, 0.62, 0.12], ["h4_right", 1.0, -1.6, -0.62, 0.12], ["h5_west", 0.4, -0.1, 1.45, 0.1], ["h6_east", -0.4, -0.1, -1.45, 0.1], ["h7_back", 0.0, -2.6, 3.14, 0.04], ["h8_near", -2.4, -2.9, 0.5, -0.1], ["h9_up", -4.2, -2.6, 0.5, 0.35], ["ha_bear", -2.6, 0.9, 2.5, -0.2], ["hb_top", -3.6, -2.7, 0.15, -0.35]]:
+		room.pos = Vector3(v[1], TrophyRoom.EYE, v[2]); room.yaw = v[3]; room.pitch = v[4]; await _wait(6); await _shot(v[0])
+	room.pos = Vector3(0, TrophyRoom.EYE, 3.1); room.yaw = 0.0; room.pitch = 0.06; await _wait(20); var f0 := Time.get_ticks_usec(); await _wait(90); var each := (Time.get_ticks_usec() - f0) / 90000.0
+	_check(each < 34.0, "it runs at %d fps" % int(1000.0 / each))
+	# walking: he can't walk through the walls, the sofa or a bear
+	room.yaw = 0.0; room.pitch = 0.0; room.pos = Vector3(0, TrophyRoom.EYE, 3.1)
+	Input.action_press("move_forward"); await _wait(160); Input.action_release("move_forward"); _check(room.pos.z > 1.2 and room.pos.z < 1.6, "the sofa is in the way (z %.2f)" % room.pos.z)
+	room.pos = Vector3(-1.45, TrophyRoom.EYE, 2.0); Input.action_press("move_forward"); await _wait(220); Input.action_release("move_forward"); _check(room.pos.z > -3.6 and not room._blocked(room.pos.x, room.pos.z), "and so are the chairs or the wall (z %.2f)" % room.pos.z)
+	# looking at one, and taking it down
+	var th = room.things.filter(func(t): return t.has("node"))[0]; room.pos = Vector3(th.at.x, TrophyRoom.EYE, th.at.z + 2.2); var to: Vector3 = th.at - room.pos
+	room.yaw = atan2(-to.x, -to.z); room.pitch = atan2(to.y, Vector2(to.x, to.z).length()); await _wait(5); await _shot("hc_look")
+	_check(room.at != null and room._cap.text.contains(str(th.h.species)), "looking at it tells what it is: %s / %s" % [room._cap.text, room._sub.text])
+	var up := TrophyRoom.hung().size(); await _key("set_up"); await _wait(4); _check(TrophyRoom.hung().size() == up - 1, "it can be taken down from here")
+	await _key("pause"); await _wait(10)
+	_check(hud.hall == null and hud.lodge.visible and not get_viewport().disable_3d, "and back to the lodge screen"); await _shot("hd_after")
+	t0 = Time.get_ticks_msec(); hud.visit_hall(); room = hud.hall; await _wait_until(func(): return room.ready_to_walk, 30.0); print("again: %d ms" % (Time.get_ticks_msec() - t0)); room.leave(); await _wait(5)
+	m.started = false; t0 = Time.get_ticks_msec(); hud.visit_hall(); room = hud.hall; await _wait_until(func(): return room.ready_to_walk, 30.0); m.started = true          # from the main menu there is no hunt to borrow the animals from
+	_check(room.am != m.animals and room.things.size() > 5, "from the main menu it opens too (%d ms)" % (Time.get_ticks_msec() - t0))
+	room.pos = Vector3(0, TrophyRoom.EYE, 3.1); room.yaw = 0.0; room.pitch = 0.06; await _wait(30); await _shot("he_menu"); room.leave(); await _wait(5)
+	# one hand on the mouse: hold to walk, click to use, and out by the door
+	Controls.set_option("one_hand", "mouse"); hud.visit_hall(); room = hud.hall; await _wait_until(func(): return room.ready_to_walk, 30.0)
+	room.pos = Vector3(0, TrophyRoom.EYE, 3.2); room.yaw = 0.0; room.pitch = 0.0; await _wait(4); _mb(1, true); await _wait(70); _mb(1, false); await _wait(4)
+	_check(room.pos.z < 2.6, "one hand: holding the button walks (z %.2f)" % room.pos.z); var z1: float = room.pos.z; await _wait(20); _check(absf(room.pos.z - z1) < 0.01, "one hand: letting go stops")
+	room.pos = Vector3(0, TrophyRoom.EYE, 3.0); room.yaw = PI; await _wait(4); _check(room.at != null and room.at.has("door"), "one hand: at the door: " + room._keys.text); await _click(1); await _wait(8)
+	_check(hud.hall == null and hud.lodge.visible, "one hand: a click on the door leaves"); Controls.set_option("one_hand", "off"); await _wait(3)
+	hud.close_lodge(); await _wait(5)
+
+func _key(act: String) -> void:
+	for e in InputMap.action_get_events(act):
+		if e is InputEventKey:
+			for down in [true, false]:
+				var k := InputEventKey.new(); k.physical_keycode = e.physical_keycode; k.keycode = e.keycode; k.pressed = down; Input.parse_input_event(k); await _wait(2)
+			return
+
+## What dies on a cliff slides down it, comes to rest somewhere gentler or against something, and can be reached. And the
+## sight warns about a protected animal before the shot.
+func _cliff() -> void:
+	var w = m.world; var p: Hunter = m.player; var rnd := RandomNumberGenerator.new(); rnd.seed = int(_arg("seed", "9")); var many := int(_arg("n", "10")); var done := 0; var far := []
+	for a in m.animals.deer: a.sense_t = 1e9
+	var keys: Array = Reserve.cfg.species.keys()
+	for i in 60000:
+		if done >= many: break
+		var x := rnd.randf_range(-900, 900); var z := rnd.randf_range(-900, 900)
+		if not w.in_bounds(x, z, 60.0) or w.slope_at(x, z) < 0.24 or w.height_at(x, z) < w.WATER_LEVEL + 3.0 or w.obs.overlaps(Vector3(x, w.height_at(x, z), z), 1.0): continue
+		var at := Vector3(x, w.height_at(x, z), z)
+		p.spawn(at + Vector3(8, 0, 0)); await _wait(4)
+		var a = m.animals.put(keys[done % keys.size()], true, at, rnd.randf() * TAU, "stand"); await _wait(3)
+		a.posed = ""; a.die(); var t0 := Time.get_ticks_msec()
+		_check(a.sliding, "%s dies on a %d degree slope and starts to slide" % [a.sp.name, roundi(rad_to_deg(acos(1.0 - w.slope_at(x, z))))])
+		if done == 0: await _wait(70); p.global_position = at + Vector3(9, 0, 3); _look(a.global_position); await _shot("70_sliding")
+		await _wait_until(func(): return not a.sliding, 40.0)
+		var q: Vector3 = a.global_position; var s: float = w.slope_at(q.x, q.z); var n: Vector3 = w.normal_at(q.x, q.z)
+		far.append(at.distance_to(q))
+		_check(not a.sliding and (s < 0.22 or w.obs.near(q.x, q.z, 1.2) or a.floating), "it came to rest %.0f m on, %.0f m lower, after %.1f s, on %d degrees%s" % [at.distance_to(q), at.y - q.y, (Time.get_ticks_msec() - t0) / 1000.0, roundi(rad_to_deg(acos(1.0 - s))), ", against something" if s >= 0.22 else ""])
+		_check(a.floating or (absf(q.y - w.height_at(q.x, q.z)) < 0.05 and a.global_transform.basis.y.normalized().dot(n) > 0.96), "lying flat on the ground there")
+		if done == 0: p.spawn(q + Vector3(3.5, 0, 2.5)); _look(q + Vector3(0, 0.3, 0)); await _wait(20); await _shot("71_at_rest")
+		m.animals.remove(a); done += 1
+	if done == 0: print("no slope steep enough here")
+	# flat ground: stays where it falls
+	var f: Vector3 = w.find_spawn(m.start_pos.x + 60.0, m.start_pos.z, 80.0, true, 4.0); var b = m.animals.put(keys[0], false, f, 1.0, "stand"); await _wait(3)
+	b.posed = ""; b.die(); await _wait(90); _check(not b.sliding and Vector2(b.global_position.x - f.x, b.global_position.z - f.z).length() < 0.05, "on flat ground it stays where it fell"); m.animals.remove(b)
+	# a fawn or calf in the sight
+	var mom = null
+	for d in m.animals.deer: if d.young and not d.dead: mom = d; break
+	if mom == null: print("no young here"); return
+	var at2: Vector3 = w.find_spawn(m.start_pos.x + 60.0, m.start_pos.z, 80.0, true, 4.0); mom.posed = "stand"; mom.state = "alert"; mom.global_position = at2; mom.mom = null
+	p.spawn(at2 + Vector3(18, 0, 0)); m.weapons.select(0); await _wait(40)
+	Input.action_press("aim")
+	for i in 90: _look(mom.global_position + Vector3(0, 0.8, 0)); await _wait(1)
+	_check(m.hud.status_lbl.text.contains("DON'T SHOOT"), "the sight on a %s warns: %s" % [mom.sex_name, m.hud.status_lbl.text]); await _shot("72_protected")
+	_look(mom.global_position + Vector3(0, 12.0, 0)); await _wait(30)
+	_check(not m.hud.status_lbl.text.contains("DON'T SHOOT"), "and stops when it is off it")
+	Input.action_release("aim")
+
 func _trophy() -> void:
 	var w = m.world; var p: Hunter = m.player
 	for a in m.animals.deer: a.sense_t = 1e9

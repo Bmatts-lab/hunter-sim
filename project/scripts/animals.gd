@@ -541,6 +541,7 @@ func update(dt: float, player: Hunter, wind, others := []) -> void:
 	prof.sense = prof.get("sense", 0) + t_sense; prof.tick = prof.get("tick", 0) + t_tick; prof.frames = prof.get("frames", 0) + 1
 	for d in deer:
 		if d.floating: d.drift(dt)
+		elif d.sliding: d.slide(dt)
 
 # ------------------------------------------------------------ decoys
 var stands = null
@@ -711,7 +712,7 @@ func pack_states(center: Vector3, near: bool, slow: bool) -> PackedFloat32Array:
 	for d in deer:
 		var close: bool = d.global_position.distance_squared_to(center) < 640000.0
 		if (close and not near) or (not close and not slow): continue
-		if d.dead and d.get_meta("sent_dead", false) and not d.floating: continue
+		if d.dead and d.get_meta("sent_dead", false) and not d.floating and not d.sliding: continue
 		if d.dead: d.set_meta("sent_dead", true)
 		var p: Vector3 = d.global_position
 		out.append_array([d.nid, p.x, p.y, p.z, d.heading, d.speed, Net.STATES.find(d.state), Net.ANIM_NAMES.find(d.cur_anim), d.ap.speed_scale])
@@ -754,6 +755,7 @@ func _update_puppets(dt: float) -> void:
 		d.puppet_tick(dt, far)
 		if d.dead and d.net_pos != Vector3.ZERO and d.global_position.distance_squared_to(d.net_pos) > 1e-4:
 			d.global_position = d.global_position.lerp(d.net_pos, 1.0 - exp(-dt * 3.0))
+			if d.global_position.y > world.WATER_LEVEL and world.height_at(d.global_position.x, d.global_position.z) > world.WATER_LEVEL - 0.3: d.lie_along(1.0 - exp(-dt * 5.0))          # it slid down a slope
 
 # =================================================================== a single deer
 class Deer extends Node3D:
@@ -1355,6 +1357,7 @@ class Deer extends Node3D:
 		ap.speed_scale = 1.0
 		# animals far from the hunter animate at a reduced, manual rate; a carcass must play its fall normally
 		_anim_lod = false; ap.callback_mode_process = AnimationMixer.ANIMATION_CALLBACK_MODE_PROCESS_IDLE; ap.active = true
+		if not floating and not puppet and world.slope_at(global_position.x, global_position.z) > SLIDE_FROM: sliding = true; slide_v = 0.4; slide_wait = 1.0
 		if sp.base == "turkey" or SIMPLE.has(sp.base):         # no death clip: it stops and tips over
 			_collapse(); return
 		_lie_on_slope(0.9)
@@ -1385,6 +1388,37 @@ class Deer extends Node3D:
 		var tw := create_tween().set_parallel()
 		tw.tween_property(self, "quaternion", Basis(n.cross(f).normalized(), n, f).get_rotation_quaternion(), t)
 		if sp.base != "turkey" and not SIMPLE.has(sp.base): tw.tween_property(pivot, "position:y", 0.0, t)
+
+	## Nothing stays lying on a cliff: it slides down until the ground levels out, or until a rock or a tree stops it.
+	const SLIDE_FROM := 0.2                # 1 - cos of the slope: about 37 degrees
+	var sliding := false
+	var slide_v := 0.0
+	var slide_wait := 0.0
+	var _smear := 0.0
+	func slide(dt: float) -> void:
+		slide_wait -= dt
+		if slide_wait > 0.0: return
+		var p := global_position; var n: Vector3 = world.normal_at(p.x, p.z); var down := Vector3(n.x, 0, n.z)
+		slide_v = minf(slide_v + 9.8 * (down.length() - 0.62 * n.y) * dt, 8.0)
+		var stop := slide_v <= 0.05 or down.length() < 0.05
+		if not stop:
+			var q := p + down.normalized() * slide_v * n.y * dt; q.y = world.height_at(q.x, q.z)
+			if not world.in_bounds(q.x, q.z, 10.0) or (world.obs.overlaps(q, 0.4) and not world.obs.overlaps(p, 0.4)): stop = true
+			else:
+				global_position = q; lie_along(1.0 - exp(-dt * 6.0))
+				_smear += slide_v * dt
+				if _smear > 1.6: _smear = 0.0; mgr.drop_blood(q, 0.02)
+				if q.y < world.WATER_LEVEL - 0.35:
+					sliding = false; floating = true; global_position.y = float_y(); set_meta("sent_dead", false); mgr.floated.emit(self); return
+		if stop: sliding = false; slide_v = 0.0; set_meta("sent_dead", false)          # one last update to joined players: where it came to rest
+
+	## Turns the carcass to lie along the ground it is on now (k: how much of the way).
+	func lie_along(k: float) -> void:
+		var n: Vector3 = world.normal_at(global_position.x, global_position.z)
+		var f := global_transform.basis.z; f = f - n * f.dot(n)
+		if f.length_squared() < 1e-4: return
+		f = f.normalized()
+		quaternion = quaternion.slerp(Basis(n.cross(f).normalized(), n, f).get_rotation_quaternion(), k)
 
 	# --------------------------------------------------------- behaviour
 	func tick(dt: float, far: bool) -> void:

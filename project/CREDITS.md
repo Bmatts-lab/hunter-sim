@@ -41,7 +41,7 @@ models (the matching WildMesh 3D fox, wolf and raccoon are sold on Fab and Patre
   the game. The raw files are not redistributed (they are left out of the source repository; see tools/build_hunter_glb.py).
 
 ## Poly Haven (CC0 — public domain)
-Models: bolt_action_rifle_7_62, fern_02, grass_medium_01, moss_01, shrub_02, dry_branches_medium_01, dead_tree_trunk, dead_tree_trunk_02, tree_stump_01, tree_stump_02, rock_moss_set_01, rock_moss_set_02, boulder_01, wooden_picnic_table, stone_fire_pit, Lantern_01, wooden_crate_01, wooden_barrels_01, wooden_axe, ammo_box.
+Models: bolt_action_rifle_7_62, fern_02, grass_medium_01, moss_01, shrub_02, dry_branches_medium_01, dead_tree_trunk, dead_tree_trunk_02, tree_stump_01, tree_stump_02, rock_moss_set_01, rock_moss_set_02, boulder_01, wooden_picnic_table, stone_fire_pit, Lantern_01, wooden_crate_01, wooden_barrels_01, wooden_axe, ammo_box, sofa_02, ArmChair_01, lantern_chandelier_01, vintage_grandfather_clock_01, mantel_clock_01.
 Textures: forest_ground_04, forest_leaves_02, rock_face, forrest_ground_01, leafy_grass, coast_sand_01, ganges_river_pebbles, rocky_trail, snow_02, brown_mud_leaves_01, bark_brown_02, weathered_brown_planks, roof_slates_02, rustic_stone_wall, wood_planks_dirt. https://polyhaven.com
 
 ## Safety lessons

@@ -84,6 +84,8 @@ var loadout_box: VBoxContainer
 var trophy_box: RichTextLabel
 var photo_head: HBoxContainer
 var photo_grid: HFlowContainer
+var mount_box: VBoxContainer
+var hall: TrophyRoom              # he is walking about in the trophy room
 var _thumbs := {}                # photo file -> small texture, loaded when the Trophy Room is first opened
 var travel_box: VBoxContainer
 var lodge_in_world := false
@@ -791,7 +793,7 @@ func _hints() -> void:
 
 ## The screen on top that wants buttons pressed, or null while hunting.
 func _top_panel() -> Control:
-	if viewer.visible or quick.visible: return null
+	if viewer.visible or quick.visible or hall != null: return null
 	for p in [cam_view, harvest_panel, device, lodge, quiz, menu]: if p.visible: return p
 	return null
 
@@ -1149,6 +1151,7 @@ func _build_lodge() -> void:
 	loadout_box = VBoxContainer.new(); loadout_box.size_flags_horizontal = Control.SIZE_EXPAND_FILL; loadout_box.add_theme_constant_override("separation", 10); lsc.add_child(loadout_box)
 	var trs := ScrollContainer.new(); trs.name = "Trophy Room"; trs.horizontal_scroll_mode = ScrollContainer.SCROLL_MODE_DISABLED; lodge_tabs.add_child(trs)
 	var trv := VBoxContainer.new(); trv.size_flags_horizontal = Control.SIZE_EXPAND_FILL; trv.add_theme_constant_override("separation", 12); trs.add_child(trv)
+	mount_box = VBoxContainer.new(); mount_box.add_theme_constant_override("separation", 8); trv.add_child(mount_box)
 	photo_head = HBoxContainer.new(); photo_head.add_child(_label("Photos", 20, ACCENT)); var gap := Control.new(); gap.size_flags_horizontal = Control.SIZE_EXPAND_FILL; photo_head.add_child(gap)
 	var pf := Button.new(); pf.text = "Open the photo folder"; pf.add_theme_font_size_override("font_size", 13); pf.pressed.connect(func(): OS.shell_open(Game.photo_dir())); photo_head.add_child(pf); trv.add_child(photo_head)
 	photo_grid = HFlowContainer.new(); photo_grid.add_theme_constant_override("h_separation", 10); photo_grid.add_theme_constant_override("v_separation", 10); trv.add_child(photo_grid)
@@ -1254,6 +1257,52 @@ func _render_loadout() -> void:
 	var tip := _label("Clothing, boots, optics and shooting sticks work as soon as you own them. Calls and scent spray appear on your belt after the Scout, but only the calls something on this reserve answers to.", 13, MUTED)
 	tip.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART; tip.custom_minimum_size = Vector2(900, 0); loadout_box.add_child(tip)
 
+## The door to the trophy room and the taxidermist's list.
+func _render_mounts() -> void:
+	for c in mount_box.get_children(): mount_box.remove_child(c); c.queue_free()
+	var up := TrophyRoom.hung(); var offers := TrophyRoom.offers()
+	var row := HBoxContainer.new(); row.add_theme_constant_override("separation", 14); mount_box.add_child(row)
+	var go := Button.new(); go.text = "Walk into the trophy room"; go.add_theme_font_size_override("font_size", 18); go.pressed.connect(visit_hall); row.add_child(go)
+	row.add_child(_label("%d of %d places filled" % [up.size(), TrophyRoom.places()], 15, MUTED))
+	if offers.is_empty() and up.is_empty():
+		mount_box.add_child(_label("Harvest an animal and the taxidermist can mount it for you.", 14, MUTED)); return
+	if not offers.is_empty():
+		mount_box.add_child(_label("Taxidermist", 20, ACCENT))
+		var say := _label("Your best animals that aren't on the wall. Pay once, and you can take a mount down and hang it again for free.", 14, MUTED); say.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART; mount_box.add_child(say)
+		var grid := GridContainer.new(); grid.columns = 2 if Game.settings.get("text_size", "normal") == "normal" else 1; grid.add_theme_constant_override("h_separation", 10); grid.add_theme_constant_override("v_separation", 6); mount_box.add_child(grid)
+		for h in offers:
+			var box := PanelContainer.new(); box.size_flags_horizontal = Control.SIZE_EXPAND_FILL; grid.add_child(box)
+			var sb := StyleBoxFlat.new(); sb.bg_color = Color(1, 1, 1, 0.05); sb.set_content_margin_all(8); sb.set_corner_radius_all(4); box.add_theme_stylebox_override("panel", sb)
+			var line := HBoxContainer.new(); line.add_theme_constant_override("separation", 10); box.add_child(line)
+			var v := VBoxContainer.new(); v.size_flags_horizontal = Control.SIZE_EXPAND_FILL; v.add_theme_constant_override("separation", 0); line.add_child(v)
+			v.add_child(_label("%s, %s" % [h.species, h.sex], 15)); v.add_child(_label("score %s  ·  %s" % [str(h.score), Game.dist(h.distance)], 13, MUTED))
+			var paid: bool = int(h.get("mount", 0)) == 2; var cost := TrophyRoom.price(h); var b := Button.new(); b.add_theme_font_size_override("font_size", 14); b.size_flags_vertical = Control.SIZE_SHRINK_CENTER
+			b.text = "Hang it again" if paid else "Mount it: $%s" % _money(cost); line.add_child(b)
+			var room := TrophyRoom.free_places(TrophyRoom.KIND[TrophyRoom.base_of(h)]) > 0
+			b.disabled = not room or (not paid and int(Game.profile.cash) < cost)
+			if not room: b.text = "No room left"
+			b.pressed.connect(func():
+				var no := TrophyRoom.hang(h); var told := "" if no != "" else Goals.check()
+				show_toast(no if no != "" else "The %s hangs in the trophy room.%s" % [str(h.species), "\n" + told if told != "" else ""], 6.0)
+				_focus_at = b.get_global_rect().get_center(); _render_lodge())
+	if not up.is_empty():
+		mount_box.add_child(_label("On the wall", 20, ACCENT))
+		var flow := HFlowContainer.new(); flow.add_theme_constant_override("h_separation", 8); flow.add_theme_constant_override("v_separation", 6); mount_box.add_child(flow)
+		for h in up:
+			var b := Button.new(); b.text = "%s %s   (take down)" % [h.species, str(h.score)]; b.add_theme_font_size_override("font_size", 13); flow.add_child(b)
+			b.pressed.connect(func(): TrophyRoom.take_down(h); _focus_at = b.get_global_rect().get_center(); _render_lodge())
+	mount_box.add_child(HSeparator.new())
+
+signal hall_open(room)
+## Into the trophy room. The lodge screen waits behind it.
+func visit_hall() -> void:
+	if hall != null: return
+	var own := get_viewport().gui_get_focus_owner()
+	if own != null: own.release_focus()
+	hall = TrophyRoom.new(); hall_open.emit(hall)              # main hands it the animals, the fire's sound and the daylight
+	hall.left.connect(func(): hall = null; _render_lodge())
+	root.add_child(hall)
+
 const PHOTOS_SHOWN := 24
 func _render_photos() -> void:
 	for c in photo_grid.get_children(): photo_grid.remove_child(c); c.queue_free()
@@ -1356,7 +1405,7 @@ func _render_goals() -> void:
 			var what := _label(g[3], 13, MUTED); what.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART; v.add_child(what)
 
 func _render_trophies() -> void:
-	if lodge_tabs.current_tab == 2: _render_photos()
+	if lodge_tabs.current_tab == 2: _render_mounts(); _render_photos()
 	var hs: Array = Game.profile.harvests
 	if hs.is_empty():
 		trophy_box.text = "[color=#a9b2aa]The wall is bare. Your harvests will hang here: best of each species first, then the full log.[/color]"; return

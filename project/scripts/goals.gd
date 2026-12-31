@@ -28,6 +28,7 @@ const LIST := [
 	["cam", 1, "Caught on camera", "Get a buck with 8 points or more on a trail camera.", 1],
 	["team", 1, "Good team", "Harvest an animal with a partner along.", 1],
 	["give", 1, "Good neighbor", "Give the meat of an animal to a food pantry.", 1],
+	["wall", 1, "On the wall", "Have the taxidermist mount an animal for the trophy room.", 1],
 	["far", 2, "Long shot", "A clean one-shot harvest from 300 yards or more.", 1],
 	["old", 2, "The old one", "Harvest a buck of 5 years or older.", 1],
 	["points12", 2, "Heavy antlers", "Harvest a buck or bull with 12 points or more.", 1],
@@ -38,6 +39,7 @@ const LIST := [
 	["all", 2, "Every kind", "Harvest every kind of animal in the game.", 0],
 	["photos", 2, "Full journal", "Photograph every kind of animal alive.", 0],
 	["meals", 2, "A thousand meals", "Give meat for 1,000 meals to the food pantry.", 1000],
+	["wall12", 2, "A full wall", "Have 12 animals mounted.", 12],
 	["lessons", 2, "Safe hunter", "Get everything right in all five safety lessons.", 5],
 ]
 
@@ -103,6 +105,7 @@ static func have(id: String) -> int:
 				run = run + 1 if _clean(h) else 0
 				best = maxi(best, run)
 			return best
+		"wall", "wall12": return TrophyRoom.made()
 		"all": return _different(hs, "species")
 		"lessons":
 			var n := 0; var ls: Dictionary = Game.profile.get("lessons", {})

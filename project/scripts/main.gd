@@ -69,6 +69,11 @@ func _ready() -> void:
 	hud.time_pick.connect(_on_time_pick)
 	hud.settings_changed.connect(_on_settings)
 	hud.lodge_changed.connect(_apply_gear)
+	hud.hall_open.connect(func(room):
+		if started and animals != null: room.am = animals; room.daylight = world.daylight
+		else:
+			var hr: int = Time.get_time_dict_from_system().hour; room.daylight = 1.0 if hr > 7 and hr < 18 else 0.0
+		if sfx != null: room.crackle = sfx.streams.get("crackle"))
 	hud.lodge_closed.connect(func(): if started and hud.lodge_in_world: _resume())
 	hud.rest_until.connect(_rest)
 	hud.cam_view.closed.connect(func(): if started and not hud.lodge.visible and not hud.menu.visible: _resume())
@@ -521,6 +526,13 @@ func _process(dt: float) -> void:
 		if _line_t < 0.0: _line_t = 0.15; _in_line = weapons.aiming and partner.in_line(player.camera.global_position, -weapons.global_transform.basis.z, maxf(1.6, partner.pos.distance_to(player.global_position) * 0.05))
 		if _in_line: status.append("DON'T SHOOT: Sam is in your line of fire")
 		elif partner.mode in ["leave", "away", "push"]: status.append("Sam is going round" if partner.mode != "push" else "Sam is walking toward you, %s to the %s" % [Game.dist(partner.pos.distance_to(player.global_position)), _bearing_name(partner.pos)])
+	if playing and lesson == null and weapons.aiming and weapons.current.kind == "weapon" and not Game.peaceful:          # the sight rests on something the law protects
+		_law_t -= dt
+		if _law_t < 0.0:
+			_law_t = 0.15; var on = _animal_at(0.008); _law_n = _law_n + 1 if on != null and not on.dead and on.protected() else 0
+			if _law_n > 0: _law = "DON'T SHOOT: %s. Protected, and the fine is $%d" % ["this is a %s" % on.sex_name.to_lower() if on.young else "she has cubs with her", 250 if on.sp.base == "deer" else 500]
+		if _law_n >= 2: status.append(_law)
+	else: _law_n = 0
 	if clipped and player.perch == null: status.append("Harness clipped to the lifeline")
 	if weapons.at_bench and lesson == null: status.append("At the range: steadied on the bench, free ammunition, and the animals are used to the noise")
 	if Game.settings.head_tracking and not ht.receiving(): status.append("Head tracking: waiting for OpenTrack (Output must be \"UDP over network\", port %d)" % int(Game.settings.ht_port))
@@ -541,6 +553,9 @@ func _process(dt: float) -> void:
 		dev.state = hud.state
 		dev.update(dt, playing and Controls.aim(), sin(player.head_bob) * 0.008 if player.moving else 0.0)
 
+var _law := ""                # what the sight is on, if it is protected
+var _law_n := 0
+var _law_t := 0.0
 var _prompt_for := ""         # what the screen offers now: the action that does it, its words, and whether it can wait (tracks underfoot)
 var _prompt_text := ""
 var _prompt_weak := false
@@ -1178,7 +1193,7 @@ func _on_harvest_closed() -> void:
 	Game.profile.harvests.append({"species": a.sp.name, "sex": a.sex_name, "weight": a.weight_kg, "score": a.trophy_score,
 		"distance": maxf(a.first_hit_dist, 0.0), "pay": pay, "organs": organs, "date": Time.get_unix_time_from_system(),
 		"x": a.global_position.x, "z": a.global_position.z, "reserve": Reserve.id, "weapon": a.get_meta("weapon", "rifle243"), "photo": a.get_meta("photo", ""),
-		"clean": a.get_meta("clean", false), "points": a.points, "years": snappedf(a.years, 0.1), "season": Season.id(), "hour": snappedf(world.time_of_day, 0.1), "from": a.get_meta("from", ""), "called": a.get_meta("called", false),
+		"clean": a.get_meta("clean", false), "points": a.points, "av": a.antler_variant, "years": snappedf(a.years, 0.1), "season": Season.id(), "hour": snappedf(world.time_of_day, 0.1), "from": a.get_meta("from", ""), "called": a.get_meta("called", false),
 		"tracked": a.hit_pos.distance_to(a.death_pos) if a.hit_pos != null and a.death_pos != null else 0.0, "team": partner != null and partner.mode != "gone", "gave": snappedf(gave, 0.1)})
 	if net.active: net.send_harvested(a.nid)
 	if is_instance_valid(a) and animals.deer.has(a): animals.remove(a)

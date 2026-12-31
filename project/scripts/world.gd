@@ -559,12 +559,27 @@ func _scatter() -> void:
 	_blowdown = _scatter_blowdowns(lists)
 	_clear_lane(lists)
 	_index_trees(lists)
+	for id in BRUSH: _brush[id] = lists.get(id, [])
 	var total := 0
 	for id in lists:
 		if lists[id].size():
 			terrain.instancer.add_transforms(id, lists[id])
 			total += lists[id].size()
 	print("Scattered %d instances in %d ms" % [total, Time.get_ticks_msec() - t0])
+
+## Plants you walk through but can't see through: [kind -> how much it hides].
+const BRUSH := {5: 1.5, 8: 0.35, 9: 0.35, 10: 1.2, 19: 0.4, 22: 1.0, 23: 1.4}
+var _brush := {}
+## Those within r of a spot: Vector3(x, z, how much it hides) each.
+func brush_near(p: Vector3, r: float) -> Array:
+	var out := []; var rr := r * r
+	for id in _brush:
+		for xf: Transform3D in _brush[id]:
+			var dx := xf.origin.x - p.x
+			if absf(dx) > r: continue
+			var dz := xf.origin.z - p.z
+			if dx * dx + dz * dz < rr: out.append(Vector3(xf.origin.x, xf.origin.z, BRUSH[id]))
+	return out
 
 ## Every tree of trunk size, by 12 m square: [kind, transform] (for hanging a tree stand).
 var _trees := {}

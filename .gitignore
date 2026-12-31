@@ -42,3 +42,6 @@ testkit/n19*/
 testkit/*.txt
 testkit/*.log
 testkit/__pycache__/
+
+# Copies of real play data used by some tests
+testkit/data/
