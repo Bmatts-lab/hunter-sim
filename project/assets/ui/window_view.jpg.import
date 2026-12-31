@@ -3,8 +3,8 @@
 importer="texture"
 type="CompressedTexture2D"
 uid="uid://jvjew01iha6k"
-path.s3tc="res://.godot/imported/window_view.jpg-275e7fa391f42d90b5884732b8daacb5.s3tc.ctex"
-path.etc2="res://.godot/imported/window_view.jpg-275e7fa391f42d90b5884732b8daacb5.etc2.ctex"
+path.s3tc="res://.godot/imported/window_view.jpg-445366ddf6dcdec53b8cbdff965d6e62.s3tc.ctex"
+path.etc2="res://.godot/imported/window_view.jpg-445366ddf6dcdec53b8cbdff965d6e62.etc2.ctex"
 metadata={
 "imported_formats": ["s3tc_bptc", "etc2_astc"],
 "vram_texture": true
@@ -13,7 +13,7 @@ metadata={
 [deps]
 
 source_file="res://assets/ui/window_view.jpg"
-dest_files=["res://.godot/imported/window_view.jpg-275e7fa391f42d90b5884732b8daacb5.s3tc.ctex", "res://.godot/imported/window_view.jpg-275e7fa391f42d90b5884732b8daacb5.etc2.ctex"]
+dest_files=["res://.godot/imported/window_view.jpg-445366ddf6dcdec53b8cbdff965d6e62.s3tc.ctex", "res://.godot/imported/window_view.jpg-445366ddf6dcdec53b8cbdff965d6e62.etc2.ctex"]
 
 [params]
 
